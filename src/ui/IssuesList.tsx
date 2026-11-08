@@ -1,6 +1,6 @@
 import { Box, Text } from "ink";
 import type { Issue } from "../linear.ts";
-import { accent, AgentBadge, type AgentInfo, fitWidth, fmtDate, type Glyph, GroupHeader, selectedBg, stateGlyph, truncate, visibleRange } from "./theme.tsx";
+import { accent, AgentBadge, type AgentInfo, BADGE_W, fitWidth, fmtDate, type Glyph, GroupHeader, selectedBg, stateGlyph, truncate, visibleRange } from "./theme.tsx";
 
 export type IssueRow =
   | { kind: "group"; name: string; count: number; glyph?: Glyph }
@@ -64,7 +64,6 @@ function StateGlyph({ state }: { state: Issue["state"] }) {
 }
 
 const META_W = 22;
-const BADGE_W = 13;
 const DATE_W = 6;
 const EXPANDER_W = 2;
 

@@ -4,7 +4,7 @@ import type { Issue } from "../linear.ts";
 import { blockName, isClaude, primaryBlock, windowName } from "../names.ts";
 import type { RexBlock, RexSession, RexWindow } from "../rex.ts";
 import { stateRank } from "./IssuesList.tsx";
-import { AgentBadge, agentGlyph, type Glyph, GroupHeader, selectedBg, stateGlyph, truncate, visibleRange } from "./theme.tsx";
+import { AgentBadge, agentGlyph, BADGE_W, type Glyph, GroupHeader, selectedBg, stateGlyph, truncate, visibleRange } from "./theme.tsx";
 
 /** `flat` rows belong to the grouped views: no tab number, session shown in its own column. */
 export type TreeRow =
@@ -206,7 +206,7 @@ export function SessionsTree({ rows, cursor, height, width, showSession, issueOf
             <Box width={LINEAR_W}>
               <LinearCell pane={pane} />
             </Box>
-            <Box width={13}>
+            <Box width={BADGE_W}>
               <AgentBadge agent={{ block }} />
             </Box>
           </Box>

@@ -40,6 +40,9 @@ const AGENT_GLYPHS: Record<string, Glyph & { label: string }> = {
   idle: { char: "○", color: "gray", label: "idle" },
 };
 
+/** Fits the widest badge ("✓ needs review") plus a 1-char gap so labels never wrap. */
+export const BADGE_W = Math.max(...Object.values(AGENT_GLYPHS).map((g) => g.char.length + 1 + g.label.length)) + 1;
+
 /** Icon for an agent status; unknown or missing → open/other. */
 export const agentGlyph = (state?: string): Glyph => AGENT_GLYPHS[state ?? ""] ?? { char: "○", color: "gray" };
 
