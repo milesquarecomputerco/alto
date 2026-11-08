@@ -47,7 +47,8 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `g` | Go-to palette: sessions, tabs, issues | |
 | `p` `1-9` | Jump to the Nth Rex session | |
 | `←` `→` / `h` `l` | Filter by project | Filter by session |
-| `s` | | Group by status ↔ session |
+| `s` | | Group by agent status → Linear status → session |
+| `c` | | Show only panes running Claude Code |
 | `1`-`4` / `tab` | Switch view: Issues, Backlog, Sessions, Today | |
 | `r` / `q` | Refresh / quit | |
 | `cmd+p` / `cmd+enter` / `ctrl+0` / `hyper+1` | (in Rex) back to alto | |

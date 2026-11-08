@@ -14,7 +14,7 @@ import { readState } from "../state.ts";
 import { backlogRows, IssueFooter, IssuesList, issueRows } from "./IssuesList.tsx";
 import { filterItems, Palette, type PaletteItem } from "./Palette.tsx";
 import { blockName, primaryBlock, windowName } from "../names.ts";
-import { SessionsTree, type SessionsBy, statusRows, treeRows } from "./SessionsTree.tsx";
+import { type IssueOf, linearRows, SESSIONS_BY, SessionsTree, type SessionsBy, statusRows, treeRows } from "./SessionsTree.tsx";
 import { accent, type AgentInfo } from "./theme.tsx";
 import { Header } from "./Header.tsx";
 import { briefCutoff, type TodayData, type TodayRow, todayRows, todaySummary, TodayView } from "./TodayView.tsx";
@@ -51,6 +51,8 @@ export function App({ config }: { config: Config }) {
   const [issueCursor, setIssueCursor] = useState(1);
   const [treeCursor, setTreeCursor] = useState(0);
   const [sessionsBy, setSessionsBy] = useState<SessionsBy>("status");
+  /** Sessions tab shows only panes running Claude Code. */
+  const [claudeOnly, setClaudeOnly] = useState(false);
   /** Rex session label the Sessions tab is filtered to; null = all. */
   const [sessionFilter, setSessionFilter] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -197,10 +199,20 @@ export function App({ config }: { config: Config }) {
     () => tree.filter((s) => s.windows.some((w) => w.blocks.some((b) => b.label !== "alto"))).map((s) => s.label),
     [tree],
   );
-  const tRows = useMemo(
-    () => (sessionsBy === "status" ? statusRows : treeRows)(sessionFilter ? tree.filter((s) => s.label === sessionFilter) : tree),
-    [tree, sessionsBy, sessionFilter],
-  );
+  // Pane → Linear issue: agent panes by launch record or label, resolved against open issues (and today's done ones).
+  const issueOf = useMemo<IssueOf>(() => {
+    const byId = new Map([...issues.flatMap((i) => [i, ...i.children]), ...(today?.done ?? [])].map((i) => [i.identifier, i]));
+    const byBlock = new Map([...agents].flatMap(([identifier, a]) => (a.block ? [[a.block.blockId, identifier] as const] : [])));
+    return (b) => {
+      const identifier = b && byBlock.get(b.blockId);
+      return identifier ? { identifier, issue: byId.get(identifier) } : undefined;
+    };
+  }, [issues, today, agents]);
+  const tRows = useMemo(() => {
+    const sessions = sessionFilter ? tree.filter((s) => s.label === sessionFilter) : tree;
+    if (sessionsBy === "linear") return linearRows(sessions, issueOf, claudeOnly);
+    return (sessionsBy === "status" ? statusRows : treeRows)(sessions, claudeOnly);
+  }, [tree, sessionsBy, sessionFilter, issueOf, claudeOnly]);
 
   // Keep cursors in range and off group headers as data changes.
   useEffect(() => {
@@ -436,7 +448,8 @@ export function App({ config }: { config: Config }) {
       });
     if (down) return moveTree(1);
     if (up) return moveTree(-1);
-    if (input === "s") return setSessionsBy((b) => (b === "status" ? "session" : "status"));
+    if (input === "s") return setSessionsBy((b) => SESSIONS_BY[(SESSIONS_BY.indexOf(b) + 1) % SESSIONS_BY.length]!);
+    if (input === "c") return setClaudeOnly((c) => !c);
     if (key.leftArrow || key.rightArrow || input === "h" || input === "l") {
       const options = [null, ...sessionLabels];
       const i = Math.max(0, options.indexOf(sessionFilter));
@@ -485,6 +498,7 @@ export function App({ config }: { config: Config }) {
         chipsRight={
           tab === "sessions" && (
             <Text dimColor>
+              {claudeOnly && <Text color="gray">Claude only · c  </Text>}
               by <Text color="gray">{sessionsBy}</Text> · s
             </Text>
           )
@@ -501,7 +515,7 @@ export function App({ config }: { config: Config }) {
                 ? `${todaySummary(dRows)} · enter launch/focus or open PR · o open · ←→ brief`
                 : "Loading…"
             : tab === "sessions"
-            ? `${sessionFilter ?? `${tree.length} sessions`} · ←→ session · s group by status/session · enter jump · x close`
+            ? `${sessionFilter ?? `${tree.length} sessions`} · ←→ session · s group by status/linear/session · c Claude only · enter jump · x close`
             : loading
               ? "Loading Linear…"
               : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · ←→ project · space sub-issues · enter launch/focus · S split · o open · O open PR · / filter`
@@ -522,7 +536,7 @@ export function App({ config }: { config: Config }) {
         ) : tab !== "sessions" ? (
           <IssuesList rows={iRows} cursor={issueCursor} height={listHeight} width={width} agents={agents} projectOf={projectOf} showProject={!project} expanded={expanded} />
         ) : (
-          <SessionsTree rows={tRows} cursor={treeCursor} height={listHeight} width={width} showSession={!sessionFilter} />
+          <SessionsTree rows={tRows} cursor={treeCursor} height={listHeight} width={width} showSession={!sessionFilter} issueOf={issueOf} />
         )}
       </Box>
       <Box borderStyle="single" borderLeft={false} borderRight={false} borderBottom={false} borderColor="gray" flexDirection="column">

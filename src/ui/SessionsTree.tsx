@@ -1,17 +1,24 @@
 import { Box, Text } from "ink";
-import { blockName, primaryBlock, windowName } from "../names.ts";
+import type { Issue } from "../linear.ts";
+import { blockName, isClaude, primaryBlock, windowName } from "../names.ts";
 import type { RexBlock, RexSession, RexWindow } from "../rex.ts";
+import { stateRank } from "./IssuesList.tsx";
 import { AgentBadge, scrollOffset, selectedBg, truncate } from "./theme.tsx";
 
-/** `flat` rows belong to the by-status view: no tab number, session shown in its own column. */
+/** `flat` rows belong to the grouped views: no tab number, session shown in its own column. */
 export type TreeRow =
   | { kind: "group"; name: string; count: number }
-  | { kind: "session"; session: RexSession }
+  | { kind: "session"; session: RexSession; tabs: number }
   | { kind: "window"; session: RexSession; window: RexWindow; index: number; flat?: boolean }
   | { kind: "block"; session: RexSession; window: RexWindow; block: RexBlock; flat?: boolean };
 
-export type SessionsBy = "status" | "session";
+export type SessionsBy = "status" | "linear" | "session";
+export const SESSIONS_BY: SessionsBy[] = ["status", "linear", "session"];
 type PaneRow = Extract<TreeRow, { kind: "window" | "block" }>;
+
+/** A pane's Linear issue: `issue` is unset when the ID isn't among the fetched issues. */
+export type PaneIssue = { identifier: string; issue?: Issue };
+export type IssueOf = (b?: RexBlock) => PaneIssue | undefined;
 
 const STATUS_GROUPS = [
   { state: "blocked", name: "Needs you" },
@@ -24,39 +31,102 @@ const STATUS_GROUPS = [
 ] as const;
 
 const paneState = (b?: RexBlock) => b?.status?.state ?? (b?.process?.command === "claude" ? "agent" : undefined);
+const paneRank = (b?: RexBlock) => STATUS_GROUPS.findIndex((g) => g.state === paneState(b));
 const rowBlock = (r: PaneRow) => (r.kind === "window" ? primaryBlock(r.window) : r.block);
+const at = (r: PaneRow) => rowBlock(r)?.status?.updatedAt ?? "";
+
+/** Every pane as a flat row, minus alto itself (it isn't work to triage). */
+function paneRows(sessions: RexSession[], claudeOnly: boolean): PaneRow[] {
+  return sessions
+    .flatMap((session) =>
+      session.windows.flatMap((window, index): PaneRow[] =>
+        window.blocks.length === 1
+          ? [{ kind: "window" as const, session, window, index, flat: true }]
+          : window.blocks.map((block) => ({ kind: "block" as const, session, window, block, flat: true })),
+      ),
+    )
+    .filter((r) => rowBlock(r)?.label !== "alto" && (!claudeOnly || isClaude(rowBlock(r))));
+}
+
+type Group = { name: string; rank: number };
+
+function grouped(panes: PaneRow[], groupOf: (r: PaneRow) => Group, order: (a: PaneRow, b: PaneRow) => number): TreeRow[] {
+  const groups = new Map<string, { rank: number; members: PaneRow[] }>();
+  for (const r of panes) {
+    const g = groupOf(r);
+    const entry = groups.get(g.name) ?? { rank: g.rank, members: [] };
+    entry.members.push(r);
+    groups.set(g.name, entry);
+  }
+  return [...groups]
+    .sort(([, a], [, b]) => a.rank - b.rank)
+    .flatMap(([name, { members }]) => [{ kind: "group" as const, name, count: members.length }, ...members.sort(order)]);
+}
 
 /** Every pane grouped by agent status, most urgent first; newest status first within a group. */
-export function statusRows(sessions: RexSession[]): TreeRow[] {
-  const panes: PaneRow[] = sessions.flatMap((session) =>
-    session.windows.flatMap((window, index): PaneRow[] =>
-      window.blocks.length === 1
-        ? [{ kind: "window" as const, session, window, index, flat: true }]
-        : window.blocks.map((block) => ({ kind: "block" as const, session, window, block, flat: true })),
-    ),
-  ).filter((r) => rowBlock(r)?.label !== "alto"); // alto itself isn't work to triage
-  const at = (r: PaneRow) => rowBlock(r)?.status?.updatedAt ?? "";
-  return STATUS_GROUPS.flatMap(({ state, name }) => {
-    const members = panes.filter((r) => paneState(rowBlock(r)) === state).sort((a, b) => at(b).localeCompare(at(a)));
-    return members.length ? [{ kind: "group" as const, name, count: members.length }, ...members] : [];
+export function statusRows(sessions: RexSession[], claudeOnly = false): TreeRow[] {
+  const groupOf = (r: PaneRow) => {
+    const rank = paneRank(rowBlock(r));
+    return { name: STATUS_GROUPS[rank]!.name, rank };
+  };
+  return grouped(paneRows(sessions, claudeOnly), groupOf, (a, b) => at(b).localeCompare(at(a)));
+}
+
+/** Every pane grouped by its issue's Linear status (In Review first); most urgent agent first within a group. */
+export function linearRows(sessions: RexSession[], issueOf: IssueOf, claudeOnly = false): TreeRow[] {
+  const groupOf = (r: PaneRow): Group => {
+    const p = issueOf(rowBlock(r));
+    if (!p) return { name: "No issue", rank: 99 };
+    if (!p.issue) return { name: "Unknown status", rank: 98 };
+    return { name: p.issue.state.name, rank: stateRank(p.issue.state) };
+  };
+  return grouped(paneRows(sessions, claudeOnly), groupOf, (a, b) => paneRank(rowBlock(a)) - paneRank(rowBlock(b)) || at(b).localeCompare(at(a)));
+}
+
+export function treeRows(sessions: RexSession[], claudeOnly = false): TreeRow[] {
+  return sessions.flatMap((session) => {
+    // Index before filtering so tab numbers match Rex.
+    const windows = session.windows
+      .map((window, index) => ({ window, index, blocks: claudeOnly ? window.blocks.filter(isClaude) : window.blocks }))
+      .filter((w) => w.blocks.length);
+    if (claudeOnly && !windows.length) return [];
+    return [
+      { kind: "session" as const, session, tabs: windows.length },
+      ...windows.flatMap(({ window, index, blocks }) => [
+        { kind: "window" as const, session, window, index },
+        // Only list panes when a tab is split; a single pane is the tab itself.
+        ...(window.blocks.length > 1 ? blocks.map((block) => ({ kind: "block" as const, session, window, block })) : []),
+      ]),
+    ];
   });
 }
 
-export function treeRows(sessions: RexSession[]): TreeRow[] {
-  return sessions.flatMap((session) => [
-    { kind: "session" as const, session },
-    ...session.windows.flatMap((window, index) => [
-      { kind: "window" as const, session, window, index },
-      // Only list panes when a tab is split; a single pane is the tab itself.
-      ...(window.blocks.length > 1 ? window.blocks.map((block) => ({ kind: "block" as const, session, window, block })) : []),
-    ]),
-  ]);
+const LINEAR_W = 24;
+
+/** Issue ID and its Linear status, e.g. "SIDE-20  In Progress". */
+function LinearCell({ pane }: { pane?: PaneIssue }) {
+  if (!pane) return <Text> </Text>;
+  return (
+    <Text>
+      <Text color="gray">{pane.identifier.padEnd(9)}</Text>
+      <Text dimColor>{truncate(pane.issue?.state.name ?? "?", LINEAR_W - 10)}</Text>
+    </Text>
+  );
 }
 
-type Props = { rows: TreeRow[]; cursor: number; height: number; width: number; /** Session column in the by-status view; off when filtered to one session. */ showSession: boolean };
+type Props = {
+  rows: TreeRow[];
+  cursor: number;
+  height: number;
+  width: number;
+  /** Session column in the grouped views; off when filtered to one session. */
+  showSession: boolean;
+  issueOf: IssueOf;
+};
 
-export function SessionsTree({ rows, cursor, height, width, showSession }: Props) {
+export function SessionsTree({ rows, cursor, height, width, showSession, issueOf }: Props) {
   const offset = scrollOffset(cursor, rows.length, height);
+  if (!rows.length) return <Text dimColor>  Nothing here</Text>;
   return (
     <Box flexDirection="column" height={height}>
       {rows.slice(offset, offset + height).map((row, i) => {
@@ -77,7 +147,7 @@ export function SessionsTree({ rows, cursor, height, width, showSession }: Props
             <Box key={row.session.sessionId} width={width} backgroundColor={selected ? selectedBg : undefined}>
               <Text bold>
                 {pre}
-                {row.session.label} <Text dimColor>{row.session.windows.length} tabs</Text>
+                {row.session.label} <Text dimColor>{row.tabs} tabs</Text>
               </Text>
             </Box>
           );
@@ -86,12 +156,14 @@ export function SessionsTree({ rows, cursor, height, width, showSession }: Props
         const name = row.flat ? label : isWindow ? `${row.index + 1}  ${label}` : label;
         const block = isWindow ? primaryBlock(row.window) : row.block;
         const key = isWindow ? row.window.windowId : row.block.blockId;
+        // A split tab's row stands for the tab; its panes carry their own issue.
+        const pane = isWindow && !row.flat && row.window.blocks.length > 1 ? undefined : issueOf(block);
         return (
           <Box key={key} width={width} backgroundColor={selected ? selectedBg : undefined}>
             <Text bold={selected}>
               {pre}
               {row.flat || isWindow ? "  " : "      "}
-              {truncate(name, width - (row.flat ? 50 : 30))}
+              {truncate(name, width - LINEAR_W - (row.flat ? 50 : 30))}
               {isWindow && !row.flat && row.window.active ? <Text color="cyan"> ●</Text> : ""}
             </Text>
             <Box flexGrow={1} />
@@ -100,6 +172,9 @@ export function SessionsTree({ rows, cursor, height, width, showSession }: Props
                 <Text color="gray">{truncate(row.session.label, 19)}</Text>
               </Box>
             )}
+            <Box width={LINEAR_W}>
+              <LinearCell pane={pane} />
+            </Box>
             <Box width={13}>
               <AgentBadge agent={{ block }} />
             </Box>

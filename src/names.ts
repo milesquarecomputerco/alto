@@ -7,6 +7,9 @@ const DEV_SERVER = /^(npm|pnpm|yarn|bun)( run)? (dev|start|serve|preview)\b|\b(n
 
 const folderName = (cwd: string) => (!cwd || cwd === homedir() ? "~" : basename(cwd));
 
+/** The pane is running Claude Code (by foreground command, or by the app reporting status). */
+export const isClaude = (b?: RexBlock) => b?.process?.command === "claude" || b?.status?.app === "claude-code";
+
 /**
  * A short, human name for a pane:
  * - Claude → its task title (Claude sets the terminal title per task)
@@ -17,8 +20,7 @@ const folderName = (cwd: string) => (!cwd || cwd === homedir() ? "~" : basename(
 export function blockName(b: RexBlock): string {
   if (b.label === "alto") return "alto";
   const p = b.process;
-  const isClaude = p?.command === "claude" || b.status?.app === "claude-code";
-  if (isClaude) return b.title || "claude";
+  if (isClaude(b)) return b.title || "claude";
   if (p && DEV_SERVER.test(p.command)) return "server";
   if (p && (SHELLS.has(p.name) || p.command.startsWith("-"))) return folderName(p.cwd);
   return p?.command || b.title || b.label;

@@ -7,8 +7,9 @@ export type IssueRow =
   /** `parent` is set on sub-issue rows shown under an expanded issue. */
   | { kind: "issue"; issue: Issue; parent?: Issue };
 
-/** In Review first (closest to done), then other started states, then Todo. In Review is a "started" state, so match by name. */
-const stateRank = (s: Issue["state"]) => (s.type === "started" ? (/review/i.test(s.name) ? 0 : 1) : s.type === "unstarted" ? 2 : 9);
+/** In Review first (closest to done), then other started states, Todo, Backlog, then finished. In Review is a "started" state, so match by name. */
+const STATE_TYPE_RANK: Record<string, number> = { unstarted: 2, backlog: 3, completed: 4, canceled: 5 };
+export const stateRank = (s: Issue["state"]) => (s.type === "started" ? (/review/i.test(s.name) ? 0 : 1) : (STATE_TYPE_RANK[s.type] ?? 9));
 const PRIORITY_NAMES = ["No priority", "Urgent", "High", "Medium", "Low"];
 // Linear stores "no priority" as 0; sort it last.
 const priorityRank = (p: number) => (p === 0 ? 5 : p);
