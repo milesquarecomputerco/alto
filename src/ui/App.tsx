@@ -8,7 +8,8 @@ import * as rex from "../rex.ts";
 import { readState } from "../state.ts";
 import { IssueFooter, IssuesList, issueRows } from "./IssuesList.tsx";
 import { filterItems, Palette, type PaletteItem } from "./Palette.tsx";
-import { SessionsTree, treeRows, windowName } from "./SessionsTree.tsx";
+import { blockName, windowName } from "../names.ts";
+import { SessionsTree, treeRows } from "./SessionsTree.tsx";
 import { accent, type AgentInfo } from "./theme.tsx";
 
 type Tab = "issues" | "sessions";
@@ -228,7 +229,7 @@ export function App({ config }: { config: Config }) {
       const isSelf = (row.kind === "block" ? [row.block] : row.window.blocks).some((b) => b.blockId === rex.currentBlock());
       if (isSelf) return say("That's alto's own pane", "yellow");
       setConfirm({
-        message: row.kind === "window" ? `Close tab "${windowName(row.window)}"?` : `Close pane "${row.block.title || row.block.label}"?`,
+        message: row.kind === "window" ? `Close tab "${windowName(row.window)}"?` : `Close pane "${blockName(row.block)}"?`,
         run: () => (row.kind === "window" ? rex.closeWindow(row.session.sessionId, row.window.windowId) : rex.closeBlock(row.session.sessionId, row.block.blockId)),
       });
       return setMode("confirm");

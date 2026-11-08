@@ -1,4 +1,5 @@
 import { Box, Text } from "ink";
+import { blockName, primaryBlock, windowName } from "../names.ts";
 import type { RexBlock, RexSession, RexWindow } from "../rex.ts";
 import { AgentBadge, scrollOffset, truncate } from "./theme.tsx";
 
@@ -6,10 +7,6 @@ export type TreeRow =
   | { kind: "session"; session: RexSession }
   | { kind: "window"; session: RexSession; window: RexWindow; index: number }
   | { kind: "block"; session: RexSession; window: RexWindow; block: RexBlock };
-
-/** Rex's default tab label is "Window <id>"; the terminal title (Claude sets one per task) reads better. */
-export const windowName = (w: RexWindow) =>
-  w.label.startsWith("Window ") ? w.blocks.find((b) => b.title)?.title || w.label : w.label;
 
 export function treeRows(sessions: RexSession[]): TreeRow[] {
   return sessions.flatMap((session) => [
@@ -21,8 +18,6 @@ export function treeRows(sessions: RexSession[]): TreeRow[] {
     ]),
   ]);
 }
-
-const windowAgent = (w: RexWindow) => w.blocks.find((b) => b.status) ?? w.blocks[0];
 
 export function SessionsTree({ rows, cursor, height, width }: { rows: TreeRow[]; cursor: number; height: number; width: number }) {
   const offset = scrollOffset(cursor, rows.length, height);
@@ -39,8 +34,8 @@ export function SessionsTree({ rows, cursor, height, width }: { rows: TreeRow[];
             </Text>
           );
         const isWindow = row.kind === "window";
-        const name = isWindow ? `${row.index + 1}  ${windowName(row.window)}` : row.block.title || row.block.label;
-        const block = isWindow ? windowAgent(row.window) : row.block;
+        const name = isWindow ? `${row.index + 1}  ${windowName(row.window)}` : blockName(row.block);
+        const block = isWindow ? primaryBlock(row.window) : row.block;
         const key = isWindow ? row.window.windowId : row.block.blockId;
         return (
           <Box key={key} width={width}>

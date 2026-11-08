@@ -8,6 +8,8 @@ export type RexBlock = {
   title: string;
   /** Program status reported over OSC 7501 (Claude Code sends these natively) */
   status?: { state: AgentState; app: string; msg?: string; updatedAt: string };
+  /** Foreground process: `command` is argv0 as typed (e.g. "npm run dev", "-zsh", "claude") */
+  process?: { name: string; command: string; cwd: string };
 };
 export type RexWindow = { windowId: string; label: string; active: boolean; blocks: RexBlock[] };
 export type RexSession = { sessionId: string; label: string; windows: RexWindow[] };
@@ -25,14 +27,20 @@ type View = {
 };
 type StatusRecord = { state: AgentState; app?: string; effective_app?: string; msg?: string; updated_at: string };
 
-async function blockDetails(sessionId: string, blockId: string): Promise<Pick<RexBlock, "title" | "status">> {
-  const [title, status] = await Promise.all([
-    rexJson<{ title: string }>(["block", "call", "title", "-s", sessionId, "-b", blockId]).catch(() => ({ title: "" })),
-    rexJson<{ records: StatusRecord[] }>(["block", "call", "program_status", "-s", sessionId, "-b", blockId]).catch(() => ({ records: [] })),
+type ProcessInfo = { foreground?: { name: string; argv0?: string; cwd?: string } };
+
+async function blockDetails(sessionId: string, blockId: string): Promise<Pick<RexBlock, "title" | "status" | "process">> {
+  const call = (method: string) => ["block", "call", method, "-s", sessionId, "-b", blockId];
+  const [title, status, proc] = await Promise.all([
+    rexJson<{ title: string }>(call("title")).catch(() => ({ title: "" })),
+    rexJson<{ records: StatusRecord[] }>(call("program_status")).catch(() => ({ records: [] })),
+    rexJson<ProcessInfo>(call("process")).catch(() => ({}) as ProcessInfo),
   ]);
   const rec = status.records.at(-1);
+  const fg = proc.foreground;
   return {
     title: title.title,
+    process: fg && { name: fg.name, command: fg.argv0 ?? fg.name, cwd: fg.cwd ?? "" },
     status: rec && {
       state: rec.state,
       app: rec.effective_app ?? rec.app ?? "",
