@@ -8,6 +8,7 @@ import { fetchPRs } from "../github.ts";
 import { captureIssue } from "../capture.ts";
 import { type Brief, briefFacts, loadBrief, writeBrief } from "../brief.ts";
 import { BriefView, briefLines } from "./BriefView.tsx";
+import { fetchSeo } from "../seo.ts";
 import { launch, resume, type LaunchMode } from "../launch.ts";
 import * as rex from "../rex.ts";
 import { readState } from "../state.ts";
@@ -180,7 +181,7 @@ export function App({ config }: { config: Config }) {
     writing.current = true;
     setBriefWriting(true);
     try {
-      setBrief(await writeBrief(briefFacts(dRows, issues, agents, projectOf), config));
+      setBrief(await writeBrief(briefFacts(issues, today, agents, projectOf, config, await fetchSeo(config)), config));
       setBriefScroll(0);
     } catch (e) {
       say((e as Error).message, "red");
@@ -188,7 +189,7 @@ export function App({ config }: { config: Config }) {
       writing.current = false;
       setBriefWriting(false);
     }
-  }, [today, dRows, issues, agents, projectOf, config, say]);
+  }, [today, issues, agents, projectOf, config, say]);
 
   // First visit of the day writes the brief once both Linear and GitHub data are in; after that it's cached.
   useEffect(() => {

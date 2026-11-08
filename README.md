@@ -80,6 +80,8 @@ Tab 4 is a morning brief:
 
 PRs come from `gh` (must be logged in), limited to the GitHub remotes of the repos in your config. `enter` launches/focuses an issue or opens a PR; `o` opens either.
 
+The Brief view (`←` `→`) is Claude's written take on the same data, cached for the day (`R` rewrites it). It stays high-level: launch-blocking work, projects stalled 7+ days, and one line per project. A project with `"gscProperty": "sc-domain:example.com"` in the config adds live Google Search Console traffic, pulled with the [claude-seo](https://github.com/AgriciDaniel/claude-seo) plugin's `gsc_query.py` (the same setup `/seo-monthly-review` uses; auth lives in `~/.config/claude-seo/`).
+
 ## Config
 
 The first run writes `~/.config/alto/config.json`, which maps Linear team/project → repo → Rex session label. State is kept in `~/.local/state/alto/`.

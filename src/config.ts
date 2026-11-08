@@ -13,6 +13,8 @@ export type ProjectConfig = {
   session: string;
   /** false → agents work in the main checkout instead of a per-issue worktree */
   worktrees?: boolean;
+  /** Search Console property (e.g. "sc-domain:example.com"); adds search traffic to the Today brief */
+  gscProperty?: string;
 };
 
 export type Config = {
@@ -38,7 +40,7 @@ const DEFAULT_CONFIG: Config = {
   captureModel: "haiku",
   briefModel: "sonnet",
   projects: [
-    { team: "NYC", repo: "~/Projects/personal/jazz-scraper", session: "NYC Jazz Guide" },
+    { team: "NYC", repo: "~/Projects/personal/jazz-scraper", session: "NYC Jazz Guide", gscProperty: "sc-domain:nycjazz.guide" },
     { team: "HAR", repo: "~/Projects/personal/harbor", session: "Harbor" },
     { team: "SIDE", project: "Personal Website", repo: "~/Projects/personal/adam-portfolio", session: "Portfolio", worktrees: false },
     { team: "SIDE", project: "Therapist Site", repo: "~/Projects/personal/therapist-site", session: "Therapist Site" },
