@@ -53,7 +53,7 @@ export const tabLabel = (issue: Issue) => {
 type Target = { sessionId: string; windowId: string; blockId: string };
 
 /** Opens a pane for the issue in its project's Rex session, types `command` into it, and brings it to the front. */
-async function openAgentPane(issue: Issue, sessionLabel: string, repo: string, cwd: string, mode: LaunchMode, command: string) {
+async function openAgentPane(issue: Issue, sessionLabel: string, repo: string, cwd: string, mode: LaunchMode, command: string, focus = true) {
   const label = tabLabel(issue);
   const { sessionId, created } = await rex.ensureSession(sessionLabel, repo);
   let target: Target;
@@ -72,7 +72,7 @@ async function openAgentPane(issue: Issue, sessionLabel: string, repo: string, c
   await rex.runInBlock(target.sessionId, target.blockId, `cd ${shellQuote(cwd)} && ${command}`);
 
   let warning: string | undefined;
-  await rex.jumpTo(target.sessionId, target.windowId, target.blockId).catch((e: Error) => (warning = e.message));
+  if (focus) await rex.jumpTo(target.sessionId, target.windowId, target.blockId).catch((e: Error) => (warning = e.message));
   return { target, warning };
 }
 
@@ -84,8 +84,8 @@ function resolveProject(issue: Issue, config: Config) {
   return { project, repo };
 }
 
-/** Returns a warning when the agent launched but alto couldn't bring it to the front. */
-export async function launch(issue: Issue, config: Config, mode: LaunchMode): Promise<{ launch: Launch; warning?: string }> {
+/** Returns a warning when the agent launched but alto couldn't bring it to the front. `focus: false` leaves the new pane in the background. */
+export async function launch(issue: Issue, config: Config, mode: LaunchMode, focus = true): Promise<{ launch: Launch; warning?: string }> {
   const { project, repo } = resolveProject(issue, config);
   const useWorktree = project.worktrees !== false;
   const cwd = useWorktree ? await ensureWorktree(repo, issue) : repo;
@@ -99,7 +99,7 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode): Pr
   const claudeSession = /^claude\b/.test(command) ? randomUUID() : undefined;
   if (claudeSession) command = command.replace(/^claude\b/, `claude --session-id ${claudeSession}`);
 
-  const { target, warning } = await openAgentPane(issue, project.session, repo, cwd, mode, command);
+  const { target, warning } = await openAgentPane(issue, project.session, repo, cwd, mode, command, focus);
   const record: Launch = { issue: issue.identifier, ...target, worktree: cwd, launchedAt: new Date().toISOString(), claudeSession };
   saveLaunch(record);
   return { launch: record, warning };
@@ -133,7 +133,7 @@ export async function restoreWorktree(repo: string, path: string) {
 }
 
 /** Reopens a finished issue's Claude conversation in a new pane. Doesn't touch the issue's Linear state. */
-export async function resume(issue: Issue, config: Config, mode: LaunchMode): Promise<{ launch: Launch; warning?: string }> {
+export async function resume(issue: Issue, config: Config, mode: LaunchMode, focus = true): Promise<{ launch: Launch; warning?: string }> {
   const prev = readState().launches[issue.identifier];
   const claudeSession = prev && claudeSessionFor(prev);
   if (!prev || !claudeSession) throw new Error(`No Claude session recorded for ${issue.identifier}`);
@@ -142,7 +142,7 @@ export async function resume(issue: Issue, config: Config, mode: LaunchMode): Pr
   // worktree, rebuild it at the same path from the default branch, where the merged work now lives.
   if (!existsSync(prev.worktree)) await restoreWorktree(repo, prev.worktree);
 
-  const { target, warning } = await openAgentPane(issue, project.session, repo, prev.worktree, mode, `claude --resume ${claudeSession}`);
+  const { target, warning } = await openAgentPane(issue, project.session, repo, prev.worktree, mode, `claude --resume ${claudeSession}`, focus);
   const record: Launch = { ...prev, ...target, claudeSession, closedAt: undefined, worktreeRemovedAt: undefined };
   saveLaunch(record);
   return { launch: record, warning };

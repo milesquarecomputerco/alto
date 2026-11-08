@@ -1,6 +1,6 @@
 import { Box, Text } from "ink";
 import type { Issue } from "../linear.ts";
-import { AgentBadge, type AgentInfo, fmtDate, type Glyph, GroupHeader, selectedBg, stateGlyph, truncate, visibleRange } from "./theme.tsx";
+import { accent, AgentBadge, type AgentInfo, fmtDate, type Glyph, GroupHeader, selectedBg, stateGlyph, truncate, visibleRange } from "./theme.tsx";
 
 export type IssueRow =
   | { kind: "group"; name: string; count: number; glyph?: Glyph }
@@ -53,6 +53,8 @@ type Props = {
   expanded: Set<string>;
   /** Status icon before each group title; off for a more minimal view. */
   icons: boolean;
+  /** Issue identifiers marked for a batch launch. */
+  marked: Set<string>;
 };
 
 /** Sub-issue status glyph. */
@@ -66,7 +68,17 @@ const BADGE_W = 13;
 const DATE_W = 6;
 const EXPANDER_W = 2;
 
-export function IssuesList({ rows, cursor, height, width, agents, projectOf, showProject, expanded, icons }: Props) {
+/** Cursor and mark share the 2-char gutter: "›" for the cursor, "●" for a marked issue. */
+function Gutter({ selected, marked }: { selected: boolean; marked: boolean }) {
+  return (
+    <Text>
+      <Text color={selected ? "white" : "gray"}>{selected ? "›" : " "}</Text>
+      <Text color={accent}>{marked ? "●" : " "}</Text>
+    </Text>
+  );
+}
+
+export function IssuesList({ rows, cursor, height, width, agents, projectOf, showProject, expanded, icons, marked }: Props) {
   const { start: offset, end } = visibleRange(rows, cursor, height, (r) => r.kind === "group");
   const projectW = showProject ? 14 : 0;
   // Capped so metadata sits next to the title; only the date hugs the right edge.
@@ -83,7 +95,7 @@ export function IssuesList({ rows, cursor, height, width, agents, projectOf, sho
         if (parent)
           return (
             <Box key={`${parent.id}-${issue.id}`} width={width} backgroundColor={selected ? selectedBg : undefined}>
-              <Text color={selected ? "white" : "gray"}>{selected ? "› " : "  "}</Text>
+              <Gutter selected={selected} marked={marked.has(issue.identifier)} />
               <Text>{" ".repeat(EXPANDER_W)}</Text>
               <StateGlyph state={issue.state} />
               <Text color="gray">{issue.identifier.padEnd(8)}</Text>
@@ -104,7 +116,7 @@ export function IssuesList({ rows, cursor, height, width, agents, projectOf, sho
         ].filter(Boolean).join(" · ");
         return (
           <Box key={issue.id} width={width} backgroundColor={selected ? selectedBg : undefined}>
-            <Text color={selected ? "white" : "gray"}>{selected ? "› " : "  "}</Text>
+            <Gutter selected={selected} marked={marked.has(issue.identifier)} />
             <Text dimColor>{issue.children.length ? (expanded.has(issue.id) ? "▾ " : "▸ ") : "  "}</Text>
             <Text color="gray">{issue.identifier.padEnd(8)}</Text>
             <Text bold={selected}>{truncate(issue.title, titleW - 1).padEnd(titleW)}</Text>

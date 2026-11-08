@@ -39,11 +39,11 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 |---|---|---|
 | `enter` | Launch Claude in a new tab in the project's session, or focus its agent | Jump to session, tab or pane |
 | `S` | Launch in a split in the first tab of the project's session, or focus its agent | |
+| `x` | Mark an issue; with any marked, `enter` / `S` launch them all (`esc` clears) | Close tab or pane (asks first) |
 | `space` / `e` | Show or hide sub-issues | |
 | `o` | Open in Linear | |
 | `O` | Open the issue's PR (newest) | |
 | `/` | Filter | |
-| `x` | | Close tab or pane (asks first) |
 | `n` | Quick capture: type a note, Claude files it as a Linear issue in the background | |
 | `g` | Go-to palette: sessions, tabs, issues | |
 | `p` `1-9` | Jump to the Nth Rex session | |

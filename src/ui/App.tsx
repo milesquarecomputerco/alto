@@ -71,6 +71,8 @@ export function App({ config }: { config: Config }) {
   const [capturing, setCapturing] = useState(0);
   /** Issue IDs whose sub-issues are shown. */
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  /** Issue identifiers marked with x; enter/S launches all of them. */
+  const [marked, setMarked] = useState<Set<string>>(new Set());
   const [paletteCursor, setPaletteCursor] = useState(0);
   const [confirm, setConfirm] = useState<{ message: string; run: () => Promise<void> } | null>(null);
   const [flash, setFlash] = useState<Flash | null>(null);
@@ -413,6 +415,44 @@ export function App({ config }: { config: Config }) {
     return run(`Launching ${issue.identifier}`, async () => (await launch(issue, config, mode)).warning);
   };
 
+  /** Launches every marked issue, one at a time (parallel launches could race to create the same Rex session). Only the last one takes focus. */
+  const openMarked = (mode: LaunchMode) => {
+    if (busy.current) return say("Wait for the current launch to finish", "yellow");
+    const byId = new Map(issues.flatMap((i) => [i, ...i.children]).map((i) => [i.identifier, i]));
+    const list = [...marked].flatMap((id) => byId.get(id) ?? []);
+    setMarked(new Set());
+    const running = list.filter((i) => agents.has(i.identifier)).map((i) => i.identifier);
+    const todo = list.filter((i) => !agents.has(i.identifier));
+    if (!todo.length) return say(`Already running: ${running.join(", ")}`, "yellow");
+    return run(`Launching ${todo.length} issue${todo.length > 1 ? "s" : ""}`, async () => {
+      const failed: string[] = [];
+      const warnings: string[] = [];
+      for (const [n, issue] of todo.entries()) {
+        say(`Launching ${n + 1}/${todo.length}: ${issue.identifier}…`, "cyan");
+        const focus = n === todo.length - 1;
+        try {
+          const r = isFinished(issue.state.type) ? await resume(issue, config, mode, focus) : await launch(issue, config, mode, focus);
+          if (r.warning) warnings.push(r.warning);
+        } catch (e) {
+          failed.push(`${issue.identifier} (${(e as Error).message})`);
+        }
+      }
+      const notes = [
+        failed.length && `failed: ${failed.join(", ")}`,
+        running.length && `already running: ${running.join(", ")}`,
+        ...warnings,
+      ].filter(Boolean);
+      return notes.length ? `Launched ${todo.length - failed.length}/${todo.length} · ${notes.join(" · ")}` : undefined;
+    });
+  };
+
+  const toggleMarked = (id: string) =>
+    setMarked((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
   const paletteItems = useMemo<PaletteItem[]>(
     () => [
       ...tree.map((s) => ({ key: s.sessionId, label: s.label, detail: "session", run: () => jump(s.sessionId) })),
@@ -612,8 +652,12 @@ export function App({ config }: { config: Config }) {
       if (up) return moveIssue(-1);
       if (key.leftArrow || key.rightArrow || input === "h" || input === "l") return cycleProject(key.leftArrow || input === "h" ? -1 : 1);
       if (input === "/") return setMode("filter");
+      if (key.escape && marked.size) return setMarked(new Set());
       if (key.escape && filter) return setFilter("");
+      if (marked.size && key.return) return void openMarked("tab");
+      if (marked.size && input === "S") return void openMarked("split");
       if (!selectedIssue) return;
+      if (input === "x") return toggleMarked(selectedIssue.identifier);
       if (key.return) return void openIssue(selectedIssue, "tab");
       if (input === "S") return void openIssue(selectedIssue, "split");
       if (input === " " || input === "e") return toggleExpanded();
@@ -724,7 +768,9 @@ export function App({ config }: { config: Config }) {
             ? `${sessionFilter ?? `${tree.length} sessions`} · ←→ session · s group by status/linear/session · c Claude only · enter jump · x close`
             : loading
               ? "Loading Linear…"
-              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · ←→ project · space sub-issues · enter launch/focus · S split · o open · O open PR · / filter`
+              : marked.size
+              ? `${marked.size} marked · enter launch all · S split all · x unmark · esc clear`
+              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · ←→ project · space sub-issues · enter launch/focus · S split · x mark · o open · O open PR · / filter`
         }
       />
       <Box flexDirection="column" height={listHeight} marginTop={1}>
@@ -759,7 +805,7 @@ export function App({ config }: { config: Config }) {
         ) : tab === "today" ? (
           <TodayView rows={dRows} cursor={todayCursor} height={listHeight} width={width} agents={agents} projectOf={projectOf} />
         ) : tab !== "sessions" ? (
-          <IssuesList rows={iRows} cursor={issueCursor} height={listHeight} width={width} agents={agents} projectOf={projectOf} showProject={!project} expanded={expanded} icons={config.groupIcons} />
+          <IssuesList rows={iRows} cursor={issueCursor} height={listHeight} width={width} agents={agents} projectOf={projectOf} showProject={!project} expanded={expanded} icons={config.groupIcons} marked={marked} />
         ) : (
           <SessionsTree rows={tRows} cursor={treeCursor} height={listHeight} width={width} showSession={!sessionFilter} issueOf={issueOf} icons={config.groupIcons} />
         )}
