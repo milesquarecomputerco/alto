@@ -135,6 +135,7 @@ ${facts}`;
 export async function writeBrief(facts: string, config: Config): Promise<Brief> {
   const { stdout } = await execa("claude", ["-p", PROMPT(facts), "--model", config.briefModel, "--output-format", "json"], {
     cwd: homedir(),
+    stdin: "ignore",
     timeout: 180_000,
   });
   const text = String((JSON.parse(stdout) as { result?: string }).result ?? "").trim();

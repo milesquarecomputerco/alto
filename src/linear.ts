@@ -194,3 +194,67 @@ export async function fetchStateTypes(identifiers: string[]): Promise<Map<string
 }
 
 export const isFinished = (stateType: string) => stateType === "completed" || stateType === "canceled";
+
+export type IssueCandidate = { identifier: string; title: string; url: string; team: string; project: string | null };
+
+/** Open issues matching the text, for the capture duplicate check. */
+export async function searchOpenIssues(term: string): Promise<IssueCandidate[]> {
+  type Raw = { identifier: string; title: string; url: string; team: { key: string }; project: { name: string } | null };
+  const res = await linear().client.rawRequest<{ searchIssues: { nodes: Raw[] } }, { term: string }>(
+    /* GraphQL */ `query AltoSearch($term: String!) {
+      searchIssues(term: $term, first: 8, filter: { state: { type: { nin: ["completed", "canceled"] } } }) {
+        nodes { identifier title url team { key } project { name } }
+      }
+    }`,
+    { term },
+  );
+  return res.data!.searchIssues.nodes.map((n) => ({ identifier: n.identifier, title: n.title, url: n.url, team: n.team.key, project: n.project?.name ?? null }));
+}
+
+export type IssueDraft = { team: string; project?: string | null; title: string; description?: string; label?: string | null; backlog?: boolean };
+
+type Meta = {
+  viewerId: string;
+  teams: { id: string; key: string; states: { id: string; type: string; position: number }[]; labels: { id: string; name: string }[]; projects: { id: string; name: string }[] }[];
+};
+let meta: Promise<Meta> | undefined;
+/** Viewer, teams and their states/labels/projects, fetched once per run. */
+function teamMeta(): Promise<Meta> {
+  type Raw = {
+    viewer: { id: string };
+    teams: { nodes: { id: string; key: string; states: { nodes: Meta["teams"][0]["states"] }; labels: { nodes: Meta["teams"][0]["labels"] }; projects: { nodes: Meta["teams"][0]["projects"] } }[] };
+  };
+  meta ??= linear()
+    .client.rawRequest<Raw, Record<string, never>>(
+      /* GraphQL */ `query AltoMeta { viewer { id } teams { nodes { id key states { nodes { id type position } } labels { nodes { id name } } projects { nodes { id name } } } } }`,
+    )
+    .then((r) => ({
+      viewerId: r.data!.viewer.id,
+      teams: r.data!.teams.nodes.map((t) => ({ id: t.id, key: t.key, states: t.states.nodes, labels: t.labels.nodes, projects: t.projects.nodes })),
+    }))
+    .catch((e) => {
+      meta = undefined;
+      throw e;
+    });
+  return meta;
+}
+
+/** Creates an issue assigned to me, in Todo (or Backlog). Unknown project/label names are dropped. */
+export async function createIssue(d: IssueDraft): Promise<{ id: string; title: string; url?: string }> {
+  const m = await teamMeta();
+  const team = m.teams.find((t) => t.key === d.team);
+  if (!team) throw new Error(`Couldn't create issue: unknown team ${d.team}`);
+  const state = team.states.filter((s) => s.type === (d.backlog ? "backlog" : "unstarted")).sort((a, b) => a.position - b.position)[0];
+  const res = await linear().createIssue({
+    teamId: team.id,
+    title: d.title,
+    description: d.description || undefined,
+    projectId: team.projects.find((p) => p.name === d.project)?.id,
+    labelIds: d.label ? team.labels.filter((l) => l.name === d.label).map((l) => l.id) : undefined,
+    assigneeId: m.viewerId,
+    stateId: state?.id,
+  });
+  const issue = await res.issue;
+  if (!issue) throw new Error("Couldn't create issue: Linear returned no issue");
+  return { id: issue.identifier, title: issue.title, url: issue.url };
+}

@@ -29,6 +29,8 @@ export type Config = {
   cleanWorktrees: boolean;
   /** Model for quick capture (`n`); a small one keeps it fast */
   captureModel: string;
+  /** Guideline files inlined into the capture prompt (title style, team table…); ~ is expanded */
+  guidelines: string[];
   /** Model that writes the Today brief; a stronger writer is worth the wait (it's cached daily) */
   briefModel: string;
   /** Write yesterday's log and last week's/month's rollups in the background when missing */
@@ -48,6 +50,7 @@ const DEFAULT_CONFIG: Config = {
   groupIcons: true,
   cleanWorktrees: true,
   captureModel: "haiku",
+  guidelines: ["~/Projects/personal/adam-portfolio/agent-kit/guidelines/linear.md", "~/Projects/personal/adam-portfolio/agent-kit/guidelines/style.md"],
   briefModel: "sonnet",
   autoLog: true,
   logModel: "sonnet",
