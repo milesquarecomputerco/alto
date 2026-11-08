@@ -35,7 +35,7 @@ const configuredRepos = async (config: Config) => [...(await repoProjects(config
 const PRS_QUERY = /* GraphQL */ `
   query AltoPRs($open: String!, $merged: String!) {
     open: search(query: $open, type: ISSUE, first: 50) { nodes { ...AltoPR } }
-    merged: search(query: $merged, type: ISSUE, first: 50) { nodes { ...AltoPR } }
+    merged: search(query: $merged, type: ISSUE, first: 100) { nodes { ...AltoPR } }
   }
   fragment AltoPR on PullRequest {
     number title url isDraft reviewDecision headRefName mergedAt createdAt

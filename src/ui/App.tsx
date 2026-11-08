@@ -5,7 +5,10 @@ import { type Config, projectFor } from "../config.ts";
 import { fetchDoneSince, fetchIssues, isFinished, type Issue } from "../linear.ts";
 import { closeFinishedAgents } from "../autoclose.ts";
 import { cleanupWorktrees } from "../cleanup.ts";
-import { fetchPRs } from "../github.ts";
+import { fetchPRs, repoProjects } from "../github.ts";
+import { scanUsage } from "../usage.ts";
+import { buildStats, type Metric, RANGES, rangeStart, type StatsInput, type StatsRange } from "../stats.ts";
+import { METRICS, type StatsGroup, StatsFooter, statsRows, StatsView } from "./StatsView.tsx";
 import { captureIssue } from "../capture.ts";
 import { type Brief, briefFacts, loadBrief, writeBrief } from "../brief.ts";
 import { BriefView, briefLines } from "./BriefView.tsx";
@@ -22,8 +25,8 @@ import { accent, type AgentInfo } from "./theme.tsx";
 import { Header } from "./Header.tsx";
 import { briefCutoff, type TodayData, type TodayRow, todayRows, todaySummary, TodayView } from "./TodayView.tsx";
 
-type Tab = "issues" | "backlog" | "sessions" | "today" | "log";
-const TABS: Tab[] = ["issues", "backlog", "sessions", "today", "log"];
+type Tab = "issues" | "backlog" | "sessions" | "today" | "log" | "stats";
+const TABS: Tab[] = ["issues", "backlog", "sessions", "today", "log", "stats"];
 const LOG_KINDS: PeriodKind[] = ["day", "week", "month"];
 type Mode = "normal" | "palette" | "filter" | "capture" | "jump" | "confirm";
 type Flash = { text: string; color: string };
@@ -80,6 +83,14 @@ export function App({ config }: { config: Config }) {
   const writing = useRef(false);
   const [briefWriting, setBriefWriting] = useState(false);
   const busy = useRef(false);
+  // A week by default: the chart needs more than one day.
+  const [statsRange, setStatsRange] = useState<StatsRange>("7d");
+  const [statsMetric, setStatsMetric] = useState<Metric>("tokens");
+  const [statsGroup, setStatsGroup] = useState<StatsGroup>("issue");
+  const [statsChart, setStatsChart] = useState(true);
+  /** Tagged with the range it was fetched for, so a wider range doesn't briefly show a narrower one's numbers. */
+  const [statsData, setStatsData] = useState<{ range: StatsRange; input: StatsInput } | null>(null);
+  const [statsCursor, setStatsCursor] = useState(0);
   const [logPeriod, setLogPeriod] = useState<Period>(() => periodOf("day"));
   const [logEntry, setLogEntry] = useState<LogEntry | null>(null);
   /** Facts changed since the shown log was written (e.g. today, still going). */
@@ -164,6 +175,31 @@ export function App({ config }: { config: Config }) {
     }));
   }, [config, say]);
 
+  /** Each source fails on its own; a missing one counts as empty rather than hiding the rest. */
+  const refreshStats = useCallback(async () => {
+    const since = rangeStart(statsRange);
+    const [usage, done, prs, repos] = await Promise.allSettled([scanUsage(since), fetchDoneSince(since), fetchPRs(config, since), repoProjects(config)]);
+    if (usage.status === "rejected") say(`Transcripts: ${(usage.reason as Error).message}`, "red");
+    if (done.status === "rejected") say(`Linear: ${(done.reason as Error).message}`, "red");
+    if (prs.status === "rejected") say(`GitHub: ${(prs.reason as Error).message.split("\n")[0]}`, "red");
+    setStatsData({
+      range: statsRange,
+      input: {
+        usage: usage.status === "fulfilled" ? usage.value : [],
+        done: done.status === "fulfilled" ? done.value : [],
+        merged: prs.status === "fulfilled" ? prs.value.merged : [],
+        repoProjects: repos.status === "fulfilled" ? repos.value : new Map(),
+      },
+    });
+  }, [config, say, statsRange]);
+
+  useEffect(() => {
+    if (tab !== "stats") return;
+    void refreshStats();
+    const t = setInterval(refreshStats, LINEAR_POLL_MS);
+    return () => clearInterval(t);
+  }, [tab, refreshStats]);
+
   // Only polled while the Today tab is open; GitHub search has a tight rate limit.
   useEffect(() => {
     if (tab !== "today") return;
@@ -220,6 +256,11 @@ export function App({ config }: { config: Config }) {
     );
   }, [tabIssues, filter, project, projectOf]);
   const iRows = useMemo(() => (tab === "backlog" ? backlogRows : issueRows)(visibleIssues, expanded), [visibleIssues, tab, expanded]);
+  const stats = useMemo(
+    () => (statsData?.range === statsRange ? buildStats(config, statsRange, statsData.input, issues, projectOf) : null),
+    [statsData, statsRange, config, issues, projectOf],
+  );
+  const sRows = useMemo(() => (stats ? statsRows(stats, statsMetric, statsGroup) : []), [stats, statsMetric, statsGroup]);
   const dRows = useMemo<TodayRow[]>(() => (today ? todayRows(issues, today, agents) : []), [issues, today, agents]);
 
   const rewriteBrief = useCallback(async () => {
@@ -322,6 +363,11 @@ export function App({ config }: { config: Config }) {
         return dRows[clamped]?.kind === "group" ? Math.min(clamped + 1, dRows.length - 1) : clamped;
       }),
     [dRows],
+  );
+  useEffect(
+    () =>
+      setStatsCursor((c) => Math.max(0, Math.min(c, sRows.length - 1))),
+    [sRows],
   );
   useEffect(
     () =>
@@ -469,7 +515,7 @@ export function App({ config }: { config: Config }) {
     // normal mode
     if (input === "q") return exit();
     if (input === "n") return setMode("capture");
-    if (["1", "2", "3", "4", "5"].includes(input)) return switchTab(TABS[Number(input) - 1]!);
+    if (["1", "2", "3", "4", "5", "6"].includes(input)) return switchTab(TABS[Number(input) - 1]!);
     if (key.tab) return switchTab(TABS[(TABS.indexOf(tab) + (key.shift ? TABS.length - 1 : 1)) % TABS.length]!);
     if (input === "g") {
       setQuery("");
@@ -482,12 +528,36 @@ export function App({ config }: { config: Config }) {
       void refreshIssues();
       void refreshTree();
       if (tab === "today") void refreshToday();
+      if (tab === "stats") void refreshStats();
       if (tab === "log") void loadPeriodLog(logPeriod);
       return;
     }
 
     const down = key.downArrow || input === "j";
     const up = key.upArrow || input === "k";
+
+    if (tab === "stats") {
+      if (down) return setStatsCursor((c) => Math.min(sRows.length - 1, c + 1));
+      if (up) return setStatsCursor((c) => Math.max(0, c - 1));
+      if (input === "m" || input === "M") {
+        const i = METRICS.findIndex((m) => m.id === statsMetric);
+        setStatsMetric(METRICS[(i + (input === "M" ? METRICS.length - 1 : 1)) % METRICS.length]!.id);
+        return setStatsCursor(0);
+      }
+      if (input === "s") return (setStatsGroup((g) => (g === "issue" ? "project" : "issue")), setStatsCursor(0));
+      if (input === "c") return setStatsChart((v) => !v);
+      if (key.leftArrow || key.rightArrow || input === "h" || input === "l") {
+        const i = RANGES.findIndex((r) => r.id === statsRange);
+        setStatsRange(RANGES[(i + (key.leftArrow || input === "h" ? -1 : 1) + RANGES.length) % RANGES.length]!.id);
+        return setStatsCursor(0);
+      }
+      const row = sRows[statsCursor];
+      if (!row?.issue) return;
+      if (input === "o") return void execa("open", [row.issue.url]);
+      if (key.return) return void openIssue(row.issue, "tab");
+      if (input === "S") return void openIssue(row.issue, "split");
+      return;
+    }
 
     if (tab === "log") {
       if (key.leftArrow || key.rightArrow || input === "h" || input === "l") {
@@ -606,10 +676,14 @@ export function App({ config }: { config: Config }) {
             <Text bold>alto</Text>
           </>
         }
-        chips={tab === "log" ? ["Day", "Week", "Month"] : tab === "today" ? ["Brief", "List"] : tab === "sessions" ? ["All", ...sessionLabels] : ["All", ...projects]}
-        chip={tab === "log" ? logPeriod.kind[0]!.toUpperCase() + logPeriod.kind.slice(1) : tab === "today" ? (todayView === "brief" ? "Brief" : "List") : tab === "sessions" ? (sessionFilter ?? "All") : (project ?? "All")}
+        chips={tab === "stats" ? RANGES.map((r) => r.label) : tab === "log" ? ["Day", "Week", "Month"] : tab === "today" ? ["Brief", "List"] : tab === "sessions" ? ["All", ...sessionLabels] : ["All", ...projects]}
+        chip={tab === "stats" ? RANGES.find((r) => r.id === statsRange)!.label : tab === "log" ? logPeriod.kind[0]!.toUpperCase() + logPeriod.kind.slice(1) : tab === "today" ? (todayView === "brief" ? "Brief" : "List") : tab === "sessions" ? (sessionFilter ?? "All") : (project ?? "All")}
         chipsRight={
-          tab === "sessions" && (
+          tab === "stats" ? (
+            <Text dimColor>
+              by <Text color="gray">{statsGroup}</Text> · s{"   "}chart <Text color="gray">{statsChart ? "on" : "off"}</Text> · c
+            </Text>
+          ) : tab === "sessions" && (
             <Text dimColor>
               {claudeOnly && <Text color="gray">Claude only · c  </Text>}
               by <Text color="gray">{sessionsBy}</Text> · s
@@ -617,7 +691,11 @@ export function App({ config }: { config: Config }) {
           )
         }
         hint={
-          tab === "log"
+          tab === "stats"
+            ? stats
+              ? "←→ range · m metric · s issue/project · c chart · enter launch/focus · o open in Linear"
+              : "Reading Claude transcripts…"
+            : tab === "log"
             ? [
                 logPeriod.label,
                 logStatus ||
@@ -648,6 +726,18 @@ export function App({ config }: { config: Config }) {
       <Box flexDirection="column" height={listHeight} marginTop={1}>
         {mode === "palette" ? (
           <Palette query={query} items={paletteMatches} cursor={paletteCursor} width={Math.min(width, 100)} />
+        ) : tab === "stats" ? (
+          <StatsView
+            stats={stats}
+            rows={sRows}
+            metric={statsMetric}
+            group={statsGroup}
+            showChart={statsChart}
+            cursor={statsCursor}
+            height={listHeight}
+            width={width}
+            status="Reading Claude transcripts… (first run takes a few seconds)"
+          />
         ) : tab === "log" ? (
           <BriefView
             lines={logEntry ? briefLines(logEntry.text, width - 4) : []}
@@ -671,7 +761,9 @@ export function App({ config }: { config: Config }) {
         )}
       </Box>
       <Box borderStyle="single" borderLeft={false} borderRight={false} borderBottom={false} borderColor="gray" flexDirection="column">
-        {tab === "log" ? (
+        {tab === "stats" ? (
+          <StatsFooter row={sRows[statsCursor]} />
+        ) : tab === "log" ? (
           <Text color="gray">{logCounts ? countsLine(logCounts) : " "}</Text>
         ) : tab === "today" ? (
           (() => {
@@ -725,7 +817,7 @@ export function App({ config }: { config: Config }) {
         ) : flash ? (
           <Text color={flash.color}>{flash.text}</Text>
         ) : (
-          <Text dimColor>g go to · p+1-9 session · 1-5 / tab switch view · n new issue · r refresh · q quit · cmd+p back to alto</Text>
+          <Text dimColor>g go to · p+1-9 session · 1-6 / tab switch view · n new issue · r refresh · q quit · cmd+p back to alto</Text>
         )}
       </Box>
     </Box>

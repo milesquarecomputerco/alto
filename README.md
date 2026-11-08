@@ -47,11 +47,11 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `n` | Quick capture: type a note, Claude files it as a Linear issue in the background | |
 | `g` | Go-to palette: sessions, tabs, issues | |
 | `p` `1-9` | Jump to the Nth Rex session | |
-| `←` `→` / `h` `l` | Filter by project | Filter by session |
+| `←` `→` / `h` `l` | Filter by project (Stats: range) | Filter by session |
 | `[` `]` | | (Log) previous / next day, week or month |
 | `s` | | Group by agent status → Linear status → session |
 | `c` | | Show only panes running Claude Code |
-| `1`-`5` / `tab` | Switch view: Issues, Backlog, Sessions, Today, Log | |
+| `1`-`6` / `tab` | Switch view: Issues, Backlog, Sessions, Today, Log, Stats | |
 | `r` / `q` | Refresh / quit | |
 | `cmd+p` / `cmd+enter` / `ctrl+0` / `hyper+1` | (in Rex) back to alto | |
 
@@ -96,6 +96,21 @@ Tab 5 is a look-back: what got done each day, rolled up by week and month. `←`
 - A log written before its period ended shows "new activity" once the facts change; `R` brings it up to date.
 
 From a shell: `alto log [day|week|month] [YYYY-MM-DD] [--facts] [--rewrite]` prints a log (or its raw facts).
+
+## Stats
+
+Tab 6 is a dashboard of issues done, PRs merged, tokens and agent time:
+
+- **Totals** for the range up top; the highlighted one is what the chart and table show (`m` cycles it).
+- **Daily chart**, stacked by project (`c` hides it). Six projects get a color; the rest fold into Other. Today has no chart, since it's one day.
+- **Table** by issue or by project (`s`), biggest first. `enter` launches or focuses an issue's agent, `o` opens it in Linear.
+- `←` `→` switch Today, 7 days (default) and 30 days. The footer shows all four numbers for the selected row and splits its tokens into input, cache write, cache read and output. Most of the total is usually cache reads.
+
+Where the numbers come from:
+
+- **Tokens and agent time:** Claude Code's transcripts (`~/.claude/projects`). The folder maps to a project, and the branch (or worktree folder) maps to an issue. Agent time adds up the gaps between transcript events, leaving out pauses over 5 minutes. Parallel sessions add up, so a day can show more agent time than wall time.
+- **Issues and PRs:** Linear and GitHub, as in Today.
+- Per-transcript totals are cached in `~/.local/state/alto/usage-cache.json`, so only live sessions get re-read. They stay there after Claude prunes old transcripts.
 
 ## Config
 

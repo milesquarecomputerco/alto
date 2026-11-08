@@ -7,6 +7,7 @@ export type Issue = {
   url: string;
   branchName: string;
   updatedAt: string;
+  completedAt: string | null;
   /** 0 none, 1 urgent … 4 low */
   priority: number;
   /** Linear's manual order within a priority; breaks ties when a view is ordered by priority */
@@ -33,7 +34,7 @@ function linear() {
 
 const ISSUE_FIELDS = /* GraphQL */ `
   fragment AltoIssueFields on Issue {
-    id identifier title url branchName updatedAt priority prioritySortOrder
+    id identifier title url branchName updatedAt completedAt priority prioritySortOrder
     state { name type color }
     team { key }
     project { name }
@@ -64,7 +65,7 @@ const ISSUES_QUERY = /* GraphQL */ `
 // Sub-issues included: a finished sub-issue is progress worth listing.
 const DONE_QUERY = /* GraphQL */ `
   query AltoDone($since: DateTimeOrDuration!) {
-    issues(first: 50, orderBy: updatedAt, filter: { assignee: { isMe: { eq: true } }, completedAt: { gte: $since } }) {
+    issues(first: 250, orderBy: updatedAt, filter: { assignee: { isMe: { eq: true } }, completedAt: { gte: $since } }) {
       nodes { ...AltoIssueFields parent { project { name } } }
     }
   }
@@ -72,7 +73,7 @@ const DONE_QUERY = /* GraphQL */ `
 `;
 
 type RawIssue = {
-  id: string; identifier: string; title: string; url: string; branchName: string; updatedAt: string; priority: number; prioritySortOrder: number;
+  id: string; identifier: string; title: string; url: string; branchName: string; updatedAt: string; completedAt: string | null; priority: number; prioritySortOrder: number;
   state: { name: string; type: string; color: string };
   team: { key: string };
   project: { name: string } | null;
@@ -95,6 +96,7 @@ function toIssue(n: RawIssue, parentProject: string | null = null): Issue {
     url: n.url,
     branchName: n.branchName,
     updatedAt: n.updatedAt,
+    completedAt: n.completedAt,
     priority: n.priority,
     prioritySortOrder: n.prioritySortOrder,
     state: n.state,
