@@ -24,6 +24,7 @@ ln -s "$PWD/bin/alto" ~/.local/bin/alto
 mkdir -p ~/.config/alto && echo 'LINEAR_API_KEY=lin_api_…' > ~/.config/alto/.env && chmod 600 ~/.config/alto/.env
 
 # cmd+p, cmd+enter, ctrl+0 or hyper+1 → back to alto, from anywhere in Rex
+# cmd+t in a project's session → new tab in the project's repo
 ln -s "$PWD/rex/alto.lua" ~/.config/rex/alto.lua
 echo 'require("alto")' >> ~/.config/rex/init.lua
 rex config reload
@@ -56,6 +57,7 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `1`-`6` / `tab` | Switch view: Issues, Backlog, Sessions, Today, Log, Stats | |
 | `r` / `q` | Refresh / quit | |
 | `cmd+p` / `cmd+enter` / `ctrl+0` / `hyper+1` | (in Rex) back to alto | |
+| `cmd+t` | (in Rex) new tab in the session's project repo; a normal new tab in other sessions | |
 
 ## Launching
 
