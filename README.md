@@ -37,7 +37,7 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | Key | Issues | Sessions |
 |---|---|---|
 | `enter` | Launch Claude in a new tab in the project's session, or focus its agent | Jump to session, tab or pane |
-| `S` | Launch in a split beside alto | |
+| `S` | Launch in a split in the first tab of the project's session | |
 | `space` / `e` | Show or hide sub-issues | |
 | `o` | Open in Linear | |
 | `/` | Filter | |

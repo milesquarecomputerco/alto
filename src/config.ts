@@ -29,14 +29,14 @@ export const STATE_DIR = join(process.env.XDG_STATE_HOME ?? join(home, ".local",
 const DEFAULT_CONFIG: Config = {
   agentCommand: "claude {prompt}",
   projects: [
-    { team: "NYC", repo: "~/Projects/personal/jazz-scraper", session: "Jazz Guide" },
+    { team: "NYC", repo: "~/Projects/personal/jazz-scraper", session: "NYC Jazz Guide" },
     { team: "HAR", repo: "~/Projects/personal/harbor", session: "Harbor" },
     { team: "SIDE", project: "Personal Website", repo: "~/Projects/personal/adam-portfolio", session: "Portfolio", worktrees: false },
     { team: "SIDE", project: "Therapist Site", repo: "~/Projects/personal/therapist-site", session: "Therapist Site" },
     { team: "SIDE", project: "Claude Code Daily", repo: "~/Projects/personal/claude-digest", session: "Claude Digest" },
     { team: "SIDE", project: "Fitness App", repo: "~/Projects/personal/sleep-training", session: "Fitness App" },
     { team: "SIDE", project: "Scout", repo: "~/Projects/personal/scout", session: "Scout" },
-    { team: "SIDE", project: "Alto", repo: "~/Projects/personal/alto", session: "alto" },
+    { team: "SIDE", project: "Alto", repo: "~/Projects/personal/alto", session: "Alto" },
   ],
 };
 

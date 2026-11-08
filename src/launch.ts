@@ -44,14 +44,16 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode): Pr
   await markInProgress(issue);
 
   const label = tabLabel(issue);
+  const { sessionId, created } = await rex.ensureSession(project.session, repo);
   let target: { sessionId: string; windowId: string; blockId: string };
-  if (mode === "split") {
-    const anchor = rex.currentBlock();
-    const anchorSession = rex.currentSession();
-    if (!anchor || !anchorSession) throw new Error("Split needs alto running inside Rex");
-    target = await rex.splitBeside(anchorSession, anchor, label, cwd);
+  if (created) {
+    // A brand-new session already has one empty shell; use it instead of adding a tab or split beside it.
+    target = { sessionId, ...(await rex.firstPane(sessionId)) };
+    if (mode === "tab") await rex.renameWindow(sessionId, target.windowId, label).catch(() => {});
+  } else if (mode === "split") {
+    const anchor = await rex.firstPane(sessionId);
+    target = await rex.splitBeside(sessionId, anchor.blockId, label, cwd);
   } else {
-    const sessionId = await rex.ensureSession(project.session, repo);
     target = { sessionId, ...(await rex.newTab(sessionId, label, cwd)) };
   }
   await rex.renameBlock(target.sessionId, target.blockId, issue.identifier).catch(() => {});
@@ -59,17 +61,17 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode): Pr
   const prompt = useWorktree
     ? `Work on ${issue.identifier}. You're already in its worktree on branch ${issue.branchName}; don't create another.`
     : `Work on ${issue.identifier}. Work in this checkout directly.`;
-  await rex.runInBlock(target.sessionId, target.blockId, config.agentCommand.replace("{prompt}", shellQuote(prompt)));
+  // cd first: a reused fresh-session shell starts in the repo root, not the worktree.
+  const command = `cd ${shellQuote(cwd)} && ${config.agentCommand.replace("{prompt}", shellQuote(prompt))}`;
+  await rex.runInBlock(target.sessionId, target.blockId, command);
 
   const record: Launch = { issue: issue.identifier, ...target, worktree: cwd, launchedAt: new Date().toISOString() };
   saveLaunch(record);
 
-  if (mode === "tab") {
-    try {
-      await rex.jumpTo(target.sessionId, target.windowId, target.blockId);
-    } catch (e) {
-      return { launch: record, warning: (e as Error).message };
-    }
+  try {
+    await rex.jumpTo(target.sessionId, target.windowId, target.blockId);
+  } catch (e) {
+    return { launch: record, warning: (e as Error).message };
   }
   return { launch: record };
 }

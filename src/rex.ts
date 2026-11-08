@@ -71,12 +71,22 @@ export async function snapshot(): Promise<RexSession[]> {
   );
 }
 
-export async function ensureSession(label: string, cwd: string): Promise<string> {
+/** Finds the session by label (case-insensitive) or creates it; `created` means its only pane is a fresh shell. */
+export async function ensureSession(label: string, cwd: string): Promise<{ sessionId: string; created: boolean }> {
   const { sessions } = await rexJson<{ sessions: { session_id: string; label: string }[] }>(["ls", "--json"]);
   const found = sessions.find((s) => s.label.toLowerCase() === label.toLowerCase());
-  if (found) return found.session_id;
+  if (found) return { sessionId: found.session_id, created: false };
   const created = await rexJson<{ session_id: string }>(["new", label, "-c", cwd, "--json"]);
-  return created.session_id;
+  return { sessionId: created.session_id, created: true };
+}
+
+/** The first tab of a session and its focused pane. */
+export async function firstPane(sessionId: string): Promise<{ windowId: string; blockId: string }> {
+  const view = await rexJson<View & { windows: { focused_block_id?: string }[] }>(["api", "call", "session.view", "-s", sessionId]);
+  const w = view.windows[0];
+  const blockId = w?.focused_block_id ?? w?.layers.flatMap((l) => l.blocks)[0]?.block_id;
+  if (!w || !blockId) throw new Error("Session has no panes");
+  return { windowId: w.window_id, blockId };
 }
 
 type Created = { window_id?: string; block_ids: string[] };
