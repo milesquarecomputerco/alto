@@ -37,3 +37,4 @@ rex.bind("ctrl+0", "alto_home")
 -- Hyper (Raycast caps lock, with shift) = cmd+ctrl+alt+shift
 rex.bind("cmd+ctrl+alt+shift+1", "alto_home")
 rex.bind("cmd+p", "alto_home")
+rex.bind("cmd+enter", "alto_home") -- overrides the app's New Session shortcut
