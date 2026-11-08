@@ -44,7 +44,7 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `x` | | Close tab or pane (asks first) |
 | `g` | Go-to palette: sessions, tabs, issues | |
 | `p` `1-9` | Jump to the Nth Rex session | |
-| `←` `→` / `h` `l` | Filter by project | |
+| `←` `→` / `h` `l` | Filter by project | Group by status ↔ session (also `s`) |
 | `1` `2` `3` / `tab` | Switch view: Issues, Backlog, Sessions | |
 | `r` / `q` | Refresh / quit | |
 | `ctrl+0` / `hyper+1` | (in Rex) back to alto | |

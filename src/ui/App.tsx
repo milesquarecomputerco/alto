@@ -8,8 +8,8 @@ import * as rex from "../rex.ts";
 import { readState } from "../state.ts";
 import { backlogRows, IssueFooter, IssuesList, issueRows } from "./IssuesList.tsx";
 import { filterItems, Palette, type PaletteItem } from "./Palette.tsx";
-import { blockName, windowName } from "../names.ts";
-import { SessionsTree, treeRows } from "./SessionsTree.tsx";
+import { blockName, primaryBlock, windowName } from "../names.ts";
+import { SessionsTree, type SessionsBy, statusRows, treeRows } from "./SessionsTree.tsx";
 import { accent, type AgentInfo } from "./theme.tsx";
 import { Header } from "./Header.tsx";
 
@@ -44,6 +44,7 @@ export function App({ config }: { config: Config }) {
   const [tree, setTree] = useState<rex.RexSession[]>([]);
   const [issueCursor, setIssueCursor] = useState(1);
   const [treeCursor, setTreeCursor] = useState(0);
+  const [sessionsBy, setSessionsBy] = useState<SessionsBy>("status");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("");
   const [project, setProject] = useState<string | null>(null);
@@ -103,7 +104,7 @@ export function App({ config }: { config: Config }) {
     );
   }, [tabIssues, filter, project, projectOf]);
   const iRows = useMemo(() => (tab === "backlog" ? backlogRows : issueRows)(visibleIssues, expanded), [visibleIssues, tab, expanded]);
-  const tRows = useMemo(() => treeRows(tree), [tree]);
+  const tRows = useMemo(() => (sessionsBy === "status" ? statusRows : treeRows)(tree), [tree, sessionsBy]);
 
   // Keep cursors in range and off group headers as data changes.
   useEffect(() => {
@@ -112,7 +113,14 @@ export function App({ config }: { config: Config }) {
       return iRows[clamped]?.kind === "group" ? Math.min(clamped + 1, iRows.length - 1) : Math.max(0, clamped);
     });
   }, [iRows]);
-  useEffect(() => setTreeCursor((c) => Math.max(0, Math.min(c, tRows.length - 1))), [tRows]);
+  useEffect(
+    () =>
+      setTreeCursor((c) => {
+        const clamped = Math.max(0, Math.min(c, tRows.length - 1));
+        return tRows[clamped]?.kind === "group" ? Math.min(clamped + 1, tRows.length - 1) : clamped;
+      }),
+    [tRows],
+  );
 
   const selectedRow = iRows[issueCursor]?.kind === "issue" ? (iRows[issueCursor] as { issue: Issue; parent?: Issue }) : undefined;
   const selectedIssue = selectedRow?.issue;
@@ -267,9 +275,18 @@ export function App({ config }: { config: Config }) {
     }
 
     const row = tRows[treeCursor];
-    if (down) return setTreeCursor((c) => Math.min(c + 1, tRows.length - 1));
-    if (up) return setTreeCursor((c) => Math.max(c - 1, 0));
-    if (!row) return;
+    const moveTree = (delta: number) =>
+      setTreeCursor((c) => {
+        let n = c;
+        do n += delta;
+        while (n >= 0 && n < tRows.length && tRows[n]!.kind === "group");
+        return n < 0 || n >= tRows.length ? c : n;
+      });
+    if (down) return moveTree(1);
+    if (up) return moveTree(-1);
+    if (key.leftArrow || key.rightArrow || input === "h" || input === "l" || input === "s")
+      return setSessionsBy((b) => (b === "status" ? "session" : "status"));
+    if (!row || row.kind === "group") return;
     if (key.return) {
       if (row.kind === "session") return void jump(row.session.sessionId, undefined, undefined, `Jumping to ${row.session.label}`);
       if (row.kind === "window") return void jump(row.session.sessionId, row.window.windowId);
@@ -305,11 +322,11 @@ export function App({ config }: { config: Config }) {
             <Text bold>alto</Text>
           </>
         }
-        chips={tab === "sessions" ? undefined : ["All", ...projects]}
-        chip={project ?? "All"}
+        chips={tab === "sessions" ? ["By status", "By session"] : ["All", ...projects]}
+        chip={tab === "sessions" ? (sessionsBy === "status" ? "By status" : "By session") : (project ?? "All")}
         hint={
           tab === "sessions"
-            ? `${tree.length} sessions · enter jump · x close`
+            ? `${tree.length} sessions · ←→ or s group by · enter jump · x close`
             : loading
               ? "Loading Linear…"
               : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · ←→ project · space sub-issues · enter launch/focus · S split · o open · / filter`
@@ -327,11 +344,14 @@ export function App({ config }: { config: Config }) {
       <Box borderStyle="single" borderLeft={false} borderRight={false} borderBottom={false} borderColor="gray" flexDirection="column">
         {tab !== "sessions" ? (
           <IssueFooter issue={selectedIssue} agent={selectedIssue && agents.get(selectedIssue.identifier)} project={selectedIssue && projectOf(selectedIssue)} />
-        ) : treeRow ? (
+        ) : treeRow && treeRow.kind !== "group" ? (
           <Text color="gray">
             {treeRow.session.label}
             {treeRow.kind !== "session" ? ` › ${windowName(treeRow.window)}` : ""}
-            {treeRow.kind === "block" && treeRow.block.status?.msg ? ` — ${treeRow.block.status.msg}` : ""}
+            {(() => {
+              const b = treeRow.kind === "block" ? treeRow.block : treeRow.kind === "window" ? primaryBlock(treeRow.window) : undefined;
+              return b?.status?.msg ? ` — ${b.status.msg}` : "";
+            })()}
           </Text>
         ) : (
           <Text dimColor>No Rex sessions</Text>
