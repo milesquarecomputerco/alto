@@ -3,12 +3,12 @@
 A command center for Rex, with Linear as the source of truth. It lists your issues, launches Claude Code on one in its own Rex tab or split, and shows what every agent is doing.
 
 ```
- 1 Issues   2 Sessions                                    2 working  1 need you  alto
+ 1 Issues   2 Sessions                                    2 working  1 need input  alto
  8 issues · enter launch/focus · S split · o open in Linear · / filter
 
    ◐ In Progress 2
  › NYC-9   Automate artist and event dedup           4/7 · 4 PRs · Improvement   ● working
-   SIDE-1  Add private skills guide to personal site 1 PR · Feature              ◆ needs you
+   SIDE-1  Add private skills guide to personal site 1 PR · Feature              ◆ needs input
 
    ○ Todo 6
    HAR-5   Turn on early-access form                 Feature

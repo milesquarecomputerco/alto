@@ -26,10 +26,10 @@ export type IssueOf = (b?: RexBlock) => PaneIssue | undefined;
 const NO_GLYPH: Glyph = { char: "·", color: "gray" };
 
 const STATUS_GROUPS = [
-  { state: "blocked", name: "Needs you" },
+  { state: "blocked", name: "Needs input" },
+  { state: "done", name: "Needs review" }, // agent finished responding
   { state: "working", name: "Working" },
   { state: "error", name: "Error" },
-  { state: "done", name: "Done" },
   { state: "idle", name: "Idle" },
   { state: "agent", name: "Claude · no status" }, // e.g. resumed sessions that haven't reported yet
   { state: undefined, name: "Other", glyph: NO_GLYPH }, // shells, servers

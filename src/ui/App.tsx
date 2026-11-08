@@ -756,7 +756,7 @@ export function App({ config }: { config: Config }) {
         right={
           <>
             {working > 0 && <Text color="yellow">● {working} working  </Text>}
-            {blocked > 0 && <Text color="magenta">◆ {blocked} need you  </Text>}
+            {blocked > 0 && <Text color="magenta">◆ {blocked} need input  </Text>}
             {capturing > 0 && <Text color="cyan">+ {capturing} creating  </Text>}
             <Text bold>alto</Text>
           </>

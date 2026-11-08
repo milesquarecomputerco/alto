@@ -34,8 +34,8 @@ export function stateGlyph(state: { type: string; name: string; color?: string }
 
 const AGENT_GLYPHS: Record<string, Glyph & { label: string }> = {
   working: { char: "●", color: "yellow", label: "working" },
-  blocked: { char: "◆", color: "magenta", label: "needs you" },
-  done: { char: "✓", color: "green", label: "done" },
+  blocked: { char: "◆", color: "magenta", label: "needs input" },
+  done: { char: "✓", color: "green", label: "needs review" },
   error: { char: "✗", color: "red", label: "error" },
   idle: { char: "○", color: "gray", label: "idle" },
 };
