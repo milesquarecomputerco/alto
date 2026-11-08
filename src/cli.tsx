@@ -42,7 +42,23 @@ async function claimInstance(): Promise<boolean> {
   return true;
 }
 
-if (await claimInstance()) {
+/** `alto log [day|week|month] [YYYY-MM-DD] [--facts] [--rewrite]`: print a log without the UI (cron, scripts). */
+async function logCommand(args: string[]) {
+  const { factsFor, factsHash, factsText, loadLog, periodOf, writeLog } = await import("./log.ts");
+  const kind = (["day", "week", "month"].find((k) => args.includes(k)) ?? "day") as "day" | "week" | "month";
+  const date = args.find((a) => /^\d{4}-\d{2}-\d{2}$/.test(a));
+  const period = periodOf(kind, date ? new Date(`${date}T12:00`) : new Date());
+  const config = loadConfig();
+  const days = await factsFor(config, period, (m) => console.error(m));
+  const facts = factsText(period, days);
+  if (args.includes("--facts")) return console.log(facts);
+  const cached = loadLog(period);
+  const log = cached && cached.hash === factsHash(facts) && !args.includes("--rewrite") ? cached : await writeLog(config, period, days);
+  console.log(log.text);
+}
+
+if (process.argv[2] === "log") await logCommand(process.argv.slice(3));
+else if (await claimInstance()) {
   const config = loadConfig();
   const { waitUntilExit } = render(<App config={config} />, { alternateScreen: true, exitOnCtrlC: false });
   await waitUntilExit();

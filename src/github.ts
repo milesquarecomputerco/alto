@@ -12,21 +12,25 @@ export type PR = {
   /** Rollup of the head commit's checks; null when the repo has none */
   checks: "SUCCESS" | "FAILURE" | "ERROR" | "PENDING" | "EXPECTED" | null;
   mergedAt: string | null;
+  createdAt: string;
   /** Linear issue ID from the branch or title, e.g. "SIDE-6" */
   issue?: string;
 };
 
-let reposPromise: Promise<string[]> | undefined;
+let reposPromise: Promise<Map<string, string>> | undefined;
 
-/** owner/name of each configured repo's origin, so work PRs from the same gh account stay out. */
-function configuredRepos(config: Config): Promise<string[]> {
+/** owner/name of each configured repo's origin → its Rex session label. Scopes searches so work PRs from the same gh account stay out. */
+export function repoProjects(config: Config): Promise<Map<string, string>> {
   return (reposPromise ??= Promise.all(
     config.projects.map(async (p) => {
       const { stdout } = await execa("git", ["-C", expandHome(p.repo), "remote", "get-url", "origin"], { reject: false });
-      return stdout.match(/github\.com[:/](.+?)(?:\.git)?$/)?.[1];
+      const repo = stdout.match(/github\.com[:/](.+?)(?:\.git)?$/)?.[1];
+      return repo ? ([repo, p.session] as const) : undefined;
     }),
-  ).then((r) => [...new Set(r.filter((x): x is string => !!x))]));
+  ).then((r) => new Map(r.filter((x) => !!x))));
 }
+
+const configuredRepos = async (config: Config) => [...(await repoProjects(config)).keys()];
 
 const PRS_QUERY = /* GraphQL */ `
   query AltoPRs($open: String!, $merged: String!) {
@@ -34,14 +38,14 @@ const PRS_QUERY = /* GraphQL */ `
     merged: search(query: $merged, type: ISSUE, first: 50) { nodes { ...AltoPR } }
   }
   fragment AltoPR on PullRequest {
-    number title url isDraft reviewDecision headRefName mergedAt
+    number title url isDraft reviewDecision headRefName mergedAt createdAt
     repository { nameWithOwner }
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
   }
 `;
 
 type RawPR = {
-  number: number; title: string; url: string; isDraft: boolean; reviewDecision: PR["review"]; headRefName: string; mergedAt: string | null;
+  number: number; title: string; url: string; isDraft: boolean; reviewDecision: PR["review"]; headRefName: string; mergedAt: string | null; createdAt: string;
   repository: { nameWithOwner: string };
   commits: { nodes: { commit: { statusCheckRollup: { state: PR["checks"] } | null } }[] };
 };
@@ -58,6 +62,7 @@ const toPR = (n: RawPR): PR => ({
   review: n.reviewDecision,
   checks: n.commits.nodes[0]?.commit.statusCheckRollup?.state ?? null,
   mergedAt: n.mergedAt,
+  createdAt: n.createdAt,
   issue: issueId(n),
 });
 
@@ -78,5 +83,35 @@ export async function fetchPRs(config: Config, since: Date): Promise<{ open: PR[
     open: data.open.nodes.map(toPR),
     // merged: is date-granular in UTC; trim to the exact cutoff.
     merged: data.merged.nodes.map(toPR).filter((p) => p.mergedAt && new Date(p.mergedAt) >= since),
+  };
+}
+
+const ACTIVITY_QUERY = /* GraphQL */ `
+  query AltoPRActivity($created: String!, $merged: String!) {
+    created: search(query: $created, type: ISSUE, first: 100) { nodes { ...AltoPR } }
+    merged: search(query: $merged, type: ISSUE, first: 100) { nodes { ...AltoPR } }
+  }
+  ${PRS_QUERY.slice(PRS_QUERY.indexOf("fragment"))}
+`;
+
+/** My PRs opened or merged in [start, end), in one search call per kind (search is rate-limited to ~30/min). */
+export async function fetchPRActivity(config: Config, start: Date, end: Date): Promise<{ opened: PR[]; merged: PR[] }> {
+  const repos = await configuredRepos(config);
+  if (!repos.length) return { opened: [], merged: [] };
+  const scope = `is:pr author:@me ${repos.map((r) => `repo:${r}`).join(" ")}`;
+  // Search dates are UTC days; pad a day each side, then trim to the exact local range.
+  const day = (d: Date, pad: number) => new Date(d.getTime() + pad * 86_400_000).toISOString().slice(0, 10);
+  const range = `${day(start, -1)}..${day(end, 1)}`;
+  const { stdout } = await execa("gh", [
+    "api", "graphql",
+    "-f", `query=${ACTIVITY_QUERY}`,
+    "-f", `created=${scope} created:${range}`,
+    "-f", `merged=${scope} is:merged merged:${range}`,
+  ], { timeout: 20_000 });
+  const { data } = JSON.parse(stdout) as { data: { created: { nodes: RawPR[] }; merged: { nodes: RawPR[] } } };
+  const inRange = (iso: string | null) => !!iso && new Date(iso) >= start && new Date(iso) < end;
+  return {
+    opened: data.created.nodes.map(toPR).filter((p) => inRange(p.createdAt)),
+    merged: data.merged.nodes.map(toPR).filter((p) => inRange(p.mergedAt)),
   };
 }

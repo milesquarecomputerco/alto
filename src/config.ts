@@ -29,6 +29,10 @@ export type Config = {
   captureModel: string;
   /** Model that writes the Today brief; a stronger writer is worth the wait (it's cached daily) */
   briefModel: string;
+  /** Write yesterday's log and last week's/month's rollups in the background when missing */
+  autoLog: boolean;
+  /** Model that writes the daily log and its weekly/monthly rollups */
+  logModel: string;
 };
 
 const home = homedir();
@@ -42,6 +46,8 @@ const DEFAULT_CONFIG: Config = {
   groupIcons: true,
   captureModel: "haiku",
   briefModel: "sonnet",
+  autoLog: true,
+  logModel: "sonnet",
   projects: [
     { team: "NYC", repo: "~/Projects/personal/jazz-scraper", session: "NYC Jazz Guide", gscProperty: "sc-domain:nycjazz.guide" },
     { team: "HAR", repo: "~/Projects/personal/harbor", session: "Harbor" },

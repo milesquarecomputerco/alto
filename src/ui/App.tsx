@@ -9,6 +9,7 @@ import { captureIssue } from "../capture.ts";
 import { type Brief, briefFacts, loadBrief, writeBrief } from "../brief.ts";
 import { BriefView, briefLines } from "./BriefView.tsx";
 import { fetchSeo } from "../seo.ts";
+import { catchUp, type Counts, countFacts, countsLine, factsFor, factsHash, factsText, type LogEntry, loadLog, type Period, type PeriodKind, periodOf, shiftPeriod, writeLog } from "../log.ts";
 import { launch, resume, type LaunchMode } from "../launch.ts";
 import * as rex from "../rex.ts";
 import { readState } from "../state.ts";
@@ -20,8 +21,9 @@ import { accent, type AgentInfo } from "./theme.tsx";
 import { Header } from "./Header.tsx";
 import { briefCutoff, type TodayData, type TodayRow, todayRows, todaySummary, TodayView } from "./TodayView.tsx";
 
-type Tab = "issues" | "backlog" | "sessions" | "today";
-const TABS: Tab[] = ["issues", "backlog", "sessions", "today"];
+type Tab = "issues" | "backlog" | "sessions" | "today" | "log";
+const TABS: Tab[] = ["issues", "backlog", "sessions", "today", "log"];
+const LOG_KINDS: PeriodKind[] = ["day", "week", "month"];
 type Mode = "normal" | "palette" | "filter" | "capture" | "jump" | "confirm";
 type Flash = { text: string; color: string };
 
@@ -75,6 +77,20 @@ export function App({ config }: { config: Config }) {
   const writing = useRef(false);
   const [briefWriting, setBriefWriting] = useState(false);
   const busy = useRef(false);
+  const [logPeriod, setLogPeriod] = useState<Period>(() => periodOf("day"));
+  const [logEntry, setLogEntry] = useState<LogEntry | null>(null);
+  /** Facts changed since the shown log was written (e.g. today, still going). */
+  const [logStale, setLogStale] = useState(false);
+  const [logCounts, setLogCounts] = useState<Counts | null>(null);
+  const [logStatus, setLogStatus] = useState("");
+  const [logScroll, setLogScroll] = useState(0);
+  /** Periods with a write in flight; navigation stays free and a second write of the same period is skipped. */
+  const logWriting = useRef(new Set<string>());
+  const shownPeriod = useRef(logPeriod.key);
+  shownPeriod.current = logPeriod.key;
+  /** Background catch-up; the brief waits on it so it can read yesterday's log. */
+  const catchingUp = useRef<Promise<unknown>>(Promise.resolve());
+  const caughtUpDay = useRef("");
 
   const say = useCallback((text: string, color = "gray") => setFlash({ text, color }), []);
 
@@ -82,7 +98,21 @@ export function App({ config }: { config: Config }) {
   const agentsRef = useRef<Map<string, AgentInfo>>(new Map());
   const treeRef = useRef<rex.RexSession[]>([]);
 
+  const runCatchUp = useCallback(() => {
+    const today = new Date().toDateString();
+    if (!config.autoLog || caughtUpDay.current === today) return;
+    caughtUpDay.current = today;
+    const warn = (m: string) => say(m, "red");
+    const done = (written: Period[]) => written.length && say(`Wrote log: ${written.map((p) => p.label).join(", ")}`, "green");
+    const failed = (e: Error) => say(`Log: ${e.message}`, "red");
+    // Yesterday first: the brief waits on it. Rollups follow in the background.
+    const day = catchUp(config, ["day"], warn).then(done, failed);
+    catchingUp.current = day;
+    void day.then(() => catchUp(config, ["week", "month"], warn).then(done, failed));
+  }, [config, say]);
+
   const refreshIssues = useCallback(async () => {
+    runCatchUp();
     try {
       const fresh = await fetchIssues();
       setIssues(fresh);
@@ -95,7 +125,7 @@ export function App({ config }: { config: Config }) {
     } finally {
       setLoading(false);
     }
-  }, [say, config]);
+  }, [say, config, runCatchUp]);
 
   const refreshTree = useCallback(async () => {
     try {
@@ -181,7 +211,10 @@ export function App({ config }: { config: Config }) {
     writing.current = true;
     setBriefWriting(true);
     try {
-      setBrief(await writeBrief(briefFacts(issues, today, agents, projectOf, config, await fetchSeo(config)), config));
+      await catchingUp.current;
+      const yesterday = loadLog(shiftPeriod(periodOf("day"), -1));
+      const facts = briefFacts(issues, today, agents, projectOf, config, await fetchSeo(config));
+      setBrief(await writeBrief(yesterday ? `${facts}\n\n## Yesterday's log (context; don't repeat it)\n${yesterday.text}` : facts, config));
       setBriefScroll(0);
     } catch (e) {
       say((e as Error).message, "red");
@@ -195,6 +228,50 @@ export function App({ config }: { config: Config }) {
   useEffect(() => {
     if (tab === "today" && !brief && today && issues.length && !writing.current) void rewriteBrief();
   }, [tab, brief, today, issues.length, rewriteBrief]);
+  /**
+   * Gathers the period's facts; writes the log if there's none (or `force`), else flags it stale when the facts moved on.
+   * Results for a period you've since left are dropped from the UI (the log is still saved).
+   */
+  const loadPeriodLog = useCallback(
+    async (period: Period, force = false) => {
+      const shown = () => shownPeriod.current === period.key;
+      const cached = loadLog(period);
+      const writing = `Writing the ${period.kind === "day" ? "day's log" : `${period.kind}ly rollup`}…`;
+      if (logWriting.current.has(period.key)) return setLogStatus(writing);
+      setLogStatus("Gathering git, GitHub, Linear and Claude sessions…");
+      try {
+        const days = await factsFor(config, period, (m) => say(m, "red"));
+        if (shown()) setLogCounts(countFacts(days));
+        if (cached && !force) {
+          if (shown()) setLogStale(cached.hash !== factsHash(factsText(period, days)));
+          return;
+        }
+        if (!shown()) return; // skimmed past it: don't spend a model call
+        logWriting.current.add(period.key);
+        if (shown()) setLogStatus(writing);
+        const entry = await writeLog(config, period, days).finally(() => logWriting.current.delete(period.key));
+        if (shown()) setLogEntry(entry);
+      } catch (e) {
+        say((e as Error).message, "red");
+      } finally {
+        if (shown()) setLogStatus("");
+      }
+    },
+    [config, say],
+  );
+
+  // Cached text shows at once; gathering waits a beat so skimming with [ ] doesn't fire a GitHub search per period.
+  useEffect(() => {
+    if (tab !== "log") return;
+    setLogEntry(loadLog(logPeriod));
+    setLogStale(false);
+    setLogCounts(null);
+    setLogScroll(0);
+    setLogStatus("");
+    const t = setTimeout(() => void loadPeriodLog(logPeriod), 300);
+    return () => clearTimeout(t);
+  }, [tab, logPeriod, loadPeriodLog]);
+
   // Chips skip sessions that only hold alto itself (e.g. Command Center).
   const sessionLabels = useMemo(
     () => tree.filter((s) => s.windows.some((w) => w.blocks.some((b) => b.label !== "alto"))).map((s) => s.label),
@@ -376,7 +453,7 @@ export function App({ config }: { config: Config }) {
     // normal mode
     if (input === "q") return exit();
     if (input === "n") return setMode("capture");
-    if (["1", "2", "3", "4"].includes(input)) return switchTab(TABS[Number(input) - 1]!);
+    if (["1", "2", "3", "4", "5"].includes(input)) return switchTab(TABS[Number(input) - 1]!);
     if (key.tab) return switchTab(TABS[(TABS.indexOf(tab) + (key.shift ? TABS.length - 1 : 1)) % TABS.length]!);
     if (input === "g") {
       setQuery("");
@@ -389,11 +466,30 @@ export function App({ config }: { config: Config }) {
       void refreshIssues();
       void refreshTree();
       if (tab === "today") void refreshToday();
+      if (tab === "log") void loadPeriodLog(logPeriod);
       return;
     }
 
     const down = key.downArrow || input === "j";
     const up = key.upArrow || input === "k";
+
+    if (tab === "log") {
+      if (key.leftArrow || key.rightArrow || input === "h" || input === "l") {
+        const next = LOG_KINDS[(LOG_KINDS.indexOf(logPeriod.kind) + (key.leftArrow || input === "h" ? 2 : 1)) % 3]!;
+        // Anchor on today when the current period holds it, else on the period's first day.
+        const now = new Date();
+        return setLogPeriod(periodOf(next, logPeriod.start <= now && now < logPeriod.end ? now : logPeriod.start));
+      }
+      if (input === "[") return setLogPeriod((p) => shiftPeriod(p, -1));
+      if (input === "]") {
+        const next = shiftPeriod(logPeriod, 1);
+        return next.start > new Date() ? say("That hasn't happened yet", "yellow") : setLogPeriod(next);
+      }
+      if (input === "R") return void loadPeriodLog(logPeriod, true);
+      if (down) return setLogScroll((s) => s + 1);
+      if (up) return setLogScroll((s) => Math.max(0, s - 1));
+      return;
+    }
 
     if (tab === "today") {
       const moveToday = (delta: number) =>
@@ -494,8 +590,8 @@ export function App({ config }: { config: Config }) {
             <Text bold>alto</Text>
           </>
         }
-        chips={tab === "today" ? ["Brief", "List"] : tab === "sessions" ? ["All", ...sessionLabels] : ["All", ...projects]}
-        chip={tab === "today" ? (todayView === "brief" ? "Brief" : "List") : tab === "sessions" ? (sessionFilter ?? "All") : (project ?? "All")}
+        chips={tab === "log" ? ["Day", "Week", "Month"] : tab === "today" ? ["Brief", "List"] : tab === "sessions" ? ["All", ...sessionLabels] : ["All", ...projects]}
+        chip={tab === "log" ? logPeriod.kind[0]!.toUpperCase() + logPeriod.kind.slice(1) : tab === "today" ? (todayView === "brief" ? "Brief" : "List") : tab === "sessions" ? (sessionFilter ?? "All") : (project ?? "All")}
         chipsRight={
           tab === "sessions" && (
             <Text dimColor>
@@ -505,7 +601,18 @@ export function App({ config }: { config: Config }) {
           )
         }
         hint={
-          tab === "today"
+          tab === "log"
+            ? [
+                logPeriod.label,
+                logStatus ||
+                  (logEntry
+                    ? `written ${logEntry.writtenAt.toLocaleString("en-US", { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" })}${logStale ? " · new activity" : ""}`
+                    : ""),
+                "[ ] prev/next · ←→ day/week/month · R rewrite",
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : tab === "today"
             ? todayView === "brief"
               ? briefWriting
                 ? "Writing today's brief…"
@@ -525,6 +632,13 @@ export function App({ config }: { config: Config }) {
       <Box flexDirection="column" height={listHeight} marginTop={1}>
         {mode === "palette" ? (
           <Palette query={query} items={paletteMatches} cursor={paletteCursor} width={Math.min(width, 100)} />
+        ) : tab === "log" ? (
+          <BriefView
+            lines={logEntry ? briefLines(logEntry.text, width - 4) : []}
+            offset={logScroll}
+            height={listHeight}
+            status={logStatus || "No log yet"}
+          />
         ) : tab === "today" && todayView === "brief" ? (
           <BriefView
             lines={brief ? briefLines(brief.text, width - 4) : []}
@@ -541,7 +655,9 @@ export function App({ config }: { config: Config }) {
         )}
       </Box>
       <Box borderStyle="single" borderLeft={false} borderRight={false} borderBottom={false} borderColor="gray" flexDirection="column">
-        {tab === "today" ? (
+        {tab === "log" ? (
+          <Text color="gray">{logCounts ? countsLine(logCounts) : " "}</Text>
+        ) : tab === "today" ? (
           (() => {
             const row = dRows[todayCursor];
             if (row?.kind === "issue")
@@ -593,7 +709,7 @@ export function App({ config }: { config: Config }) {
         ) : flash ? (
           <Text color={flash.color}>{flash.text}</Text>
         ) : (
-          <Text dimColor>g go to · p+1-9 session · 1-4 / tab switch view · n new issue · r refresh · q quit · cmd+p back to alto</Text>
+          <Text dimColor>g go to · p+1-9 session · 1-5 / tab switch view · n new issue · r refresh · q quit · cmd+p back to alto</Text>
         )}
       </Box>
     </Box>

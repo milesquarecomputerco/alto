@@ -48,9 +48,10 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `g` | Go-to palette: sessions, tabs, issues | |
 | `p` `1-9` | Jump to the Nth Rex session | |
 | `←` `→` / `h` `l` | Filter by project | Filter by session |
+| `[` `]` | | (Log) previous / next day, week or month |
 | `s` | | Group by agent status → Linear status → session |
 | `c` | | Show only panes running Claude Code |
-| `1`-`4` / `tab` | Switch view: Issues, Backlog, Sessions, Today | |
+| `1`-`5` / `tab` | Switch view: Issues, Backlog, Sessions, Today, Log | |
 | `r` / `q` | Refresh / quit | |
 | `cmd+p` / `cmd+enter` / `ctrl+0` / `hyper+1` | (in Rex) back to alto | |
 
@@ -82,6 +83,17 @@ Tab 4 is a morning brief:
 PRs come from `gh` (must be logged in), limited to the GitHub remotes of the repos in your config. `enter` launches/focuses an issue or opens a PR; `o` opens either.
 
 The Brief view (`←` `→`) is Claude's written take on the same data, cached for the day (`R` rewrites it). It stays high-level: launch-blocking work, projects stalled 7+ days, and one line per project. A project with `"gscProperty": "sc-domain:example.com"` in the config adds live Google Search Console traffic, pulled with the [claude-seo](https://github.com/AgriciDaniel/claude-seo) plugin's `gsc_query.py` (the same setup `/seo-monthly-review` uses; auth lives in `~/.config/claude-seo/`).
+
+## Log
+
+Tab 5 is a look-back: what got done each day, rolled up by week and month. `←` `→` switch between Day, Week and Month; `[` `]` step back and forward; `R` rewrites.
+
+- **Facts** come from git (your commits on any branch of each configured repo), GitHub (PRs opened and merged), Linear (issues created, completed, canceled) and Claude Code (interactive sessions in `~/.claude/history.jsonl`, by first prompt). They're saved per day in `~/.local/state/alto/logs/days/`, so any log can be rewritten without re-fetching.
+- **Logs** are written by `claude -p` (`logModel`, default sonnet) to `~/.local/state/alto/logs/` as `2026-11-07.md`, `2026-W45.md` and `2026-11.md`. Rollups read the days' facts directly, not the daily logs. A period with no activity gets a stub, no model call.
+- **Catch-up:** on the first Linear poll of each day, alto writes yesterday's log and last week's and last month's rollups if they're missing. The Today brief waits for yesterday's log and reads it. Turn this off with `"autoLog": false`.
+- A log written before its period ended shows "new activity" once the facts change; `R` brings it up to date.
+
+From a shell: `alto log [day|week|month] [YYYY-MM-DD] [--facts] [--rewrite]` prints a log (or its raw facts).
 
 ## Config
 

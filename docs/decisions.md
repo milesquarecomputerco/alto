@@ -27,3 +27,7 @@
 - **Today brief is plain data, no LLM:** sections ordered by urgency are already scannable. PRs come from `gh api graphql` (no token to manage), scoped to configured repos' remotes, and polled only while the tab is open.
 - **Auto-close only checks issues that left the active list:** the Linear poll already returns every open issue, so the extra query runs only when an agent's issue is gone from it. It's one batched query with aliases; one unknown ID fails the batch, so it falls back to one query per ID.
 - **Resume by pinned session ID:** `claude --session-id <uuid>` at launch, then `claude --resume <uuid>` from the same cwd (Claude looks up sessions by folder). Older launches fall back to the newest conversation in the issue's worktree.
+- **Log facts in code, prose by `claude -p`:** like the brief, but the raw facts are saved per day so logs can be rewritten. Finished days are gathered once (`gatheredAt` after the day's end); a failed source leaves the day non-final so it's retried.
+- **Rollups read day facts, not daily logs:** one model call per week or month, no summary-of-a-summary drift, and no need to write 30 daily logs before a month.
+- **One ranged fetch per source:** GitHub search allows ~30 calls a minute, so a week or month is one `gh` call split into days in code.
+- **Claude sessions from `history.jsonl`:** one line per interactive prompt with project, session and time. Print-mode calls (alto's own brief, capture, log) aren't recorded, so they stay out of the log.

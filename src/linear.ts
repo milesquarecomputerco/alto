@@ -123,6 +123,47 @@ export async function fetchDoneSince(since: Date): Promise<Issue[]> {
   return res.data!.issues.nodes.map((n) => toIssue(n, n.parent?.project?.name ?? null));
 }
 
+export type IssueEvent = { identifier: string; title: string; team: string; project: string | null; at: string; event: "created" | "completed" | "canceled" };
+
+const ACTIVITY_QUERY = /* GraphQL */ `
+  query AltoActivity($start: DateTimeOrDuration!, $end: DateTimeOrDuration!) {
+    created: issues(first: 250, filter: { creator: { isMe: { eq: true } }, createdAt: { gte: $start, lt: $end } }) {
+      nodes { ...AltoEventFields }
+    }
+    closed: issues(
+      first: 250
+      filter: { assignee: { isMe: { eq: true } }, or: [{ completedAt: { gte: $start, lt: $end } }, { canceledAt: { gte: $start, lt: $end } }] }
+    ) {
+      nodes { ...AltoEventFields }
+    }
+  }
+  fragment AltoEventFields on Issue {
+    identifier title createdAt completedAt canceledAt
+    team { key }
+    project { name }
+    parent { project { name } }
+  }
+`;
+
+/** Issues I created, and issues of mine completed or canceled, in [start, end). Includes sub-issues. */
+export async function fetchIssueActivity(start: Date, end: Date): Promise<IssueEvent[]> {
+  type Raw = {
+    identifier: string; title: string; createdAt: string; completedAt: string | null; canceledAt: string | null;
+    team: { key: string }; project: { name: string } | null; parent: { project: { name: string } | null } | null;
+  };
+  const res = await linear().client.rawRequest<{ created: { nodes: Raw[] }; closed: { nodes: Raw[] } }, { start: string; end: string }>(ACTIVITY_QUERY, {
+    start: start.toISOString(),
+    end: end.toISOString(),
+  });
+  const base = (n: Raw) => ({ identifier: n.identifier, title: n.title, team: n.team.key, project: n.project?.name ?? n.parent?.project?.name ?? null });
+  return [
+    ...res.data!.created.nodes.map((n): IssueEvent => ({ ...base(n), at: n.createdAt, event: "created" })),
+    ...res.data!.closed.nodes.map((n): IssueEvent =>
+      n.completedAt ? { ...base(n), at: n.completedAt, event: "completed" } : { ...base(n), at: n.canceledAt!, event: "canceled" },
+    ),
+  ];
+}
+
 /** Moves the issue to its team's first "started" state (In Progress). No-op if already started. */
 export async function markInProgress(issue: Issue) {
   if (issue.state.type === "started") return;
