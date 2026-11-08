@@ -1,6 +1,6 @@
 import { Box, Text } from "ink";
 import type { Issue } from "../linear.ts";
-import { accent, AgentBadge, type AgentInfo, fmtDate, type Glyph, GroupHeader, selectedBg, stateGlyph, truncate, visibleRange } from "./theme.tsx";
+import { accent, AgentBadge, type AgentInfo, fitWidth, fmtDate, type Glyph, GroupHeader, selectedBg, stateGlyph, truncate, visibleRange } from "./theme.tsx";
 
 export type IssueRow =
   | { kind: "group"; name: string; count: number; glyph?: Glyph }
@@ -80,7 +80,8 @@ function Gutter({ selected, marked }: { selected: boolean; marked: boolean }) {
 
 export function IssuesList({ rows, cursor, height, width, agents, projectOf, showProject, expanded, icons, marked }: Props) {
   const { start: offset, end } = visibleRange(rows, cursor, height, (r) => r.kind === "group");
-  const projectW = showProject ? 14 : 0;
+  // Sized from all rows, not just the visible window, so the column doesn't shift while scrolling.
+  const projectW = showProject ? fitWidth(rows.flatMap((r) => (r.kind === "issue" && !r.parent ? [projectOf(r.issue)] : [])), 8, 22) : 0;
   // Capped so metadata sits next to the title; only the date hugs the right edge.
   const titleW = Math.min(64, Math.max(20, width - 2 - EXPANDER_W - 8 - projectW - META_W - BADGE_W - DATE_W - 1));
   if (!rows.length) return <Text dimColor>  Nothing here</Text>;

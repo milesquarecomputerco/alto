@@ -66,6 +66,10 @@ export function GroupHeader({ name, count, glyph, color = "gray", gap }: { name:
 
 export const truncate = (s: string, n: number) => (s.length > n ? s.slice(0, Math.max(0, n - 1)) + "…" : s);
 
+/** Column width that fits the longest value plus a 1-char gap, within [min, max]. */
+export const fitWidth = (values: string[], min: number, max: number) =>
+  Math.min(max, Math.max(min, ...values.map((v) => v.length + 1)));
+
 /** Keeps the cursor inside a scrolled window of `height` rows. */
 export function scrollOffset(cursor: number, count: number, height: number) {
   if (count <= height) return 0;

@@ -2,7 +2,7 @@ import { Box, Text } from "ink";
 import type { PR } from "../github.ts";
 import type { Issue } from "../linear.ts";
 import { linearOrder } from "./IssuesList.tsx";
-import { AgentBadge, type AgentInfo, GroupHeader, selectedBg, truncate, visibleRange } from "./theme.tsx";
+import { AgentBadge, type AgentInfo, fitWidth, GroupHeader, selectedBg, truncate, visibleRange } from "./theme.tsx";
 
 export type TodayRow =
   | { kind: "group"; name: string; count: number }
@@ -94,11 +94,14 @@ type Props = {
 };
 
 const ID_W = 10;
-const WHERE_W = 16;
 const NOTE_W = 18;
+
+const whereOf = (row: Extract<TodayRow, { kind: "issue" | "pr" }>, projectOf: (i: Issue) => string) =>
+  row.kind === "issue" ? projectOf(row.issue) : row.pr.repo.split("/")[1]!;
 
 export function TodayView({ rows, cursor, height, width, agents, projectOf }: Props) {
   const { start: offset, end } = visibleRange(rows, cursor, height, (r) => r.kind === "group");
+  const WHERE_W = fitWidth(rows.flatMap((r) => (r.kind === "group" ? [] : [whereOf(r, projectOf)])), 8, 22);
   const titleW = Math.min(70, Math.max(20, width - 2 - ID_W - WHERE_W - NOTE_W - 1));
   if (!rows.length) return <Text dimColor>  Nothing on deck</Text>;
   return (
@@ -109,7 +112,7 @@ export function TodayView({ rows, cursor, height, width, agents, projectOf }: Pr
           return <GroupHeader key={`g-${row.name}`} name={row.name} count={row.count} color={row.name === "Needs you" ? "magenta" : "gray"} gap={i > 0} />;
         const id = row.kind === "issue" ? row.issue.identifier : `#${row.pr.number}`;
         const title = row.kind === "issue" ? row.issue.title : row.pr.title;
-        const where = row.kind === "issue" ? projectOf(row.issue) : row.pr.repo.split("/")[1]!;
+        const where = whereOf(row, projectOf);
         return (
           <Box key={row.kind === "issue" ? `i-${row.issue.id}` : `p-${row.pr.url}`} width={width} backgroundColor={selected ? selectedBg : undefined}>
             <Text color={selected ? "white" : "gray"}>{selected ? "› " : "  "}</Text>

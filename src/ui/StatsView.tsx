@@ -2,7 +2,7 @@ import { Box, Text } from "ink";
 import type { Issue } from "../linear.ts";
 import { emptyLine, fmtDuration, fmtTokens, type Line, type Metric, metricValue, OTHER, type Stats } from "../stats.ts";
 import { Columns, fitColumns, Legend, xAxis } from "./charts.tsx";
-import { accent, scrollOffset, selectedBg, truncate } from "./theme.tsx";
+import { accent, fitWidth, scrollOffset, selectedBg, truncate } from "./theme.tsx";
 
 export const METRICS: { id: Metric; label: string; fmt: (n: number) => string }[] = [
   { id: "tokens", label: "tokens", fmt: fmtTokens },
@@ -92,7 +92,7 @@ function Table({ rows, metric, group, cursor, height, width, colorOf }: TablePro
   const m = metricOf(metric);
   const byIssue = group === "issue";
   const idW = byIssue ? 10 : 0;
-  const projW = byIssue ? 16 : 0;
+  const projW = byIssue ? fitWidth(rows.map((r) => r.project), 8, 22) : 0;
   const labelW = Math.min(byIssue ? 46 : 30, Math.max(16, width - 2 - idW - projW - 9 - 24));
   const barW = Math.max(0, width - 2 - idW - labelW - projW - 9 - 2);
   const max = rows[0] ? metricValue(rows[0].line, metric) : 0;
