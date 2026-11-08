@@ -115,6 +115,10 @@ export function staleRows(stale: StaleWorktree[]): TreeRow[] {
 }
 
 const LINEAR_W = 24;
+const SESSION_W = 20;
+const IDLE_W = 13;
+/** Cursor gutter plus the 1-char gap kept before the right-hand columns. */
+const EDGE_W = 3;
 
 /** Issue ID and its Linear status, e.g. "SIDE-20  In Progress". */
 function LinearCell({ pane }: { pane?: PaneIssue }) {
@@ -156,18 +160,18 @@ export function SessionsTree({ rows, cursor, height, width, showSession, issueOf
               <Text bold={selected}>
                 {pre}
                 {"  "}
-                {truncate(w.name, width - LINEAR_W - 50)}
+                {truncate(w.name, width - EDGE_W - 2 - (showSession ? SESSION_W : 0) - LINEAR_W - IDLE_W)}
               </Text>
               <Box flexGrow={1} />
               {showSession && (
-                <Box width={20}>
-                  <Text color="gray">{truncate(w.project, 19)}</Text>
+                <Box width={SESSION_W}>
+                  <Text color="gray">{truncate(w.project, SESSION_W - 1)}</Text>
                 </Box>
               )}
               <Box width={LINEAR_W}>
                 <Text color="yellow">{truncate(w.reason, LINEAR_W - 1)}</Text>
               </Box>
-              <Box width={13}>
+              <Box width={IDLE_W}>
                 <Text dimColor>idle {w.idleDays}d</Text>
               </Box>
             </Box>
@@ -189,18 +193,21 @@ export function SessionsTree({ rows, cursor, height, width, showSession, issueOf
         const key = isWindow ? row.window.windowId : row.block.blockId;
         // A split tab's row stands for the tab; its panes carry their own issue.
         const pane = isWindow && !row.flat && row.window.blocks.length > 1 ? undefined : issueOf(block);
+        const indent = row.flat || isWindow ? 2 : 6;
+        const dot = isWindow && !row.flat && row.window.active;
+        const nameW = width - EDGE_W - indent - (dot ? 2 : 0) - (row.flat && showSession ? SESSION_W : 0) - LINEAR_W - BADGE_W;
         return (
           <Box key={key} width={width} backgroundColor={selected ? selectedBg : undefined}>
             <Text bold={selected}>
               {pre}
-              {row.flat || isWindow ? "  " : "      "}
-              {truncate(name, width - LINEAR_W - (row.flat ? 50 : 30))}
-              {isWindow && !row.flat && row.window.active ? <Text color="cyan"> ●</Text> : ""}
+              {" ".repeat(indent)}
+              {truncate(name, nameW)}
+              {dot ? <Text color="cyan"> ●</Text> : ""}
             </Text>
             <Box flexGrow={1} />
             {row.flat && showSession && (
-              <Box width={20}>
-                <Text color="gray">{truncate(row.session.label, 19)}</Text>
+              <Box width={SESSION_W}>
+                <Text color="gray">{truncate(row.session.label, SESSION_W - 1)}</Text>
               </Box>
             )}
             <Box width={LINEAR_W}>
