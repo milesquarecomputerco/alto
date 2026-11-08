@@ -1,0 +1,67 @@
+# alto
+
+A command center for Rex, with Linear as the source of truth. It lists your issues, launches Claude Code on one in its own Rex tab or split, and shows what every agent is doing.
+
+```
+ 1 Issues   2 Sessions                                    2 working  1 need you  alto
+ 8 issues · enter launch/focus · S split · o open in Linear · / filter
+
+   ▾ In Progress 2
+ › NYC-9   Automate artist and event dedup           4/7 · 4 PRs · Improvement   ● working
+   SIDE-1  Add private skills guide to personal site 1 PR · Feature              ◆ needs you
+   ▾ Todo 6
+   HAR-5   Turn on early-access form                 Feature
+```
+
+## Setup
+
+```sh
+npm install
+ln -s "$PWD/bin/alto" ~/.local/bin/alto
+
+# Linear → Settings → Security & access → Personal API keys
+echo 'export LINEAR_API_KEY=lin_api_…' >> ~/.zshrc
+
+# ctrl+0 → back to alto, from anywhere in Rex
+ln -s "$PWD/rex/alto.lua" ~/.config/rex/alto.lua
+echo 'require("alto")' >> ~/.config/rex/init.lua
+rex config reload
+```
+
+Turn on **Rex → Settings → Rex Server → Remote Control**. Without it, alto can't switch the app between sessions.
+
+Run `alto` inside a Rex tab. Running it a second time jumps to the one that's already open.
+
+## Keys
+
+| Key | Issues | Sessions |
+|---|---|---|
+| `enter` | Launch Claude in a new tab in the project's session, or focus its agent | Jump to session, tab or pane |
+| `S` | Launch in a split beside alto | |
+| `o` | Open in Linear | |
+| `/` | Filter | |
+| `x` | | Close tab or pane (asks first) |
+| `g` | Go-to palette: sessions, tabs, issues | |
+| `p` `1-9` | Jump to the Nth Rex session | |
+| `1` `2` / `tab` | Switch view | |
+| `r` / `q` | Refresh / quit | |
+| `ctrl+0` | (in Rex) back to alto | |
+
+## Launching
+
+`enter` on an issue:
+
+1. Creates `<repo>/.claude/worktrees/<id>` on the issue's branch (skipped for projects with `worktrees: false`).
+2. Moves the issue to In Progress.
+3. Opens a tab in the project's Rex session and runs `claude 'Work on <ID>…'`.
+
+The pane is labeled with the issue ID, and its status column follows Claude's own status reports.
+
+## Config
+
+The first run writes `~/.config/alto/config.json`, which maps Linear team/project → repo → Rex session label. State is kept in `~/.local/state/alto/`.
+
+## Docs
+
+- [Rex features](docs/rex-features.md): what Rex can automate and what alto uses
+- [Decisions](docs/decisions.md): what was built and why

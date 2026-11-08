@@ -1,0 +1,60 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+
+export type ProjectConfig = {
+  /** Linear team key, e.g. "NYC" */
+  team: string;
+  /** Linear project name; omit to match any issue in the team */
+  project?: string;
+  /** Repo path; ~ is expanded */
+  repo: string;
+  /** Rex session label for this project */
+  session: string;
+  /** false → agents work in the main checkout instead of a per-issue worktree */
+  worktrees?: boolean;
+};
+
+export type Config = {
+  projects: ProjectConfig[];
+  /** Command run in new agent tabs; {prompt} is replaced */
+  agentCommand: string;
+};
+
+const home = homedir();
+export const CONFIG_PATH = join(process.env.XDG_CONFIG_HOME ?? join(home, ".config"), "alto", "config.json");
+export const STATE_DIR = join(process.env.XDG_STATE_HOME ?? join(home, ".local", "state"), "alto");
+
+// Mirrors agent-kit/guidelines/linear.md
+const DEFAULT_CONFIG: Config = {
+  agentCommand: "claude {prompt}",
+  projects: [
+    { team: "NYC", repo: "~/Projects/personal/jazz-scraper", session: "Jazz Guide" },
+    { team: "HAR", repo: "~/Projects/personal/harbor", session: "Harbor" },
+    { team: "SIDE", project: "Personal Website", repo: "~/Projects/personal/adam-portfolio", session: "Portfolio", worktrees: false },
+    { team: "SIDE", project: "Therapist Site", repo: "~/Projects/personal/therapist-site", session: "Therapist Site" },
+    { team: "SIDE", project: "Claude Code Daily", repo: "~/Projects/personal/claude-digest", session: "Claude Digest" },
+    { team: "SIDE", project: "Fitness App", repo: "~/Projects/personal/sleep-training", session: "Fitness App" },
+    { team: "SIDE", project: "Scout", repo: "~/Projects/personal/scout", session: "Scout" },
+    { team: "SIDE", project: "Alto", repo: "~/Projects/personal/alto", session: "alto" },
+  ],
+};
+
+export const expandHome = (p: string) => (p.startsWith("~/") ? join(home, p.slice(2)) : p);
+
+export function loadConfig(): Config {
+  if (!existsSync(CONFIG_PATH)) {
+    mkdirSync(dirname(CONFIG_PATH), { recursive: true });
+    writeFileSync(CONFIG_PATH, JSON.stringify(DEFAULT_CONFIG, null, 2) + "\n");
+    return DEFAULT_CONFIG;
+  }
+  return { ...DEFAULT_CONFIG, ...JSON.parse(readFileSync(CONFIG_PATH, "utf8")) };
+}
+
+/** Most specific match wins: team+project, then team alone. */
+export function projectFor(config: Config, team: string, project?: string | null): ProjectConfig | undefined {
+  return (
+    config.projects.find((p) => p.team === team && p.project && p.project === project) ??
+    config.projects.find((p) => p.team === team && !p.project)
+  );
+}

@@ -1,0 +1,128 @@
+import { execa } from "execa";
+
+export type AgentState = "idle" | "working" | "done" | "blocked" | "error";
+
+export type RexBlock = {
+  blockId: string;
+  label: string;
+  title: string;
+  /** Program status reported over OSC 7501 (Claude Code sends these natively) */
+  status?: { state: AgentState; app: string; msg?: string; updatedAt: string };
+};
+export type RexWindow = { windowId: string; label: string; active: boolean; blocks: RexBlock[] };
+export type RexSession = { sessionId: string; label: string; windows: RexWindow[] };
+
+/** Note: -b is resolved inside the caller's session (REX_SESSION) unless -s is passed, even for full IDs. */
+async function rex(args: string[]): Promise<string> {
+  const { stdout } = await execa("rex", args, { timeout: 10_000 });
+  return stdout;
+}
+const rexJson = async <T>(args: string[]) => JSON.parse(await rex(args)) as T;
+
+type View = {
+  active_window_id: string;
+  windows: { window_id: string; label: string; layers: { blocks: { block_id: string; label: string }[] }[] }[];
+};
+type StatusRecord = { state: AgentState; app?: string; effective_app?: string; msg?: string; updated_at: string };
+
+async function blockDetails(sessionId: string, blockId: string): Promise<Pick<RexBlock, "title" | "status">> {
+  const [title, status] = await Promise.all([
+    rexJson<{ title: string }>(["block", "call", "title", "-s", sessionId, "-b", blockId]).catch(() => ({ title: "" })),
+    rexJson<{ records: StatusRecord[] }>(["block", "call", "program_status", "-s", sessionId, "-b", blockId]).catch(() => ({ records: [] })),
+  ]);
+  const rec = status.records.at(-1);
+  return {
+    title: title.title,
+    status: rec && {
+      state: rec.state,
+      app: rec.effective_app ?? rec.app ?? "",
+      msg: rec.msg,
+      updatedAt: rec.updated_at,
+    },
+  };
+}
+
+/** Full tree: sessions → windows (tabs) → blocks (panes), with each block's title and agent status. */
+export async function snapshot(): Promise<RexSession[]> {
+  const { sessions } = await rexJson<{ sessions: { session_id: string; label: string }[] }>(["ls", "--json"]);
+  return Promise.all(
+    sessions.map(async (s) => {
+      const view = await rexJson<View>(["api", "call", "session.view", "-s", s.session_id]);
+      const windows = await Promise.all(
+        view.windows.map(async (w) => ({
+          windowId: w.window_id,
+          label: w.label,
+          active: w.window_id === view.active_window_id,
+          blocks: await Promise.all(
+            w.layers.flatMap((l) => l.blocks).map(async (b) => ({ blockId: b.block_id, label: b.label, ...(await blockDetails(s.session_id, b.block_id)) })),
+          ),
+        })),
+      );
+      return { sessionId: s.session_id, label: s.label, windows };
+    }),
+  );
+}
+
+export async function ensureSession(label: string, cwd: string): Promise<string> {
+  const { sessions } = await rexJson<{ sessions: { session_id: string; label: string }[] }>(["ls", "--json"]);
+  const found = sessions.find((s) => s.label.toLowerCase() === label.toLowerCase());
+  if (found) return found.session_id;
+  const created = await rexJson<{ session_id: string }>(["new", label, "-c", cwd, "--json"]);
+  return created.session_id;
+}
+
+type Created = { window_id?: string; block_ids: string[] };
+
+export async function newTab(sessionId: string, label: string, cwd: string) {
+  const r = await rexJson<Created>(["window", "new", "-s", sessionId, label, "-c", cwd, "--focus=true", "--json"]);
+  return { windowId: r.window_id!, blockId: r.block_ids[0]! };
+}
+
+export async function splitBeside(sessionId: string, anchorBlockId: string, label: string, cwd: string) {
+  const r = await rexJson<Created>(["split", "-s", sessionId, "-b", anchorBlockId, "--split", "right", "--label", label, "-c", cwd, "--json"]);
+  const blockId = r.block_ids[0]!;
+  const info = await rexJson<{ block: { window_id: string } }>(["block", "inspect", "-s", sessionId, blockId, "--json"]);
+  return { sessionId, windowId: info.block.window_id, blockId };
+}
+
+/** Types a command into a block's shell and presses Enter, so the shell survives when the command exits. */
+export async function runInBlock(sessionId: string, blockId: string, command: string) {
+  await rex(["send", "-s", sessionId, "-b", blockId, command]);
+  await rex(["send-key", "-s", sessionId, "-b", blockId, "enter"]);
+}
+
+export async function renameWindow(sessionId: string, windowId: string, label: string) {
+  await rex(["window", "rename", "-s", sessionId, windowId, label]);
+}
+
+export async function closeWindow(sessionId: string, windowId: string) {
+  await rex(["window", "close", "-s", sessionId, windowId]);
+}
+
+export async function closeBlock(sessionId: string, blockId: string) {
+  await rex(["block", "close", "-s", sessionId, blockId]);
+}
+
+/**
+ * Brings a session (and optionally a tab and pane) to the front of the Rex app.
+ * session.select is an app action, so Rex needs Remote Control turned on.
+ */
+export async function jumpTo(sessionId: string, windowId?: string, blockId?: string) {
+  const args: Record<string, string> = { session_id: sessionId };
+  if (windowId) args.window_id = windowId;
+  try {
+    await rex(["do", "session.select", "--args", JSON.stringify(args)]);
+  } catch (e) {
+    const msg = (e as { stderr?: string }).stderr ?? String(e);
+    if (msg.includes("Remote Control")) throw new Error("Turn on Remote Control in Rex → Settings → Rex Server to switch sessions");
+    throw e;
+  }
+  if (blockId) await rex(["block", "focus", blockId, "-s", sessionId]).catch(() => {});
+}
+
+export async function renameBlock(sessionId: string, blockId: string, label: string) {
+  await rex(["block", "rename", "-s", sessionId, blockId, label]);
+}
+
+export const currentBlock = () => process.env.REX_BLOCK;
+export const currentSession = () => process.env.REX_SESSION;
