@@ -6,6 +6,8 @@ import { execa } from "execa";
 import { type Config, expandHome, projectFor, STATE_DIR } from "./config.ts";
 import { fetchPRActivity, repoProjects } from "./github.ts";
 import { fetchIssueActivity } from "./linear.ts";
+import { fmtDuration, fmtTokens } from "./stats.ts";
+import { scanUsage, totalTokens } from "./usage.ts";
 
 const DIR = join(STATE_DIR, "logs");
 const DAYS = join(DIR, "days");
@@ -282,7 +284,32 @@ ${RULES}
 Facts:
 ${facts}`;
 
-export type LogEntry = { text: string; writtenAt: Date; hash: string };
+const SIGNOFF_PROMPT = (facts: string, pace: string) => `You keep my private work log for my side projects. I'm signing off for the day. Below is everything recorded today from git, GitHub, Linear and my Claude Code sessions, and how today compares with the 7 days before it. Write the day's entry as an editorial overview: what the day amounted to, not a list of every item.
+
+Format (Markdown, under 220 words):
+# <headline, 4-8 words, the day's main story>
+<2-4 sentences: what the day was about across projects, what shipped and what moved>
+
+## Pace
+<1-2 sentences comparing today with the previous 7 days. Lead with issues closed and tokens spent. Use only the numbers under "Pace"; call a day light or heavy only when they show it>
+
+## Shipped
+- <up to 5 of the most meaningful things merged or completed, across projects; omit the section if nothing shipped>
+
+## Still open
+- <up to 3 things started today but not finished; omit the section if nothing qualifies>
+
+${RULES}
+
+Pace:
+${pace}
+
+Facts:
+${facts}`;
+
+/** plain: the per-project day log. editorial: the sign-off overview with a pace comparison. */
+export type LogStyle = "plain" | "editorial";
+export type LogEntry = { text: string; writtenAt: Date; hash: string; style: LogStyle };
 
 const logFile = (p: Period) => join(DIR, `${p.key}.md`);
 export const factsHash = (facts: string) => createHash("sha1").update(facts).digest("hex").slice(0, 12);
@@ -290,26 +317,73 @@ export const factsHash = (facts: string) => createHash("sha1").update(facts).dig
 export function loadLog(p: Period): LogEntry | null {
   if (!existsSync(logFile(p))) return null;
   const raw = readFileSync(logFile(p), "utf8");
-  const m = raw.match(/<!-- written (\d+) facts (\w+) -->/);
-  return { text: raw.replace(/<!--.*?-->/gs, "").trim(), writtenAt: new Date(Number(m?.[1] ?? 0)), hash: m?.[2] ?? "" };
+  const m = raw.match(/<!-- written (\d+) facts (\w+)( editorial)? -->/);
+  return { text: raw.replace(/<!--.*?-->/gs, "").trim(), writtenAt: new Date(Number(m?.[1] ?? 0)), hash: m?.[2] ?? "", style: m?.[3] ? "editorial" : "plain" };
 }
 
-/** Writes the period's log with Claude Code in print mode. A period with no activity gets a stub, no model call. */
-export async function writeLog(config: Config, period: Period, days: DayFacts[]): Promise<LogEntry> {
+/**
+ * Writes the period's log with Claude Code in print mode. A period with no activity gets a stub, no model call.
+ * `editorial` (days only) is the sign-off version; it needs `pace` from paceText.
+ */
+export async function writeLog(config: Config, period: Period, days: DayFacts[], editorial?: { pace: string }): Promise<LogEntry> {
   const facts = factsText(period, days);
+  const style: LogStyle = editorial && period.kind === "day" ? "editorial" : "plain";
   let text: string;
   if (isEmpty(days)) {
     text = `# Nothing recorded\nNo commits, PRs, issue changes or Claude sessions this ${period.kind}.`;
   } else {
-    const prompt = period.kind === "day" ? DAY_PROMPT(facts) : ROLLUP_PROMPT(period.kind, facts);
+    const prompt = style === "editorial" ? SIGNOFF_PROMPT(facts, editorial!.pace) : period.kind === "day" ? DAY_PROMPT(facts) : ROLLUP_PROMPT(period.kind, facts);
     const { stdout } = await execa("claude", ["-p", prompt, "--model", config.logModel, "--output-format", "json"], { cwd: homedir(), timeout: 300_000 });
     text = String((JSON.parse(stdout) as { result?: string }).result ?? "").trim();
     if (!text.startsWith("#")) throw new Error(`Log came back malformed: ${text.split("\n")[0]?.slice(0, 100)}`);
   }
-  const entry = { text, writtenAt: new Date(), hash: factsHash(facts) };
+  const entry: LogEntry = { text, writtenAt: new Date(), hash: factsHash(facts), style };
   mkdirSync(DIR, { recursive: true });
-  writeFileSync(logFile(period), `${text}\n\n<!-- written ${entry.writtenAt.getTime()} facts ${entry.hash} -->\n`);
+  writeFileSync(logFile(period), `${text}\n\n<!-- written ${entry.writtenAt.getTime()} facts ${entry.hash}${style === "editorial" ? " editorial" : ""} -->\n`);
   return entry;
+}
+
+// ── Sign-off ───────────────────────────────────────────────────────────────
+
+const PACE_DAYS = 7;
+
+/**
+ * How the day compares with the PACE_DAYS before it, as plain text for the sign-off prompt: issues closed, PRs merged,
+ * commits and Claude sessions from day facts; tokens and agent time from Claude transcripts. Numbers are computed here,
+ * so the model only words them. Also returns the day's own facts, gathered in the same ranged pass.
+ */
+export async function paceFor(config: Config, day: Period, warn: (msg: string) => void = () => {}): Promise<{ days: DayFacts[]; pace: string }> {
+  const span: Period = { kind: "day", start: addDays(day.start, -PACE_DAYS), end: day.end, key: `${day.key}-pace`, label: "" };
+  const [all, usage] = await Promise.all([
+    factsFor(config, span, warn),
+    scanUsage(span.start).catch((e: Error) => (warn(`Transcripts: ${e.message}`), [])),
+  ]);
+  const usageOn = (date: string) => {
+    const bs = usage.filter((b) => b.day === date);
+    return { tokens: bs.reduce((n, b) => n + totalTokens(b), 0), activeMs: bs.reduce((n, b) => n + b.activeMs, 0) };
+  };
+  const row = (f: DayFacts) => ({ ...countFacts([f]), ...usageOn(f.date) });
+  const today = row(all.at(-1)!);
+  const prior = all.slice(0, -1).map(row);
+
+  const metrics: { label: string; get: (r: typeof today) => number; fmt: (n: number) => string }[] = [
+    { label: "issues closed", get: (r) => r.done, fmt: String },
+    { label: "tokens spent", get: (r) => r.tokens, fmt: fmtTokens },
+    { label: "PRs merged", get: (r) => r.merged, fmt: String },
+    { label: "commits", get: (r) => r.commits, fmt: String },
+    { label: "agent time", get: (r) => r.activeMs, fmt: fmtDuration },
+    { label: "Claude sessions", get: (r) => r.sessions, fmt: String },
+  ];
+  const lines = [`Today vs the previous ${prior.length} days (${prior.filter((r) => r.commits || r.done || r.merged || r.sessions || r.tokens).length} of them active):`];
+  for (const m of metrics) {
+    const v = m.get(today);
+    const vals = prior.map(m.get);
+    const avg = vals.reduce((a, b) => a + b, 0) / (vals.length || 1);
+    const rank = vals.filter((x) => x > v).length + 1;
+    const avgText = m.fmt === String ? avg.toFixed(1) : m.fmt(Math.round(avg));
+    lines.push(`- ${m.label}: ${m.fmt(v)} (daily average ${avgText}, best ${m.fmt(Math.max(0, ...vals))}; today ranks ${rank} of ${vals.length + 1} days)`);
+  }
+  return { days: all.slice(-1), pace: lines.join("\n") };
 }
 
 // ── Catch-up ───────────────────────────────────────────────────────────────

@@ -13,7 +13,7 @@ import { captureIssue } from "../capture.ts";
 import { type Brief, briefFacts, loadBrief, writeBrief } from "../brief.ts";
 import { BriefView, briefLines } from "./BriefView.tsx";
 import { fetchSeo } from "../seo.ts";
-import { catchUp, type Counts, countFacts, countsLine, factsFor, factsHash, factsText, type LogEntry, loadLog, type Period, type PeriodKind, periodOf, shiftPeriod, writeLog } from "../log.ts";
+import { catchUp, type Counts, countFacts, countsLine, factsFor, factsHash, factsText, type LogEntry, loadLog, paceFor, type Period, type PeriodKind, periodOf, shiftPeriod, writeLog } from "../log.ts";
 import { launch, resume, type LaunchMode } from "../launch.ts";
 import * as rex from "../rex.ts";
 import { readState } from "../state.ts";
@@ -287,17 +287,20 @@ export function App({ config }: { config: Config }) {
   }, [tab, brief, today, issues.length, rewriteBrief]);
   /**
    * Gathers the period's facts; writes the log if there's none (or `force`), else flags it stale when the facts moved on.
+   * `signoff` (days only) writes the editorial version with a pace comparison; a rewrite of a signed-off day stays editorial.
    * Results for a period you've since left are dropped from the UI (the log is still saved).
    */
   const loadPeriodLog = useCallback(
-    async (period: Period, force = false) => {
+    async (period: Period, force = false, signoff = false) => {
       const shown = () => shownPeriod.current === period.key;
       const cached = loadLog(period);
-      const writing = `Writing the ${period.kind === "day" ? "day's log" : `${period.kind}ly rollup`}…`;
+      const editorial = period.kind === "day" && (signoff || (force && cached?.style === "editorial"));
+      const writing = editorial ? "Signing off: writing the day's overview…" : `Writing the ${period.kind === "day" ? "day's log" : `${period.kind}ly rollup`}…`;
       if (logWriting.current.has(period.key)) return setLogStatus(writing);
-      setLogStatus("Gathering git, GitHub, Linear and Claude sessions…");
+      setLogStatus(editorial ? "Gathering the day and the 7 before it…" : "Gathering git, GitHub, Linear and Claude sessions…");
       try {
-        const days = await factsFor(config, period, (m) => say(m, "red"));
+        const warn = (m: string) => say(m, "red");
+        const { days, pace } = editorial ? await paceFor(config, period, warn) : { days: await factsFor(config, period, warn), pace: "" };
         if (shown()) setLogCounts(countFacts(days));
         if (cached && !force) {
           if (shown()) setLogStale(cached.hash !== factsHash(factsText(period, days)));
@@ -306,7 +309,7 @@ export function App({ config }: { config: Config }) {
         if (!shown()) return; // skimmed past it: don't spend a model call
         logWriting.current.add(period.key);
         if (shown()) setLogStatus(writing);
-        const entry = await writeLog(config, period, days).finally(() => logWriting.current.delete(period.key));
+        const entry = await writeLog(config, period, days, editorial ? { pace } : undefined).finally(() => logWriting.current.delete(period.key));
         if (shown()) setLogEntry(entry);
       } catch (e) {
         say((e as Error).message, "red");
@@ -572,6 +575,7 @@ export function App({ config }: { config: Config }) {
         return next.start > new Date() ? say("That hasn't happened yet", "yellow") : setLogPeriod(next);
       }
       if (input === "R") return void loadPeriodLog(logPeriod, true);
+      if (input === "D") return logPeriod.kind === "day" ? void loadPeriodLog(logPeriod, true, true) : say("Sign-off works on a day", "yellow");
       if (down) return setLogScroll((s) => s + 1);
       if (up) return setLogScroll((s) => Math.max(0, s - 1));
       return;
@@ -700,9 +704,9 @@ export function App({ config }: { config: Config }) {
                 logPeriod.label,
                 logStatus ||
                   (logEntry
-                    ? `written ${logEntry.writtenAt.toLocaleString("en-US", { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" })}${logStale ? " · new activity" : ""}`
+                    ? `${logEntry.style === "editorial" ? "signed off" : "written"} ${logEntry.writtenAt.toLocaleString("en-US", { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" })}${logStale ? " · new activity" : ""}`
                     : ""),
-                "[ ] prev/next · ←→ day/week/month · R rewrite",
+                `[ ] prev/next · ←→ day/week/month · R rewrite${logPeriod.kind === "day" ? " · D sign off" : ""}`,
               ]
                 .filter(Boolean)
                 .join(" · ")

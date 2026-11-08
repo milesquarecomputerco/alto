@@ -49,6 +49,7 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `p` `1-9` | Jump to the Nth Rex session | |
 | `←` `→` / `h` `l` | Filter by project (Stats: range) | Filter by session |
 | `[` `]` | | (Log) previous / next day, week or month |
+| `D` | | (Log, Day) Sign off: rewrite the day as an editorial overview |
 | `s` | | Group by agent status → Linear status → session |
 | `c` | | Show only panes running Claude Code |
 | `1`-`6` / `tab` | Switch view: Issues, Backlog, Sessions, Today, Log, Stats | |
@@ -94,8 +95,9 @@ Tab 5 is a look-back: what got done each day, rolled up by week and month. `←`
 - **Logs** are written by `claude -p` (`logModel`, default sonnet) to `~/.local/state/alto/logs/` as `2026-11-07.md`, `2026-W45.md` and `2026-11.md`. Rollups read the days' facts directly, not the daily logs. A period with no activity gets a stub, no model call.
 - **Catch-up:** on the first Linear poll of each day, alto writes yesterday's log and last week's and last month's rollups if they're missing. The Today brief waits for yesterday's log and reads it. Turn this off with `"autoLog": false`.
 - A log written before its period ended shows "new activity" once the facts change; `R` brings it up to date.
+- **Sign-off:** `D` on a Day rewrites it as an editorial overview: the day's main story, what shipped, what's still open, and its pace against the 7 days before (issues closed, tokens spent, PRs, commits, agent time, sessions; tokens and time come from the same transcripts as Stats). The header then says "signed off", and `R` keeps the editorial style.
 
-From a shell: `alto log [day|week|month] [YYYY-MM-DD] [--facts] [--rewrite]` prints a log (or its raw facts).
+From a shell: `alto log [day|week|month] [YYYY-MM-DD] [--facts] [--rewrite] [--signoff]` prints a log (or its raw facts).
 
 ## Stats
 

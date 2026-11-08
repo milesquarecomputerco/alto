@@ -42,18 +42,22 @@ async function claimInstance(): Promise<boolean> {
   return true;
 }
 
-/** `alto log [day|week|month] [YYYY-MM-DD] [--facts] [--rewrite]`: print a log without the UI (cron, scripts). */
+/** `alto log [day|week|month] [YYYY-MM-DD] [--facts] [--rewrite] [--signoff]`: print a log without the UI (cron, scripts). */
 async function logCommand(args: string[]) {
-  const { factsFor, factsHash, factsText, loadLog, periodOf, writeLog } = await import("./log.ts");
+  const { factsFor, factsHash, factsText, loadLog, paceFor, periodOf, writeLog } = await import("./log.ts");
   const kind = (["day", "week", "month"].find((k) => args.includes(k)) ?? "day") as "day" | "week" | "month";
   const date = args.find((a) => /^\d{4}-\d{2}-\d{2}$/.test(a));
   const period = periodOf(kind, date ? new Date(`${date}T12:00`) : new Date());
   const config = loadConfig();
-  const days = await factsFor(config, period, (m) => console.error(m));
-  const facts = factsText(period, days);
-  if (args.includes("--facts")) return console.log(facts);
+  const warn = (m: string) => console.error(m);
   const cached = loadLog(period);
-  const log = cached && cached.hash === factsHash(facts) && !args.includes("--rewrite") ? cached : await writeLog(config, period, days);
+  // --signoff writes the day's editorial overview; a rewrite of a signed-off day stays editorial.
+  const editorial = kind === "day" && (args.includes("--signoff") || (args.includes("--rewrite") && cached?.style === "editorial"));
+  const { days, pace } = editorial ? await paceFor(config, period, warn) : { days: await factsFor(config, period, warn), pace: "" };
+  const facts = factsText(period, days);
+  if (args.includes("--facts")) return console.log(editorial ? `${pace}\n\n${facts}` : facts);
+  const fresh = cached && cached.hash === factsHash(facts) && !args.includes("--rewrite") && (!editorial || cached.style === "editorial");
+  const log = fresh ? cached : await writeLog(config, period, days, editorial ? { pace } : undefined);
   console.log(log.text);
 }
 

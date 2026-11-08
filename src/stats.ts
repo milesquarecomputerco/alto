@@ -3,6 +3,19 @@ import type { PR } from "./github.ts";
 import type { Issue } from "./linear.ts";
 import { type Tokens, totalTokens, type UsageBucket } from "./usage.ts";
 
+export function fmtTokens(n: number) {
+  if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e3) return `${Math.round(n / 1e3)}k`;
+  return String(n);
+}
+
+export function fmtDuration(ms: number) {
+  const m = Math.round(ms / 60_000);
+  if (!m) return ms ? "<1m" : "0m";
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+}
+
 export type StatsRange = "today" | "7d" | "30d";
 export const RANGES: { id: StatsRange; label: string; days: number }[] = [
   { id: "today", label: "Today", days: 1 },

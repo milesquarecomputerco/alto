@@ -1,21 +1,8 @@
 import { Box, Text } from "ink";
 import type { Issue } from "../linear.ts";
-import { emptyLine, type Line, type Metric, metricValue, OTHER, type Stats } from "../stats.ts";
+import { emptyLine, fmtDuration, fmtTokens, type Line, type Metric, metricValue, OTHER, type Stats } from "../stats.ts";
 import { Columns, fitColumns, Legend, xAxis } from "./charts.tsx";
 import { accent, scrollOffset, selectedBg, truncate } from "./theme.tsx";
-
-export function fmtTokens(n: number) {
-  if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
-  if (n >= 1e3) return `${Math.round(n / 1e3)}k`;
-  return String(n);
-}
-
-export function fmtDuration(ms: number) {
-  const m = Math.round(ms / 60_000);
-  if (!m) return ms ? "<1m" : "0m";
-  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
-}
 
 export const METRICS: { id: Metric; label: string; fmt: (n: number) => string }[] = [
   { id: "tokens", label: "tokens", fmt: fmtTokens },
