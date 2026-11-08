@@ -91,13 +91,14 @@ export async function firstPane(sessionId: string): Promise<{ windowId: string; 
 
 type Created = { window_id?: string; block_ids: string[] };
 
-export async function newTab(sessionId: string, label: string, cwd: string) {
-  const r = await rexJson<Created>(["window", "new", "-s", sessionId, label, "-c", cwd, "--focus=true", "--json"]);
+/** `focus: false` keeps the session's active tab unchanged. */
+export async function newTab(sessionId: string, label: string, cwd: string, focus = true) {
+  const r = await rexJson<Created>(["window", "new", "-s", sessionId, label, "-c", cwd, `--focus=${focus}`, "--json"]);
   return { windowId: r.window_id!, blockId: r.block_ids[0]! };
 }
 
-export async function splitBeside(sessionId: string, anchorBlockId: string, label: string, cwd: string) {
-  const r = await rexJson<Created>(["split", "-s", sessionId, "-b", anchorBlockId, "--split", "right", "--label", label, "-c", cwd, "--json"]);
+export async function splitBeside(sessionId: string, anchorBlockId: string, label: string, cwd: string, focus = true) {
+  const r = await rexJson<Created>(["split", "-s", sessionId, "-b", anchorBlockId, "--split", "right", "--label", label, "-c", cwd, `--focus=${focus}`, "--json"]);
   const blockId = r.block_ids[0]!;
   const info = await rexJson<{ block: { window_id: string } }>(["block", "inspect", "-s", sessionId, blockId, "--json"]);
   return { sessionId, windowId: info.block.window_id, blockId };

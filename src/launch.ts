@@ -52,7 +52,7 @@ export const tabLabel = (issue: Issue) => {
 
 type Target = { sessionId: string; windowId: string; blockId: string };
 
-/** Opens a pane for the issue in its project's Rex session, types `command` into it, and brings it to the front. */
+/** Opens a pane for the issue in its project's Rex session, types `command` into it, and brings it to the front unless `focus` is false. */
 async function openAgentPane(issue: Issue, sessionLabel: string, repo: string, cwd: string, mode: LaunchMode, command: string, focus = true) {
   const label = tabLabel(issue);
   const { sessionId, created } = await rex.ensureSession(sessionLabel, repo);
@@ -63,9 +63,9 @@ async function openAgentPane(issue: Issue, sessionLabel: string, repo: string, c
     if (mode === "tab") await rex.renameWindow(sessionId, target.windowId, label).catch(() => {});
   } else if (mode === "split") {
     const anchor = await rex.firstPane(sessionId);
-    target = await rex.splitBeside(sessionId, anchor.blockId, label, cwd);
+    target = await rex.splitBeside(sessionId, anchor.blockId, label, cwd, focus);
   } else {
-    target = { sessionId, ...(await rex.newTab(sessionId, label, cwd)) };
+    target = { sessionId, ...(await rex.newTab(sessionId, label, cwd, focus)) };
   }
   await rex.renameBlock(target.sessionId, target.blockId, issue.identifier).catch(() => {});
   // cd first: a reused fresh-session shell starts in the repo root, not the worktree.

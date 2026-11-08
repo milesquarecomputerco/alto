@@ -407,16 +407,23 @@ export function App({ config }: { config: Config }) {
   const jump = (sessionId: string, windowId?: string, blockId?: string, label = "Jumping") =>
     run(label, () => rex.jumpTo(sessionId, windowId, blockId));
 
-  const openIssue = (issue: Issue, mode: LaunchMode) => {
+  /** `focus: false` launches in the background and stays on alto. */
+  const openIssue = (issue: Issue, mode: LaunchMode, focus = true) => {
     const agent = agents.get(issue.identifier);
-    if (agent?.sessionId) return jump(agent.sessionId, agent.windowId, agent.block?.blockId, `Focusing ${issue.identifier}`);
+    if (agent?.sessionId) {
+      if (!focus) return say(`${issue.identifier} is already running`, "yellow");
+      return jump(agent.sessionId, agent.windowId, agent.block?.blockId, `Focusing ${issue.identifier}`);
+    }
     // A finished issue reopens its old conversation rather than starting over (and moving it back to In Progress).
-    if (isFinished(issue.state.type)) return run(`Resuming ${issue.identifier}`, async () => (await resume(issue, config, mode)).warning);
-    return run(`Launching ${issue.identifier}`, async () => (await launch(issue, config, mode)).warning);
+    if (isFinished(issue.state.type)) return run(`Resuming ${issue.identifier}`, async () => (await resume(issue, config, mode, focus)).warning);
+    return run(`Launching ${issue.identifier}`, async () => (await launch(issue, config, mode, focus)).warning);
   };
 
-  /** Launches every marked issue, one at a time (parallel launches could race to create the same Rex session). Only the last one takes focus. */
-  const openMarked = (mode: LaunchMode) => {
+  /**
+   * Launches every marked issue, one at a time (parallel launches could race to create the same Rex session).
+   * Only the last one takes focus, unless `background` keeps them all behind alto.
+   */
+  const openMarked = (mode: LaunchMode, background = false) => {
     if (busy.current) return say("Wait for the current launch to finish", "yellow");
     const byId = new Map(issues.flatMap((i) => [i, ...i.children]).map((i) => [i.identifier, i]));
     const list = [...marked].flatMap((id) => byId.get(id) ?? []);
@@ -429,7 +436,7 @@ export function App({ config }: { config: Config }) {
       const warnings: string[] = [];
       for (const [n, issue] of todo.entries()) {
         say(`Launching ${n + 1}/${todo.length}: ${issue.identifier}…`, "cyan");
-        const focus = n === todo.length - 1;
+        const focus = !background && n === todo.length - 1;
         try {
           const r = isFinished(issue.state.type) ? await resume(issue, config, mode, focus) : await launch(issue, config, mode, focus);
           if (r.warning) warnings.push(r.warning);
@@ -656,10 +663,12 @@ export function App({ config }: { config: Config }) {
       if (key.escape && filter) return setFilter("");
       if (marked.size && key.return) return void openMarked("tab");
       if (marked.size && input === "S") return void openMarked("split");
+      if (marked.size && input === "b") return void openMarked("tab", true);
       if (!selectedIssue) return;
       if (input === "x") return toggleMarked(selectedIssue.identifier);
       if (key.return) return void openIssue(selectedIssue, "tab");
       if (input === "S") return void openIssue(selectedIssue, "split");
+      if (input === "b") return void openIssue(selectedIssue, "tab", false);
       if (input === " " || input === "e") return toggleExpanded();
       if (input === "o") return void execa("open", [selectedIssue.url]);
       if (input === "O") {
@@ -769,8 +778,8 @@ export function App({ config }: { config: Config }) {
             : loading
               ? "Loading Linear…"
               : marked.size
-              ? `${marked.size} marked · enter launch all · S split all · x unmark · esc clear`
-              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · ←→ project · space sub-issues · enter launch/focus · S split · x mark · o open · O open PR · / filter`
+              ? `${marked.size} marked · enter launch all · S split all · b launch all in background · x unmark · esc clear`
+              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · ←→ project · space sub-issues · enter launch/focus · S split · b background · x mark · o open · O open PR · / filter`
         }
       />
       <Box flexDirection="column" height={listHeight} marginTop={1}>
