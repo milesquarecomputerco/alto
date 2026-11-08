@@ -52,17 +52,18 @@ async function blockDetails(sessionId: string, blockId: string): Promise<Pick<Re
 
 /** Full tree: sessions → windows (tabs) → blocks (panes), with each block's title and agent status. */
 export async function snapshot(): Promise<RexSession[]> {
-  const { sessions } = await rexJson<{ sessions: { session_id: string; label: string }[] }>(["ls", "--json"]);
+  const { sessions } = await rexJson<{ sessions?: { session_id: string; label: string }[] }>(["ls", "--json"]);
+  // Arrays can be missing while sessions/tabs are mid-create (e.g. multi-select launches); treat as empty.
   return Promise.all(
-    sessions.map(async (s) => {
-      const view = await rexJson<View>(["api", "call", "session.view", "-s", s.session_id]);
+    (sessions ?? []).map(async (s) => {
+      const view = await rexJson<Partial<View>>(["api", "call", "session.view", "-s", s.session_id]);
       const windows = await Promise.all(
-        view.windows.map(async (w) => ({
+        (view.windows ?? []).map(async (w) => ({
           windowId: w.window_id,
           label: w.label,
           active: w.window_id === view.active_window_id,
           blocks: await Promise.all(
-            w.layers.flatMap((l) => l.blocks).map(async (b) => ({ blockId: b.block_id, label: b.label, ...(await blockDetails(s.session_id, b.block_id)) })),
+            (w.layers ?? []).flatMap((l) => l.blocks ?? []).map(async (b) => ({ blockId: b.block_id, label: b.label, ...(await blockDetails(s.session_id, b.block_id)) })),
           ),
         })),
       );
@@ -73,7 +74,7 @@ export async function snapshot(): Promise<RexSession[]> {
 
 /** Finds the session by label (case-insensitive) or creates it; `created` means its only pane is a fresh shell. */
 export async function ensureSession(label: string, cwd: string): Promise<{ sessionId: string; created: boolean }> {
-  const { sessions } = await rexJson<{ sessions: { session_id: string; label: string }[] }>(["ls", "--json"]);
+  const { sessions = [] } = await rexJson<{ sessions?: { session_id: string; label: string }[] }>(["ls", "--json"]);
   const found = sessions.find((s) => s.label.toLowerCase() === label.toLowerCase());
   if (found) return { sessionId: found.session_id, created: false };
   const created = await rexJson<{ session_id: string }>(["new", label, "-c", cwd, "--json"]);
