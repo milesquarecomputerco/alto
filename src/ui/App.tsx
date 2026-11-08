@@ -240,7 +240,7 @@ export function App({ config }: { config: Config }) {
 
   const openIssue = (issue: Issue, mode: LaunchMode) => {
     const agent = agents.get(issue.identifier);
-    if (agent?.sessionId && mode === "tab") return jump(agent.sessionId, agent.windowId, agent.block?.blockId, `Focusing ${issue.identifier}`);
+    if (agent?.sessionId) return jump(agent.sessionId, agent.windowId, agent.block?.blockId, `Focusing ${issue.identifier}`);
     return run(`Launching ${issue.identifier}`, async () => (await launch(issue, config, mode)).warning);
   };
 
