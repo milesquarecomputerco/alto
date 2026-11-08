@@ -20,7 +20,7 @@ npm install
 ln -s "$PWD/bin/alto" ~/.local/bin/alto
 
 # Linear → Settings → Security & access → Personal API keys
-echo 'export LINEAR_API_KEY=lin_api_…' >> ~/.zshrc
+mkdir -p ~/.config/alto && echo 'LINEAR_API_KEY=lin_api_…' > ~/.config/alto/.env && chmod 600 ~/.config/alto/.env
 
 # ctrl+0 → back to alto, from anywhere in Rex
 ln -s "$PWD/rex/alto.lua" ~/.config/rex/alto.lua

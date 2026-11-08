@@ -18,7 +18,7 @@ export type Issue = {
 let client: LinearClient | undefined;
 function linear() {
   const apiKey = process.env.LINEAR_API_KEY;
-  if (!apiKey) throw new Error("LINEAR_API_KEY is not set (Linear → Settings → Security & access → Personal API keys)");
+  if (!apiKey) throw new Error("Add LINEAR_API_KEY=… to ~/.config/alto/.env (Linear → Settings → Security & access → Personal API keys)");
   return (client ??= new LinearClient({ apiKey }));
 }
 

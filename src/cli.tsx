@@ -1,5 +1,11 @@
+import { existsSync } from "node:fs";
+import { join, dirname } from "node:path";
 import { render } from "ink";
-import { loadConfig } from "./config.ts";
+import { CONFIG_PATH, loadConfig } from "./config.ts";
+
+// Secrets live in ~/.config/alto/.env: outside the repo, and not exported to every shell.
+const envFile = join(dirname(CONFIG_PATH), ".env");
+if (existsSync(envFile)) process.loadEnvFile(envFile);
 import * as rex from "./rex.ts";
 import { readState, writeState } from "./state.ts";
 import { App } from "./ui/App.tsx";
