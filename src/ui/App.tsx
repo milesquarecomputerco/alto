@@ -9,7 +9,7 @@ import { fetchPRs, repoProjects } from "../github.ts";
 import { scanUsage } from "../usage.ts";
 import { buildStats, type Metric, RANGES, rangeStart, type StatsInput, type StatsRange } from "../stats.ts";
 import { METRICS, type StatsGroup, StatsFooter, statsRows, StatsView } from "./StatsView.tsx";
-import { captureIssue } from "../capture.ts";
+import { captureIssues } from "../capture.ts";
 import { type Brief, briefFacts, loadBrief, writeBrief } from "../brief.ts";
 import { BriefView, briefLines } from "./BriefView.tsx";
 import { fetchSeo } from "../seo.ts";
@@ -233,8 +233,13 @@ export function App({ config }: { config: Config }) {
       setCapturing((n) => n + 1);
       say(`Creating issue: "${text}"…`, "cyan");
       try {
-        const r = await captureIssue(text, config, project);
-        say(r.duplicate ? `Already exists: ${r.id} ${r.title}` : `Created ${r.id} ${r.title}`, r.duplicate ? "yellow" : "green");
+        const rs = await captureIssues(text, config, project);
+        const created = rs.filter((r) => !r.duplicate);
+        const dupes = rs.filter((r) => r.duplicate);
+        // One issue: its title. Several: just the IDs, to fit the status line.
+        const one = (r: (typeof rs)[0]) => (rs.length === 1 ? `${r.id} ${r.title}` : r.id);
+        const parts = [created.length && `Created ${created.map(one).join(", ")}`, dupes.length && `Already exists: ${dupes.map(one).join(", ")}`].filter(Boolean);
+        say(parts.join(" · "), created.length ? "green" : "yellow");
         void refreshIssues();
       } catch (e) {
         say((e as Error).message, "red");

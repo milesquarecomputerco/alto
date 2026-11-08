@@ -211,7 +211,7 @@ export async function searchOpenIssues(term: string): Promise<IssueCandidate[]> 
   return res.data!.searchIssues.nodes.map((n) => ({ identifier: n.identifier, title: n.title, url: n.url, team: n.team.key, project: n.project?.name ?? null }));
 }
 
-export type IssueDraft = { team: string; project?: string | null; title: string; description?: string; label?: string | null; backlog?: boolean };
+export type IssueDraft = { team: string; project?: string | null; title: string; description?: string; label?: string | null; backlog?: boolean; parentId?: string };
 
 type Meta = {
   viewerId: string;
@@ -240,7 +240,7 @@ function teamMeta(): Promise<Meta> {
 }
 
 /** Creates an issue assigned to me, in Todo (or Backlog). Unknown project/label names are dropped. */
-export async function createIssue(d: IssueDraft): Promise<{ id: string; title: string; url?: string }> {
+export async function createIssue(d: IssueDraft): Promise<{ id: string; uuid: string; title: string; url?: string }> {
   const m = await teamMeta();
   const team = m.teams.find((t) => t.key === d.team);
   if (!team) throw new Error(`Couldn't create issue: unknown team ${d.team}`);
@@ -253,8 +253,9 @@ export async function createIssue(d: IssueDraft): Promise<{ id: string; title: s
     labelIds: d.label ? team.labels.filter((l) => l.name === d.label).map((l) => l.id) : undefined,
     assigneeId: m.viewerId,
     stateId: state?.id,
+    parentId: d.parentId,
   });
   const issue = await res.issue;
   if (!issue) throw new Error("Couldn't create issue: Linear returned no issue");
-  return { id: issue.identifier, title: issue.title, url: issue.url };
+  return { id: issue.identifier, uuid: issue.id, title: issue.title, url: issue.url };
 }
