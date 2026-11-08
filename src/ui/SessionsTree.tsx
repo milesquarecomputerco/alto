@@ -140,7 +140,7 @@ type Props = {
 };
 
 export function SessionsTree({ rows, cursor, height, width, showSession, issueOf, icons }: Props) {
-  const { start: offset, end } = visibleRange(rows, cursor, height, (r) => r.kind === "group");
+  const { start: offset, end } = visibleRange(rows, cursor, height, (r) => r.kind === "group" || r.kind === "session");
   if (!rows.length) return <Text dimColor>  Nothing here</Text>;
   return (
     <Box flexDirection="column" height={height}>
@@ -175,7 +175,7 @@ export function SessionsTree({ rows, cursor, height, width, showSession, issueOf
         }
         if (row.kind === "session")
           return (
-            <Box key={row.session.sessionId} width={width} backgroundColor={selected ? selectedBg : undefined}>
+            <Box key={row.session.sessionId} width={width} marginTop={i > 0 ? 1 : 0} backgroundColor={selected ? selectedBg : undefined}>
               <Text bold>
                 {pre}
                 {row.session.label} <Text dimColor>{row.tabs} tabs</Text>
