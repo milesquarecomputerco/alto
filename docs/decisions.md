@@ -11,7 +11,7 @@
 | Repos tab | v2 | Worktrees per project, with cleanup after merge |
 | Builds (Vercel) | v2 | Show the preview URL and status on issues with a PR |
 | Skills picker / multi-context compose | v2 | Attach agent-kit skills or extra context to the launch prompt |
-| "Today" brief | v2 | Like Dia's Thursday Brief: Linear + GitHub + Gmail. Could run on `@ai-sdk/tui` |
+| "Today" brief | **v1.1**, Linear + GitHub | Like Dia's Thursday Brief. Gmail and an AI-written summary (`@ai-sdk/tui`) still v2 |
 | Notion, v0, Codex/Cursor/fx | Skip | Not in the personal stack |
 
 ## Choices
@@ -24,3 +24,4 @@
 - **Agent opens a shell, then gets `claude …` typed in:** when Claude exits you're left at a shell in the worktree, not a closed tab.
 - **Panes are labeled with the issue ID**, so alto finds agents even without its own launch record.
 - **`worktrees: false`** per project (adam-portfolio): agents edit the main checkout.
+- **Today brief is plain data, no LLM:** sections ordered by urgency are already scannable. PRs come from `gh api graphql` (no token to manage), scoped to configured repos' remotes, and polled only while the tab is open.

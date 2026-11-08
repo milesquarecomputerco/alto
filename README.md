@@ -48,7 +48,7 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `p` `1-9` | Jump to the Nth Rex session | |
 | `←` `→` / `h` `l` | Filter by project | Filter by session |
 | `s` | | Group by status ↔ session |
-| `1` `2` `3` / `tab` | Switch view: Issues, Backlog, Sessions | |
+| `1`-`4` / `tab` | Switch view: Issues, Backlog, Sessions, Today | |
 | `r` / `q` | Refresh / quit | |
 | `cmd+p` / `cmd+enter` / `ctrl+0` / `hyper+1` | (in Rex) back to alto | |
 
@@ -61,6 +61,17 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 3. Opens a tab in the project's Rex session and runs `claude 'Work on <ID>…'`.
 
 The pane is labeled with the issue ID, and its status column follows Claude's own status reports.
+
+## Today
+
+Tab 4 is a morning brief:
+
+- **Needs you:** agents waiting on you or errored, and PRs with failing checks or changes requested
+- **Ready to merge:** open PRs with checks green
+- **In progress** and **Up next** (top 3 Todo)
+- **Done since yesterday:** completed issues and merged PRs
+
+PRs come from `gh` (must be logged in), limited to the GitHub remotes of the repos in your config. `enter` launches/focuses an issue or opens a PR; `o` opens either.
 
 ## Config
 

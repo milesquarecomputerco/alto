@@ -7,12 +7,13 @@ export type IssueRow =
   /** `parent` is set on sub-issue rows shown under an expanded issue. */
   | { kind: "issue"; issue: Issue; parent?: Issue };
 
-const STATE_ORDER: Record<string, number> = { started: 0, unstarted: 1 };
+/** In Review first (closest to done), then other started states, then Todo. In Review is a "started" state, so match by name. */
+const stateRank = (s: Issue["state"]) => (s.type === "started" ? (/review/i.test(s.name) ? 0 : 1) : s.type === "unstarted" ? 2 : 9);
 const PRIORITY_NAMES = ["No priority", "Urgent", "High", "Medium", "Low"];
 // Linear stores "no priority" as 0; sort it last.
 const priorityRank = (p: number) => (p === 0 ? 5 : p);
 /** Matches Linear's "Ordering: Priority": priority first, then the manual drag order within it. */
-const linearOrder = (a: Issue, b: Issue) => priorityRank(a.priority) - priorityRank(b.priority) || a.prioritySortOrder - b.prioritySortOrder;
+export const linearOrder = (a: Issue, b: Issue) => priorityRank(a.priority) - priorityRank(b.priority) || a.prioritySortOrder - b.prioritySortOrder;
 
 function grouped(issues: Issue[], groupOf: (i: Issue) => string, expanded: Set<string>): IssueRow[] {
   const groups = new Map<string, Issue[]>();
@@ -26,10 +27,10 @@ function grouped(issues: Issue[], groupOf: (i: Issue) => string, expanded: Set<s
   ]);
 }
 
-/** Grouped by status like Linear's Active view: In Progress first, then Todo. */
+/** Grouped by status: In Review, In Progress, then Todo. */
 export function issueRows(issues: Issue[], expanded: Set<string>): IssueRow[] {
   const sorted = [...issues].sort(
-    (a, b) => (STATE_ORDER[a.state.type] ?? 9) - (STATE_ORDER[b.state.type] ?? 9) || linearOrder(a, b),
+    (a, b) => stateRank(a.state) - stateRank(b.state) || linearOrder(a, b),
   );
   return grouped(sorted, (i) => i.state.name, expanded);
 }

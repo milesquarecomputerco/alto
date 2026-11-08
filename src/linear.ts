@@ -30,6 +30,17 @@ function linear() {
   return (client ??= new LinearClient({ apiKey }));
 }
 
+const ISSUE_FIELDS = /* GraphQL */ `
+  fragment AltoIssueFields on Issue {
+    id identifier title url branchName updatedAt priority prioritySortOrder
+    state { name type }
+    team { key }
+    project { name }
+    labels { nodes { name } }
+    attachments { nodes { sourceType url createdAt } }
+  }
+`;
+
 // One raw query instead of the SDK's lazy getters, which cost a request per relation.
 const ISSUES_QUERY = /* GraphQL */ `
   query AltoIssues {
@@ -46,14 +57,17 @@ const ISSUES_QUERY = /* GraphQL */ `
     }
   }
 
-  fragment AltoIssueFields on Issue {
-    id identifier title url branchName updatedAt priority prioritySortOrder
-    state { name type }
-    team { key }
-    project { name }
-    labels { nodes { name } }
-    attachments { nodes { sourceType url createdAt } }
+  ${ISSUE_FIELDS}
+`;
+
+// Sub-issues included: a finished sub-issue is progress worth listing.
+const DONE_QUERY = /* GraphQL */ `
+  query AltoDone($since: DateTimeOrDuration!) {
+    issues(first: 50, orderBy: updatedAt, filter: { assignee: { isMe: { eq: true } }, completedAt: { gte: $since } }) {
+      nodes { ...AltoIssueFields parent { project { name } } }
+    }
   }
+  ${ISSUE_FIELDS}
 `;
 
 type RawIssue = {
@@ -99,6 +113,13 @@ function toIssue(n: RawIssue, parentProject: string | null = null): Issue {
 export async function fetchIssues(): Promise<Issue[]> {
   const res = await linear().client.rawRequest<{ issues: { nodes: RawIssue[] } }, Record<string, never>>(ISSUES_QUERY);
   return res.data!.issues.nodes.map((n) => toIssue(n));
+}
+
+/** Issues I completed since `since`, newest first. */
+export async function fetchDoneSince(since: Date): Promise<Issue[]> {
+  type Raw = RawIssue & { parent: { project: { name: string } | null } | null };
+  const res = await linear().client.rawRequest<{ issues: { nodes: Raw[] } }, { since: string }>(DONE_QUERY, { since: since.toISOString() });
+  return res.data!.issues.nodes.map((n) => toIssue(n, n.parent?.project?.name ?? null));
 }
 
 /** Moves the issue to its team's first "started" state (In Progress). No-op if already started. */

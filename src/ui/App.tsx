@@ -2,8 +2,11 @@ import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { execa } from "execa";
 import { type Config, projectFor } from "../config.ts";
-import { fetchIssues, type Issue } from "../linear.ts";
+import { fetchDoneSince, fetchIssues, type Issue } from "../linear.ts";
+import { fetchPRs } from "../github.ts";
 import { captureIssue } from "../capture.ts";
+import { type Brief, briefFacts, loadBrief, writeBrief } from "../brief.ts";
+import { BriefView, briefLines } from "./BriefView.tsx";
 import { launch, type LaunchMode } from "../launch.ts";
 import * as rex from "../rex.ts";
 import { readState } from "../state.ts";
@@ -13,9 +16,10 @@ import { blockName, primaryBlock, windowName } from "../names.ts";
 import { SessionsTree, type SessionsBy, statusRows, treeRows } from "./SessionsTree.tsx";
 import { accent, type AgentInfo } from "./theme.tsx";
 import { Header } from "./Header.tsx";
+import { briefCutoff, type TodayData, type TodayRow, todayRows, todaySummary, TodayView } from "./TodayView.tsx";
 
-type Tab = "issues" | "backlog" | "sessions";
-const TABS: Tab[] = ["issues", "backlog", "sessions"];
+type Tab = "issues" | "backlog" | "sessions" | "today";
+const TABS: Tab[] = ["issues", "backlog", "sessions", "today"];
 type Mode = "normal" | "palette" | "filter" | "capture" | "jump" | "confirm";
 type Flash = { text: string; color: string };
 
@@ -59,6 +63,13 @@ export function App({ config }: { config: Config }) {
   const [confirm, setConfirm] = useState<{ message: string; run: () => Promise<void> } | null>(null);
   const [flash, setFlash] = useState<Flash | null>(null);
   const [loading, setLoading] = useState(true);
+  const [today, setToday] = useState<TodayData | null>(null);
+  const [todayCursor, setTodayCursor] = useState(1);
+  const [todayView, setTodayView] = useState<"brief" | "list">("brief");
+  const [brief, setBrief] = useState<Brief | null>(() => loadBrief());
+  const [briefScroll, setBriefScroll] = useState(0);
+  const writing = useRef(false);
+  const [briefWriting, setBriefWriting] = useState(false);
   const busy = useRef(false);
 
   const say = useCallback((text: string, color = "gray") => setFlash({ text, color }), []);
@@ -80,6 +91,27 @@ export function App({ config }: { config: Config }) {
       say(`Rex: ${(e as Error).message}`, "red");
     }
   }, [say]);
+
+  /** Linear and GitHub fail independently: a gh error still leaves the Linear half of the brief. */
+  const refreshToday = useCallback(async () => {
+    const since = briefCutoff();
+    const [done, prs] = await Promise.allSettled([fetchDoneSince(since), fetchPRs(config, since)]);
+    if (done.status === "rejected") say(`Linear: ${(done.reason as Error).message}`, "red");
+    if (prs.status === "rejected") say(`GitHub: ${(prs.reason as Error).message.split("\n")[0]}`, "red");
+    setToday((prev) => ({
+      done: done.status === "fulfilled" ? done.value : (prev?.done ?? []),
+      open: prs.status === "fulfilled" ? prs.value.open : (prev?.open ?? []),
+      merged: prs.status === "fulfilled" ? prs.value.merged : (prev?.merged ?? []),
+    }));
+  }, [config, say]);
+
+  // Only polled while the Today tab is open; GitHub search has a tight rate limit.
+  useEffect(() => {
+    if (tab !== "today") return;
+    void refreshToday();
+    const t = setInterval(refreshToday, LINEAR_POLL_MS);
+    return () => clearInterval(t);
+  }, [tab, refreshToday]);
 
   useEffect(() => {
     void refreshIssues();
@@ -127,6 +159,27 @@ export function App({ config }: { config: Config }) {
     );
   }, [tabIssues, filter, project, projectOf]);
   const iRows = useMemo(() => (tab === "backlog" ? backlogRows : issueRows)(visibleIssues, expanded), [visibleIssues, tab, expanded]);
+  const dRows = useMemo<TodayRow[]>(() => (today ? todayRows(issues, today, agents) : []), [issues, today, agents]);
+
+  const rewriteBrief = useCallback(async () => {
+    if (writing.current || !today) return;
+    writing.current = true;
+    setBriefWriting(true);
+    try {
+      setBrief(await writeBrief(briefFacts(dRows, issues, agents, projectOf), config));
+      setBriefScroll(0);
+    } catch (e) {
+      say((e as Error).message, "red");
+    } finally {
+      writing.current = false;
+      setBriefWriting(false);
+    }
+  }, [today, dRows, issues, agents, projectOf, config, say]);
+
+  // First visit of the day writes the brief once both Linear and GitHub data are in; after that it's cached.
+  useEffect(() => {
+    if (tab === "today" && !brief && today && issues.length && !writing.current) void rewriteBrief();
+  }, [tab, brief, today, issues.length, rewriteBrief]);
   // Chips skip sessions that only hold alto itself (e.g. Command Center).
   const sessionLabels = useMemo(
     () => tree.filter((s) => s.windows.some((w) => w.blocks.some((b) => b.label !== "alto"))).map((s) => s.label),
@@ -144,6 +197,14 @@ export function App({ config }: { config: Config }) {
       return iRows[clamped]?.kind === "group" ? Math.min(clamped + 1, iRows.length - 1) : Math.max(0, clamped);
     });
   }, [iRows]);
+  useEffect(
+    () =>
+      setTodayCursor((c) => {
+        const clamped = Math.max(0, Math.min(c, dRows.length - 1));
+        return dRows[clamped]?.kind === "group" ? Math.min(clamped + 1, dRows.length - 1) : clamped;
+      }),
+    [dRows],
+  );
   useEffect(
     () =>
       setTreeCursor((c) => {
@@ -288,7 +349,7 @@ export function App({ config }: { config: Config }) {
     // normal mode
     if (input === "q") return exit();
     if (input === "n") return setMode("capture");
-    if (["1", "2", "3"].includes(input)) return switchTab(TABS[Number(input) - 1]!);
+    if (["1", "2", "3", "4"].includes(input)) return switchTab(TABS[Number(input) - 1]!);
     if (key.tab) return switchTab(TABS[(TABS.indexOf(tab) + (key.shift ? TABS.length - 1 : 1)) % TABS.length]!);
     if (input === "g") {
       setQuery("");
@@ -300,11 +361,38 @@ export function App({ config }: { config: Config }) {
       say("Refreshing…");
       void refreshIssues();
       void refreshTree();
+      if (tab === "today") void refreshToday();
       return;
     }
 
     const down = key.downArrow || input === "j";
     const up = key.upArrow || input === "k";
+
+    if (tab === "today") {
+      const moveToday = (delta: number) =>
+        setTodayCursor((c) => {
+          let n = c;
+          do n += delta;
+          while (n >= 0 && n < dRows.length && dRows[n]!.kind === "group");
+          return n < 0 || n >= dRows.length ? c : n;
+        });
+      if (key.leftArrow || key.rightArrow || input === "h" || input === "l") return setTodayView((v) => (v === "brief" ? "list" : "brief"));
+      if (input === "R") return void rewriteBrief();
+      if (todayView === "brief") {
+        if (down) return setBriefScroll((s) => s + 1);
+        if (up) return setBriefScroll((s) => Math.max(0, s - 1));
+        return;
+      }
+      if (down) return moveToday(1);
+      if (up) return moveToday(-1);
+      const row = dRows[todayCursor];
+      if (!row || row.kind === "group") return;
+      const url = row.kind === "issue" ? row.issue.url : row.pr.url;
+      if (input === "o" || (key.return && row.kind === "pr")) return void execa("open", [url]);
+      if (row.kind === "issue" && key.return) return void openIssue(row.issue, "tab");
+      if (row.kind === "issue" && input === "S") return void openIssue(row.issue, "split");
+      return;
+    }
 
     if (tab !== "sessions") {
       if (down) return moveIssue(1);
@@ -378,8 +466,8 @@ export function App({ config }: { config: Config }) {
             <Text bold>alto</Text>
           </>
         }
-        chips={tab === "sessions" ? ["All", ...sessionLabels] : ["All", ...projects]}
-        chip={tab === "sessions" ? (sessionFilter ?? "All") : (project ?? "All")}
+        chips={tab === "today" ? ["Brief", "List"] : tab === "sessions" ? ["All", ...sessionLabels] : ["All", ...projects]}
+        chip={tab === "today" ? (todayView === "brief" ? "Brief" : "List") : tab === "sessions" ? (sessionFilter ?? "All") : (project ?? "All")}
         chipsRight={
           tab === "sessions" && (
             <Text dimColor>
@@ -388,7 +476,17 @@ export function App({ config }: { config: Config }) {
           )
         }
         hint={
-          tab === "sessions"
+          tab === "today"
+            ? todayView === "brief"
+              ? briefWriting
+                ? "Writing today's brief…"
+                : brief
+                  ? `written ${brief.writtenAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })} · j/k scroll · R rewrite · ←→ list`
+                  : "Gathering Linear + GitHub…"
+              : today
+                ? `${todaySummary(dRows)} · enter launch/focus or open PR · o open · ←→ brief`
+                : "Loading…"
+            : tab === "sessions"
             ? `${sessionFilter ?? `${tree.length} sessions`} · ←→ session · s group by status/session · enter jump · x close`
             : loading
               ? "Loading Linear…"
@@ -398,6 +496,15 @@ export function App({ config }: { config: Config }) {
       <Box flexDirection="column" height={listHeight} marginTop={1}>
         {mode === "palette" ? (
           <Palette query={query} items={paletteMatches} cursor={paletteCursor} width={Math.min(width, 100)} />
+        ) : tab === "today" && todayView === "brief" ? (
+          <BriefView
+            lines={brief ? briefLines(brief.text, width - 4) : []}
+            offset={briefScroll}
+            height={listHeight}
+            status={briefWriting ? "Writing today's brief… (about a minute; cached for the day)" : "Gathering Linear + GitHub…"}
+          />
+        ) : tab === "today" ? (
+          <TodayView rows={dRows} cursor={todayCursor} height={listHeight} width={width} agents={agents} projectOf={projectOf} />
         ) : tab !== "sessions" ? (
           <IssuesList rows={iRows} cursor={issueCursor} height={listHeight} width={width} agents={agents} projectOf={projectOf} showProject={!project} expanded={expanded} />
         ) : (
@@ -405,7 +512,25 @@ export function App({ config }: { config: Config }) {
         )}
       </Box>
       <Box borderStyle="single" borderLeft={false} borderRight={false} borderBottom={false} borderColor="gray" flexDirection="column">
-        {tab !== "sessions" ? (
+        {tab === "today" ? (
+          (() => {
+            const row = dRows[todayCursor];
+            if (row?.kind === "issue")
+              return <IssueFooter issue={row.issue} agent={agents.get(row.issue.identifier)} project={projectOf(row.issue)} />;
+            if (row?.kind === "pr")
+              return (
+                <Box flexDirection="column">
+                  <Text bold>{row.pr.title}</Text>
+                  <Text color="gray">
+                    {row.pr.repo}#{row.pr.number}
+                    {row.pr.issue ? ` · ${row.pr.issue}` : ""} · {row.note.text}
+                  </Text>
+                  <Text color="gray">{row.pr.url}</Text>
+                </Box>
+              );
+            return <Text dimColor>Nothing selected</Text>;
+          })()
+        ) : tab !== "sessions" ? (
           <IssueFooter issue={selectedIssue} agent={selectedIssue && agents.get(selectedIssue.identifier)} project={selectedIssue && projectOf(selectedIssue)} />
         ) : treeRow && treeRow.kind !== "group" ? (
           <Text color="gray">
@@ -439,7 +564,7 @@ export function App({ config }: { config: Config }) {
         ) : flash ? (
           <Text color={flash.color}>{flash.text}</Text>
         ) : (
-          <Text dimColor>g go to · p+1-9 session · 1-3 / tab switch view · n new issue · r refresh · q quit · cmd+p back to alto</Text>
+          <Text dimColor>g go to · p+1-9 session · 1-4 / tab switch view · n new issue · r refresh · q quit · cmd+p back to alto</Text>
         )}
       </Box>
     </Box>

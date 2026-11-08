@@ -21,6 +21,8 @@ export type Config = {
   agentCommand: string;
   /** Model for quick capture (`n`); a small one keeps it fast */
   captureModel: string;
+  /** Model that writes the Today brief; a stronger writer is worth the wait (it's cached daily) */
+  briefModel: string;
 };
 
 const home = homedir();
@@ -31,6 +33,7 @@ export const STATE_DIR = join(process.env.XDG_STATE_HOME ?? join(home, ".local",
 const DEFAULT_CONFIG: Config = {
   agentCommand: "claude {prompt}",
   captureModel: "haiku",
+  briefModel: "sonnet",
   projects: [
     { team: "NYC", repo: "~/Projects/personal/jazz-scraper", session: "NYC Jazz Guide" },
     { team: "HAR", repo: "~/Projects/personal/harbor", session: "Harbor" },
