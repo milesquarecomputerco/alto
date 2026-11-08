@@ -28,7 +28,8 @@ const ISSUES_QUERY = /* GraphQL */ `
     issues(
       first: 100
       orderBy: updatedAt
-      filter: { assignee: { isMe: { eq: true } }, state: { type: { in: ["started", "unstarted"] } } }
+      # Top-level only, like Linear's Active view; sub-issues show as progress on the parent.
+      filter: { assignee: { isMe: { eq: true } }, state: { type: { in: ["started", "unstarted"] } }, parent: { null: true } }
     ) {
       nodes {
         id identifier title url branchName updatedAt
