@@ -57,7 +57,7 @@ const DEFAULT_CONFIG: Config = {
   projects: [
     { team: "NYC", repo: "~/Projects/personal/jazz-scraper", session: "NYC Jazz Guide", gscProperty: "sc-domain:nycjazz.guide" },
     { team: "HAR", repo: "~/Projects/personal/harbor", session: "Harbor" },
-    { team: "SIDE", project: "Personal Website", repo: "~/Projects/personal/adam-portfolio", session: "Portfolio", worktrees: false },
+    { team: "SIDE", project: "Personal Website", repo: "~/Projects/personal/adam-portfolio", session: "Personal Website", worktrees: false },
     { team: "SIDE", project: "Therapist Site", repo: "~/Projects/personal/therapist-site", session: "Therapist Site" },
     { team: "SIDE", project: "Claude Code Daily", repo: "~/Projects/personal/claude-digest", session: "Claude Digest" },
     { team: "SIDE", project: "Fitness App", repo: "~/Projects/personal/sleep-training", session: "Fitness App" },
