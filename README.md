@@ -22,7 +22,7 @@ ln -s "$PWD/bin/alto" ~/.local/bin/alto
 # Linear → Settings → Security & access → Personal API keys
 mkdir -p ~/.config/alto && echo 'LINEAR_API_KEY=lin_api_…' > ~/.config/alto/.env && chmod 600 ~/.config/alto/.env
 
-# ctrl+0 → back to alto, from anywhere in Rex
+# ctrl+0 or hyper+1 → back to alto, from anywhere in Rex
 ln -s "$PWD/rex/alto.lua" ~/.config/rex/alto.lua
 echo 'require("alto")' >> ~/.config/rex/init.lua
 rex config reload
@@ -38,14 +38,16 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 |---|---|---|
 | `enter` | Launch Claude in a new tab in the project's session, or focus its agent | Jump to session, tab or pane |
 | `S` | Launch in a split beside alto | |
+| `space` / `e` | Show or hide sub-issues | |
 | `o` | Open in Linear | |
 | `/` | Filter | |
 | `x` | | Close tab or pane (asks first) |
 | `g` | Go-to palette: sessions, tabs, issues | |
 | `p` `1-9` | Jump to the Nth Rex session | |
-| `1` `2` / `tab` | Switch view | |
+| `←` `→` / `h` `l` | Filter by project | |
+| `1` `2` `3` / `tab` | Switch view: Issues, Backlog, Sessions | |
 | `r` / `q` | Refresh / quit | |
-| `ctrl+0` | (in Rex) back to alto | |
+| `ctrl+0` / `hyper+1` | (in Rex) back to alto | |
 
 ## Launching
 

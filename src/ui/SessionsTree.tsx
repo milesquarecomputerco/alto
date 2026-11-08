@@ -1,7 +1,7 @@
 import { Box, Text } from "ink";
 import { blockName, primaryBlock, windowName } from "../names.ts";
 import type { RexBlock, RexSession, RexWindow } from "../rex.ts";
-import { AgentBadge, scrollOffset, truncate } from "./theme.tsx";
+import { AgentBadge, scrollOffset, selectedBg, truncate } from "./theme.tsx";
 
 export type TreeRow =
   | { kind: "session"; session: RexSession }
@@ -28,18 +28,20 @@ export function SessionsTree({ rows, cursor, height, width }: { rows: TreeRow[];
         const pre = selected ? "› " : "  ";
         if (row.kind === "session")
           return (
-            <Text key={row.session.sessionId} inverse={selected} bold>
-              {pre}
-              {row.session.label} <Text dimColor>{row.session.windows.length} tabs</Text>
-            </Text>
+            <Box key={row.session.sessionId} width={width} backgroundColor={selected ? selectedBg : undefined}>
+              <Text bold>
+                {pre}
+                {row.session.label} <Text dimColor>{row.session.windows.length} tabs</Text>
+              </Text>
+            </Box>
           );
         const isWindow = row.kind === "window";
         const name = isWindow ? `${row.index + 1}  ${windowName(row.window)}` : blockName(row.block);
         const block = isWindow ? primaryBlock(row.window) : row.block;
         const key = isWindow ? row.window.windowId : row.block.blockId;
         return (
-          <Box key={key} width={width}>
-            <Text inverse={selected}>
+          <Box key={key} width={width} backgroundColor={selected ? selectedBg : undefined}>
+            <Text bold={selected}>
               {pre}
               {isWindow ? "  " : "      "}
               {truncate(name, width - 30)}

@@ -1,18 +1,20 @@
 import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { execa } from "execa";
-import type { Config } from "../config.ts";
+import { type Config, projectFor } from "../config.ts";
 import { fetchIssues, type Issue } from "../linear.ts";
 import { launch, type LaunchMode } from "../launch.ts";
 import * as rex from "../rex.ts";
 import { readState } from "../state.ts";
-import { IssueFooter, IssuesList, issueRows } from "./IssuesList.tsx";
+import { backlogRows, IssueFooter, IssuesList, issueRows } from "./IssuesList.tsx";
 import { filterItems, Palette, type PaletteItem } from "./Palette.tsx";
 import { blockName, windowName } from "../names.ts";
 import { SessionsTree, treeRows } from "./SessionsTree.tsx";
 import { accent, type AgentInfo } from "./theme.tsx";
+import { Header } from "./Header.tsx";
 
-type Tab = "issues" | "sessions";
+type Tab = "issues" | "backlog" | "sessions";
+const TABS: Tab[] = ["issues", "backlog", "sessions"];
 type Mode = "normal" | "palette" | "filter" | "jump" | "confirm";
 type Flash = { text: string; color: string };
 
@@ -44,6 +46,9 @@ export function App({ config }: { config: Config }) {
   const [treeCursor, setTreeCursor] = useState(0);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("");
+  const [project, setProject] = useState<string | null>(null);
+  /** Issue IDs whose sub-issues are shown. */
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [paletteCursor, setPaletteCursor] = useState(0);
   const [confirm, setConfirm] = useState<{ message: string; run: () => Promise<void> } | null>(null);
   const [flash, setFlash] = useState<Flash | null>(null);
@@ -79,11 +84,25 @@ export function App({ config }: { config: Config }) {
   }, [refreshIssues, refreshTree]);
 
   const agents = useMemo(() => agentsByIssue(tree), [tree]);
+  // Display name per issue: the Rex session label from config ("Jazz Guide"), else Linear project or team.
+  const projectOf = useCallback((i: Issue) => projectFor(config, i.team, i.project)?.session ?? i.project ?? i.team, [config]);
+  const tabIssues = useMemo(
+    () => issues.filter((i) => (tab === "backlog" ? i.state.type === "backlog" : i.state.type !== "backlog")),
+    [issues, tab],
+  );
+  // Chips for projects that have issues in this tab, in config order.
+  const projects = useMemo(() => {
+    const order = config.projects.map((p) => p.session);
+    const names = [...new Set(tabIssues.map(projectOf))];
+    return names.sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99) || a.localeCompare(b));
+  }, [tabIssues, projectOf, config]);
   const visibleIssues = useMemo(() => {
     const f = filter.toLowerCase();
-    return f ? issues.filter((i) => `${i.identifier} ${i.title} ${i.project ?? ""}`.toLowerCase().includes(f)) : issues;
-  }, [issues, filter]);
-  const iRows = useMemo(() => issueRows(visibleIssues), [visibleIssues]);
+    return tabIssues.filter(
+      (i) => (!project || projectOf(i) === project) && (!f || [i, ...i.children].some((x) => `${x.identifier} ${x.title} ${projectOf(i)}`.toLowerCase().includes(f))),
+    );
+  }, [tabIssues, filter, project, projectOf]);
+  const iRows = useMemo(() => (tab === "backlog" ? backlogRows : issueRows)(visibleIssues, expanded), [visibleIssues, tab, expanded]);
   const tRows = useMemo(() => treeRows(tree), [tree]);
 
   // Keep cursors in range and off group headers as data changes.
@@ -95,7 +114,8 @@ export function App({ config }: { config: Config }) {
   }, [iRows]);
   useEffect(() => setTreeCursor((c) => Math.max(0, Math.min(c, tRows.length - 1))), [tRows]);
 
-  const selectedIssue = iRows[issueCursor]?.kind === "issue" ? (iRows[issueCursor] as { issue: Issue }).issue : undefined;
+  const selectedRow = iRows[issueCursor]?.kind === "issue" ? (iRows[issueCursor] as { issue: Issue; parent?: Issue }) : undefined;
+  const selectedIssue = selectedRow?.issue;
 
   const run = useCallback(
     async (label: string, fn: () => Promise<string | void>) => {
@@ -130,7 +150,7 @@ export function App({ config }: { config: Config }) {
       ...tree.flatMap((s) =>
         s.windows.map((w) => ({ key: w.windowId, label: windowName(w), detail: `tab · ${s.label}`, run: () => jump(s.sessionId, w.windowId) })),
       ),
-      ...issues.map((i) => ({ key: i.id, label: `${i.identifier} ${i.title}`, detail: i.state.name, run: () => void openIssue(i, "tab") })),
+      ...issues.flatMap((i) => [i, ...i.children]).map((i) => ({ key: i.id, label: `${i.identifier} ${i.title}`, detail: i.state.name, run: () => void openIssue(i, "tab") })),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [tree, issues, agents],
@@ -144,6 +164,35 @@ export function App({ config }: { config: Config }) {
       while (n >= 0 && n < iRows.length && iRows[n]!.kind === "group");
       return n < 0 || n >= iRows.length ? c : n;
     });
+
+  const switchTab = (t: Tab) => {
+    if (t === tab) return;
+    setTab(t);
+    setIssueCursor(1);
+  };
+
+  /** null (All) → each project → back to All. */
+  const cycleProject = (delta: number) => {
+    const options = [null, ...projects];
+    const i = options.indexOf(project);
+    setProject(options[(i + delta + options.length) % options.length]!);
+    setIssueCursor(1);
+  };
+
+  /** On a parent: show/hide its sub-issues. On a sub-issue: collapse and move back to the parent. */
+  const toggleExpanded = () => {
+    if (!selectedRow) return;
+    const parent = selectedRow.parent ?? selectedRow.issue;
+    if (!parent.children.length) return;
+    const opening = !expanded.has(parent.id);
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (opening) next.add(parent.id);
+      else next.delete(parent.id);
+      return next;
+    });
+    if (selectedRow.parent) setIssueCursor(iRows.findIndex((r) => r.kind === "issue" && !r.parent && r.issue.id === parent.id));
+  };
 
   useInput((input, key) => {
     if (key.ctrl && input === "c") return exit();
@@ -185,9 +234,8 @@ export function App({ config }: { config: Config }) {
 
     // normal mode
     if (input === "q") return exit();
-    if (input === "1") return setTab("issues");
-    if (input === "2") return setTab("sessions");
-    if (key.tab) return setTab((t) => (t === "issues" ? "sessions" : "issues"));
+    if (["1", "2", "3"].includes(input)) return switchTab(TABS[Number(input) - 1]!);
+    if (key.tab) return switchTab(TABS[(TABS.indexOf(tab) + (key.shift ? TABS.length - 1 : 1)) % TABS.length]!);
     if (input === "g") {
       setQuery("");
       setPaletteCursor(0);
@@ -204,14 +252,16 @@ export function App({ config }: { config: Config }) {
     const down = key.downArrow || input === "j";
     const up = key.upArrow || input === "k";
 
-    if (tab === "issues") {
+    if (tab !== "sessions") {
       if (down) return moveIssue(1);
       if (up) return moveIssue(-1);
+      if (key.leftArrow || key.rightArrow || input === "h" || input === "l") return cycleProject(key.leftArrow || input === "h" ? -1 : 1);
       if (input === "/") return setMode("filter");
       if (key.escape && filter) return setFilter("");
       if (!selectedIssue) return;
       if (key.return) return void openIssue(selectedIssue, "tab");
       if (input === "S") return void openIssue(selectedIssue, "split");
+      if (input === " " || input === "e") return toggleExpanded();
       if (input === "o") return void execa("open", [selectedIssue.url]);
       return;
     }
@@ -237,44 +287,46 @@ export function App({ config }: { config: Config }) {
   });
 
   const width = Math.max(60, columns - 2);
-  const listHeight = Math.max(5, termRows - 9);
+  const listHeight = Math.max(5, termRows - 12);
   const working = [...agents.values()].filter((a) => a.block?.status?.state === "working").length;
   const blocked = [...agents.values()].filter((a) => a.block?.status?.state === "blocked").length;
   const treeRow = tRows[treeCursor];
 
   return (
     <Box flexDirection="column" paddingX={1} height={termRows}>
-      <Box>
-        {(["issues", "sessions"] as const).map((t, i) => (
-          <Text key={t} bold={tab === t} color={tab === t ? accent : "gray"} underline={tab === t}>
-            {i + 1} {t === "issues" ? "Issues" : "Sessions"}
-            {"   "}
-          </Text>
-        ))}
-        <Box flexGrow={1} />
-        {working > 0 && <Text color="yellow">{working} working  </Text>}
-        {blocked > 0 && <Text color="magenta">{blocked} need you  </Text>}
-        <Text bold>alto</Text>
-      </Box>
-      <Text dimColor>
-        {tab === "issues"
-          ? loading
-            ? "Loading Linear…"
-            : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · enter launch/focus · S split · o open in Linear · / filter`
-          : `${tree.length} sessions · enter jump · x close`}
-      </Text>
+      <Header
+        tabs={TABS.map((t) => ({ id: t, label: t[0]!.toUpperCase() + t.slice(1) }))}
+        tab={tab}
+        width={width}
+        right={
+          <>
+            {working > 0 && <Text color="yellow">● {working} working  </Text>}
+            {blocked > 0 && <Text color="magenta">◆ {blocked} need you  </Text>}
+            <Text bold>alto</Text>
+          </>
+        }
+        chips={tab === "sessions" ? undefined : ["All", ...projects]}
+        chip={project ?? "All"}
+        hint={
+          tab === "sessions"
+            ? `${tree.length} sessions · enter jump · x close`
+            : loading
+              ? "Loading Linear…"
+              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · ←→ project · space sub-issues · enter launch/focus · S split · o open · / filter`
+        }
+      />
       <Box flexDirection="column" height={listHeight} marginTop={1}>
         {mode === "palette" ? (
           <Palette query={query} items={paletteMatches} cursor={paletteCursor} width={Math.min(width, 100)} />
-        ) : tab === "issues" ? (
-          <IssuesList rows={iRows} cursor={issueCursor} height={listHeight} width={width} agents={agents} />
+        ) : tab !== "sessions" ? (
+          <IssuesList rows={iRows} cursor={issueCursor} height={listHeight} width={width} agents={agents} projectOf={projectOf} showProject={!project} expanded={expanded} />
         ) : (
           <SessionsTree rows={tRows} cursor={treeCursor} height={listHeight} width={width} />
         )}
       </Box>
       <Box borderStyle="single" borderLeft={false} borderRight={false} borderBottom={false} borderColor="gray" flexDirection="column">
-        {tab === "issues" ? (
-          <IssueFooter issue={selectedIssue} agent={selectedIssue && agents.get(selectedIssue.identifier)} />
+        {tab !== "sessions" ? (
+          <IssueFooter issue={selectedIssue} agent={selectedIssue && agents.get(selectedIssue.identifier)} project={selectedIssue && projectOf(selectedIssue)} />
         ) : treeRow ? (
           <Text color="gray">
             {treeRow.session.label}
@@ -297,7 +349,7 @@ export function App({ config }: { config: Config }) {
         ) : flash ? (
           <Text color={flash.color}>{flash.text}</Text>
         ) : (
-          <Text dimColor>g go to · p+1-9 session · tab switch view · r refresh · q quit · ctrl+0 (in Rex) back to alto</Text>
+          <Text dimColor>g go to · p+1-9 session · 1-3 / tab switch view · r refresh · q quit · ctrl+0 or hyper+1 back to alto</Text>
         )}
       </Box>
     </Box>

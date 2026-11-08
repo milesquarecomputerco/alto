@@ -7,12 +7,18 @@ export type Issue = {
   url: string;
   branchName: string;
   updatedAt: string;
+  /** 0 none, 1 urgent … 4 low */
+  priority: number;
+  /** Linear's manual order within a priority; breaks ties when a view is ordered by priority */
+  prioritySortOrder: number;
   state: { name: string; type: string };
   team: string;
   project: string | null;
   labels: string[];
   subIssues: { done: number; total: number };
   prs: number;
+  /** Sub-issues in Linear's order; empty on sub-issues themselves. */
+  children: Issue[];
 };
 
 let client: LinearClient | undefined;
@@ -26,53 +32,67 @@ function linear() {
 const ISSUES_QUERY = /* GraphQL */ `
   query AltoIssues {
     issues(
-      first: 100
+      first: 250
       orderBy: updatedAt
-      # Top-level only, like Linear's Active view; sub-issues show as progress on the parent.
-      filter: { assignee: { isMe: { eq: true } }, state: { type: { in: ["started", "unstarted"] } }, parent: { null: true } }
+      # Top-level only, like Linear's views; sub-issues show as progress on the parent.
+      filter: { assignee: { isMe: { eq: true } }, state: { type: { in: ["started", "unstarted", "backlog"] } }, parent: { null: true } }
     ) {
       nodes {
-        id identifier title url branchName updatedAt
-        state { name type }
-        team { key }
-        project { name }
-        labels { nodes { name } }
-        children { nodes { state { type } } }
-        attachments { nodes { sourceType } }
+        ...AltoIssueFields
+        children { nodes { ...AltoIssueFields subIssueSortOrder } }
       }
     }
+  }
+
+  fragment AltoIssueFields on Issue {
+    id identifier title url branchName updatedAt priority prioritySortOrder
+    state { name type }
+    team { key }
+    project { name }
+    labels { nodes { name } }
+    attachments { nodes { sourceType } }
   }
 `;
 
 type RawIssue = {
-  id: string; identifier: string; title: string; url: string; branchName: string; updatedAt: string;
+  id: string; identifier: string; title: string; url: string; branchName: string; updatedAt: string; priority: number; prioritySortOrder: number;
   state: { name: string; type: string };
   team: { key: string };
   project: { name: string } | null;
   labels: { nodes: { name: string }[] };
-  children: { nodes: { state: { type: string } }[] };
   attachments: { nodes: { sourceType: string | null }[] };
+  children?: { nodes: (RawIssue & { subIssueSortOrder: number | null })[] };
 };
 
-export async function fetchIssues(): Promise<Issue[]> {
-  const res = await linear().client.rawRequest<{ issues: { nodes: RawIssue[] } }, Record<string, never>>(ISSUES_QUERY);
-  return res.data!.issues.nodes.map((n) => ({
+const isClosed = (i: { state: { type: string } }) => i.state.type === "completed" || i.state.type === "canceled";
+
+function toIssue(n: RawIssue, parentProject: string | null = null): Issue {
+  const project = n.project?.name ?? parentProject; // sub-issues usually have no project; use the parent's
+  const children = [...(n.children?.nodes ?? [])]
+    .sort((a, b) => (a.subIssueSortOrder ?? 0) - (b.subIssueSortOrder ?? 0))
+    .map((c) => toIssue(c, project));
+  return {
     id: n.id,
     identifier: n.identifier,
     title: n.title,
     url: n.url,
     branchName: n.branchName,
     updatedAt: n.updatedAt,
+    priority: n.priority,
+    prioritySortOrder: n.prioritySortOrder,
     state: n.state,
     team: n.team.key,
-    project: n.project?.name ?? null,
+    project,
     labels: n.labels.nodes.map((l) => l.name),
-    subIssues: {
-      total: n.children.nodes.length,
-      done: n.children.nodes.filter((c) => c.state.type === "completed" || c.state.type === "canceled").length,
-    },
+    subIssues: { total: children.length, done: children.filter(isClosed).length },
     prs: n.attachments.nodes.filter((a) => a.sourceType === "github").length,
-  }));
+    children,
+  };
+}
+
+export async function fetchIssues(): Promise<Issue[]> {
+  const res = await linear().client.rawRequest<{ issues: { nodes: RawIssue[] } }, Record<string, never>>(ISSUES_QUERY);
+  return res.data!.issues.nodes.map((n) => toIssue(n));
 }
 
 /** Moves the issue to its team's first "started" state (In Progress). No-op if already started. */

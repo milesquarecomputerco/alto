@@ -2,6 +2,8 @@ import { Text } from "ink";
 import type { RexBlock } from "../rex.ts";
 
 export const accent = "#7aa2f7";
+/** Full-row selection bar; subtle so colored columns stay readable. */
+export const selectedBg = "#2a3142";
 
 export type AgentInfo = { block?: RexBlock; sessionId?: string; windowId?: string };
 

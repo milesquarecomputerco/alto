@@ -1,60 +1,127 @@
 import { Box, Text } from "ink";
 import type { Issue } from "../linear.ts";
-import { AgentBadge, type AgentInfo, fmtDate, scrollOffset, truncate } from "./theme.tsx";
+import { accent, AgentBadge, type AgentInfo, fmtDate, scrollOffset, selectedBg, truncate } from "./theme.tsx";
 
-export type IssueRow = { kind: "group"; name: string; count: number } | { kind: "issue"; issue: Issue };
+export type IssueRow =
+  | { kind: "group"; name: string; count: number }
+  /** `parent` is set on sub-issue rows shown under an expanded issue. */
+  | { kind: "issue"; issue: Issue; parent?: Issue };
 
 const STATE_ORDER: Record<string, number> = { started: 0, unstarted: 1 };
+const PRIORITY_NAMES = ["No priority", "Urgent", "High", "Medium", "Low"];
+// Linear stores "no priority" as 0; sort it last.
+const priorityRank = (p: number) => (p === 0 ? 5 : p);
+/** Matches Linear's "Ordering: Priority": priority first, then the manual drag order within it. */
+const linearOrder = (a: Issue, b: Issue) => priorityRank(a.priority) - priorityRank(b.priority) || a.prioritySortOrder - b.prioritySortOrder;
 
-/** Grouped by status like Linear's Active view: In Progress first, then Todo. */
-export function issueRows(issues: Issue[]): IssueRow[] {
+function grouped(issues: Issue[], groupOf: (i: Issue) => string, expanded: Set<string>): IssueRow[] {
   const groups = new Map<string, Issue[]>();
-  const sorted = [...issues].sort(
-    (a, b) => (STATE_ORDER[a.state.type] ?? 9) - (STATE_ORDER[b.state.type] ?? 9) || b.updatedAt.localeCompare(a.updatedAt),
-  );
-  for (const i of sorted) groups.set(i.state.name, [...(groups.get(i.state.name) ?? []), i]);
+  for (const i of issues) groups.set(groupOf(i), [...(groups.get(groupOf(i)) ?? []), i]);
   return [...groups].flatMap(([name, list]) => [
     { kind: "group" as const, name, count: list.length },
-    ...list.map((issue) => ({ kind: "issue" as const, issue })),
+    ...list.flatMap((issue) => [
+      { kind: "issue" as const, issue },
+      ...(expanded.has(issue.id) ? issue.children.map((c) => ({ kind: "issue" as const, issue: c, parent: issue })) : []),
+    ]),
   ]);
 }
 
-type Props = { rows: IssueRow[]; cursor: number; height: number; width: number; agents: Map<string, AgentInfo> };
+/** Grouped by status like Linear's Active view: In Progress first, then Todo. */
+export function issueRows(issues: Issue[], expanded: Set<string>): IssueRow[] {
+  const sorted = [...issues].sort(
+    (a, b) => (STATE_ORDER[a.state.type] ?? 9) - (STATE_ORDER[b.state.type] ?? 9) || linearOrder(a, b),
+  );
+  return grouped(sorted, (i) => i.state.name, expanded);
+}
 
-export function IssuesList({ rows, cursor, height, width, agents }: Props) {
+/** Backlog grouped by priority, so what's next is at the top. */
+export function backlogRows(issues: Issue[], expanded: Set<string>): IssueRow[] {
+  const sorted = [...issues].sort(linearOrder);
+  return grouped(sorted, (i) => PRIORITY_NAMES[i.priority] ?? "No priority", expanded);
+}
+
+type Props = {
+  rows: IssueRow[];
+  cursor: number;
+  height: number;
+  width: number;
+  agents: Map<string, AgentInfo>;
+  projectOf: (i: Issue) => string;
+  showProject: boolean;
+  expanded: Set<string>;
+};
+
+/** Sub-issue status glyph, by Linear state type. */
+function StateGlyph({ type }: { type: string }) {
+  if (type === "completed") return <Text color="green">✓ </Text>;
+  if (type === "canceled") return <Text dimColor>✕ </Text>;
+  if (type === "started") return <Text color={accent}>◐ </Text>;
+  if (type === "backlog") return <Text dimColor>◌ </Text>;
+  return <Text color="gray">○ </Text>;
+}
+
+const META_W = 22;
+const BADGE_W = 13;
+const DATE_W = 6;
+const EXPANDER_W = 2;
+
+export function IssuesList({ rows, cursor, height, width, agents, projectOf, showProject, expanded }: Props) {
   const offset = scrollOffset(cursor, rows.length, height);
-  const titleWidth = Math.max(20, width - 52);
+  const projectW = showProject ? 14 : 0;
+  // Capped so metadata sits next to the title; only the date hugs the right edge.
+  const titleW = Math.min(64, Math.max(20, width - 2 - EXPANDER_W - 8 - projectW - META_W - BADGE_W - DATE_W - 1));
+  if (!rows.length) return <Text dimColor>  Nothing here</Text>;
   return (
     <Box flexDirection="column" height={height}>
       {rows.slice(offset, offset + height).map((row, i) => {
         const selected = offset + i === cursor;
         if (row.kind === "group")
           return (
-            <Text key={`g-${row.name}`} bold color="gray">
-              {"  "}▾ {row.name} <Text dimColor>{row.count}</Text>
-            </Text>
+            <Box key={`g-${row.name}`} marginTop={offset + i > 0 ? 1 : 0}>
+              <Text bold color="gray">
+                {"  "}
+                {row.name}
+              </Text>
+              <Text dimColor> {row.count}</Text>
+            </Box>
           );
-        const { issue } = row;
+        const { issue, parent } = row;
+        const done = issue.state.type === "completed" || issue.state.type === "canceled";
+        if (parent)
+          return (
+            <Box key={`${parent.id}-${issue.id}`} width={width} backgroundColor={selected ? selectedBg : undefined}>
+              <Text color={selected ? "white" : "gray"}>{selected ? "› " : "  "}</Text>
+              <Text>{" ".repeat(EXPANDER_W)}</Text>
+              <StateGlyph type={issue.state.type} />
+              <Text color="gray">{issue.identifier.padEnd(8)}</Text>
+              <Text bold={selected} dimColor={done && !selected}>
+                {truncate(issue.title, titleW - 3).padEnd(titleW - 2)}
+              </Text>
+              {showProject && <Text>{" ".repeat(projectW)}</Text>}
+              <Text dimColor>{truncate(issue.state.name, META_W - 1).padEnd(META_W)}</Text>
+              <Box width={BADGE_W}>
+                <AgentBadge agent={agents.get(issue.identifier)} />
+              </Box>
+            </Box>
+          );
         const meta = [
           issue.subIssues.total ? `${issue.subIssues.done}/${issue.subIssues.total}` : "",
           issue.prs ? `${issue.prs} PR${issue.prs > 1 ? "s" : ""}` : "",
           issue.labels[0] ?? "",
         ].filter(Boolean).join(" · ");
         return (
-          <Box key={issue.id} width={width}>
-            <Text inverse={selected}>
-              {selected ? "› " : "  "}
-              <Text color="gray">{issue.identifier.padEnd(8)}</Text>
-              {truncate(issue.title, titleWidth).padEnd(titleWidth)}
-            </Text>
-            <Box flexGrow={1} />
-            <Box width={22}>
-              <Text dimColor>{truncate(meta, 21)}</Text>
-            </Box>
-            <Box width={13}>
+          <Box key={issue.id} width={width} backgroundColor={selected ? selectedBg : undefined}>
+            <Text color={selected ? "white" : "gray"}>{selected ? "› " : "  "}</Text>
+            <Text dimColor>{issue.children.length ? (expanded.has(issue.id) ? "▾ " : "▸ ") : "  "}</Text>
+            <Text color="gray">{issue.identifier.padEnd(8)}</Text>
+            <Text bold={selected}>{truncate(issue.title, titleW - 1).padEnd(titleW)}</Text>
+            {showProject && <Text color="gray">{truncate(projectOf(issue), projectW - 1).padEnd(projectW)}</Text>}
+            <Text dimColor>{truncate(meta, META_W - 1).padEnd(META_W)}</Text>
+            <Box width={BADGE_W}>
               <AgentBadge agent={agents.get(issue.identifier)} />
             </Box>
-            <Text dimColor>{fmtDate(issue.updatedAt)}</Text>
+            <Box flexGrow={1} />
+            <Text dimColor>{fmtDate(issue.updatedAt).padStart(DATE_W)}</Text>
           </Box>
         );
       })}
@@ -62,19 +129,17 @@ export function IssuesList({ rows, cursor, height, width, agents }: Props) {
   );
 }
 
-export function IssueFooter({ issue, agent }: { issue?: Issue; agent?: AgentInfo }) {
+export function IssueFooter({ issue, agent, project }: { issue?: Issue; agent?: AgentInfo; project?: string }) {
   if (!issue) return <Text dimColor>No issue selected</Text>;
   const status = agent?.block?.status;
   return (
     <Box flexDirection="column">
       <Text bold>{issue.title}</Text>
       <Text color="gray">
-        {issue.identifier} · {issue.state.name} · {issue.project ?? issue.team} · {issue.branchName}
+        {issue.identifier} · {issue.state.name} · {project} · {issue.branchName}
       </Text>
       <Text color="gray">
-        {agent?.block
-          ? `agent: ${status?.state ?? "open"}${status?.msg ? ` — ${status.msg}` : ""}`
-          : issue.url}
+        {agent?.block ? `agent: ${status?.state ?? "open"}${status?.msg ? ` — ${status.msg}` : ""}` : issue.url}
       </Text>
     </Box>
   );
