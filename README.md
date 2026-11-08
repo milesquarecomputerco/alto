@@ -58,6 +58,7 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `r` / `q` | Refresh / quit | |
 | `cmd+p` / `cmd+enter` / `ctrl+0` / `hyper+1` | (in Rex) back to alto | |
 | `cmd+t` | (in Rex) new tab in the session's project repo; a normal new tab in other sessions | |
+| `cmd+shift+i` / `r` / `e` / `g` | (in an agent pane) open its issue, its PR, its worktree in your editor, or lazygit in a popup | |
 
 ## Launching
 
@@ -125,7 +126,10 @@ The first run writes `~/.config/alto/config.json`, which maps Linear team/projec
 
 Status groups (Issues, and Sessions grouped by agent or Linear status) show an icon before each title. Set `"groupIcons": false` for a more minimal view.
 
+`"editor": "cursor"` sets what `cmd+shift+e` opens a worktree with (Finder if unset).
+
 ## Docs
 
 - [Rex features](docs/rex-features.md): what Rex can automate and what alto uses
 - [Decisions](docs/decisions.md): what was built and why
+- [Issue sessions](docs/issue-sessions.md): shortcuts from an agent pane, plus worktree previews (portless) and env files

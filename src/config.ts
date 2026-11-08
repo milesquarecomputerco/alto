@@ -19,6 +19,8 @@ export type ProjectConfig = {
 
 export type Config = {
   projects: ProjectConfig[];
+  /** Command that opens a worktree from Rex (cmd+shift+e), e.g. "cursor"; unset opens Finder */
+  editor?: string;
   /** Command run in new agent tabs; {prompt} is replaced */
   agentCommand: string;
   /** Close an agent's pane (or its tab) once its issue is Done or Canceled */

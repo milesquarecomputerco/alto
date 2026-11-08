@@ -80,6 +80,143 @@ rex.action{
   end,
 }
 
+-- Issue shortcuts for the focused agent pane. alto labels each agent pane with its issue ID and records
+-- the worktree and issue URL in ~/.local/state/alto/state.json.
+
+local function read_json(path)
+  local f = io.open(path, "r")
+  if not f then return nil end
+  local ok, data = pcall(rex.json.decode, f:read("*a"))
+  f:close()
+  return ok and type(data) == "table" and data or nil
+end
+
+local function state_file()
+  local home = os.getenv("HOME") or ""
+  return (os.getenv("XDG_STATE_HOME") or (home .. "/.local/state")) .. "/alto/state.json"
+end
+
+-- A block's label and the window it's in.
+local function find_block(session_id, block_id)
+  local view = rex.call("session.view", { session_id = session_id })
+  for _, w in ipairs((view and view.windows) or {}) do
+    for _, layer in ipairs(w.layers or {}) do
+      for _, b in ipairs(layer.blocks or {}) do
+        if b.block_id == block_id then return b.label, w.window_id end
+      end
+    end
+  end
+end
+
+-- The launch record for the focused pane: by its issue-ID label, else by block ID.
+local function focused_launch(ctx)
+  if not (ctx.session_id and ctx.block_id) then return nil end
+  local launches = ((read_json(state_file()) or {}).launches) or {}
+  local label, window_id = find_block(ctx.session_id, ctx.block_id)
+  if label and launches[label] then return launches[label], launches, window_id end
+  for _, l in pairs(launches) do
+    if l.blockId == ctx.block_id then return l, launches, window_id end
+  end
+end
+
+local function sh_quote(s) return "'" .. (s:gsub("'", "'\\''")) .. "'" end
+
+-- Rex's server and the shells it starts don't get Homebrew's PATH (it's set in .zshrc), so add it.
+-- Rex Lua has no os.execute or io.popen; rex.exec runs an argv and waits.
+local BREW_PATH = "PATH=/opt/homebrew/bin:/usr/local/bin:$PATH; "
+
+-- Runs a shell command in the background so a slow `gh` doesn't block the action.
+local function spawn(cmd)
+  rex.exec{ "/bin/sh", "-c", BREW_PATH .. "(" .. cmd .. ") >/dev/null 2>&1 &" }
+end
+
+local function which(program)
+  local r = rex.exec{ "/bin/sh", "-c", BREW_PATH .. "command -v " .. program }
+  local path = r and r.ok and r.stdout:match("^[^\n]+")
+  return path ~= "" and path or nil
+end
+
+-- Runs fn(launch, launches) for the focused agent pane, or warns when it isn't one.
+local function with_launch(name, fn)
+  return function(ctx, args)
+    local l, launches, window_id = focused_launch(ctx)
+    if not l then
+      rex.log("warn", name .. ": this pane isn't an alto agent")
+      return
+    end
+    fn(l, launches, ctx, window_id)
+  end
+end
+
+-- Older launch records have no URL; borrow the workspace from one that does.
+local function issue_url(l, launches)
+  if l.url then return l.url end
+  for _, other in pairs(launches) do
+    local prefix = other.url and other.url:match("^(https://linear%.app/[^/]+/issue/)")
+    if prefix then return prefix .. l.issue end
+  end
+end
+
+rex.action{
+  name = "alto_issue_open",
+  title = "Alto: Open Issue in Linear",
+  category = "Alto",
+  keywords = "alto linear issue open",
+  run = with_launch("alto_issue_open", function(l, launches)
+    local url = issue_url(l, launches)
+    if not url then return rex.log("warn", "alto_issue_open: no URL recorded for " .. l.issue) end
+    spawn("open " .. sh_quote(url))
+  end),
+}
+
+-- The branch's PR, or the branch on GitHub when there's no PR yet.
+rex.action{
+  name = "alto_issue_pr",
+  title = "Alto: Open Issue's PR",
+  category = "Alto",
+  keywords = "alto pull request pr github",
+  run = with_launch("alto_issue_pr", function(l)
+    spawn("cd " .. sh_quote(l.worktree) .. " && (gh pr view --web || gh browse --branch \"$(git branch --show-current)\")")
+  end),
+}
+
+rex.action{
+  name = "alto_issue_worktree",
+  title = "Alto: Open Issue's Worktree in Editor",
+  category = "Alto",
+  keywords = "alto worktree editor cursor finder",
+  run = with_launch("alto_issue_worktree", function(l)
+    local home = os.getenv("HOME") or ""
+    local config = read_json((os.getenv("XDG_CONFIG_HOME") or (home .. "/.config")) .. "/alto/config.json") or {}
+    spawn((config.editor or "open") .. " " .. sh_quote(l.worktree))
+  end),
+}
+
+-- lazygit in a floating layer over the agent's tab; quitting lazygit closes it.
+rex.action{
+  name = "alto_issue_lazygit",
+  title = "Alto: lazygit in Issue's Worktree",
+  category = "Alto",
+  keywords = "alto lazygit git diff commit",
+  run = with_launch("alto_issue_lazygit", function(l, _, ctx, window_id)
+    local lazygit = which("lazygit")
+    if not lazygit then return rex.log("warn", "alto_issue_lazygit: lazygit isn't installed (brew install lazygit)") end
+    -- window_id is required: without it the layer goes nowhere when the action has no active window.
+    local _, err = rex.call("session.new_layer", {
+      session_id = ctx.session_id,
+      window_id = window_id,
+      bounds = { 0.04, 0.04, 0.92, 0.92 },
+      focus = true,
+      layout = { block = { flavor = "com.superlogical.terminal.shell", label = "lazygit", options = { cwd = l.worktree, command = { lazygit } } } },
+    })
+    if err then rex.log("warn", "alto_issue_lazygit: " .. tostring(err)) end
+  end),
+}
+
+rex.bind("cmd+shift+i", "alto_issue_open")
+rex.bind("cmd+shift+r", "alto_issue_pr")
+rex.bind("cmd+shift+e", "alto_issue_worktree")
+rex.bind("cmd+shift+g", "alto_issue_lazygit")
 rex.bind("cmd+t", "alto_new_tab")
 rex.bind("ctrl+0", "alto_home")
 -- Hyper (Raycast caps lock, with shift) = cmd+ctrl+alt+shift

@@ -4,6 +4,8 @@ import { STATE_DIR } from "./config.ts";
 
 export type Launch = {
   issue: string;
+  /** Linear issue URL; Rex's issue shortcuts (alto.lua) open it */
+  url?: string;
   sessionId: string;
   windowId: string;
   blockId: string;

@@ -100,7 +100,7 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode, foc
   if (claudeSession) command = command.replace(/^claude\b/, `claude --session-id ${claudeSession}`);
 
   const { target, warning } = await openAgentPane(issue, project.session, repo, cwd, mode, command, focus);
-  const record: Launch = { issue: issue.identifier, ...target, worktree: cwd, launchedAt: new Date().toISOString(), claudeSession };
+  const record: Launch = { issue: issue.identifier, url: issue.url, ...target, worktree: cwd, launchedAt: new Date().toISOString(), claudeSession };
   saveLaunch(record);
   return { launch: record, warning };
 }
@@ -143,7 +143,7 @@ export async function resume(issue: Issue, config: Config, mode: LaunchMode, foc
   if (!existsSync(prev.worktree)) await restoreWorktree(repo, prev.worktree);
 
   const { target, warning } = await openAgentPane(issue, project.session, repo, prev.worktree, mode, `claude --resume ${claudeSession}`, focus);
-  const record: Launch = { ...prev, ...target, claudeSession, closedAt: undefined, worktreeRemovedAt: undefined };
+  const record: Launch = { ...prev, url: issue.url, ...target, claudeSession, closedAt: undefined, worktreeRemovedAt: undefined };
   saveLaunch(record);
   return { launch: record, warning };
 }
