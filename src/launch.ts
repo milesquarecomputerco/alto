@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { execa } from "execa";
 import { type Config, expandHome, projectFor } from "./config.ts";
 import { type Issue, markInProgress } from "./linear.ts";
@@ -18,9 +18,25 @@ async function defaultBranch(repo: string) {
   return r?.stdout.trim() || "origin/main";
 }
 
+const WORKTREES_PATTERN = "/.claude/worktrees/";
+
+/** Adds .claude/worktrees/ to the repo's .git/info/exclude so `git add -A` in the main checkout never picks up worktrees. */
+async function excludeWorktreesDir(repo: string) {
+  const { stdout } = await git(repo, ["rev-parse", "--git-path", "info/exclude"]);
+  const file = resolve(repo, stdout.trim());
+  const current = existsSync(file) ? readFileSync(file, "utf8") : "";
+  const lines = current.split("\n").map((l) => l.trim());
+  if (lines.includes(WORKTREES_PATTERN) || lines.includes(WORKTREES_PATTERN.slice(1))) return;
+  mkdirSync(dirname(file), { recursive: true });
+  const sep = current === "" || current.endsWith("\n") ? "" : "\n";
+  appendFileSync(file, `${sep}${WORKTREES_PATTERN}\n`);
+}
+
 /** Reuses .claude/worktrees/<id> if present, otherwise creates it on the issue's branch off origin's default branch. */
 async function ensureWorktree(repo: string, issue: Issue): Promise<string> {
   const path = join(repo, ".claude", "worktrees", issue.identifier.toLowerCase());
+  // Best-effort: a failure here shouldn't block the launch.
+  await excludeWorktreesDir(repo).catch(() => {});
   if (existsSync(path)) return path;
   await git(repo, ["fetch", "origin", "--quiet"]).catch(() => {});
   const branchExists = await git(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${issue.branchName}`]).then(() => true, () => false);

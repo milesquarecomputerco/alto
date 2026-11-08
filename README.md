@@ -56,7 +56,7 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 
 `enter` on an issue:
 
-1. Creates `<repo>/.claude/worktrees/<id>` on the issue's branch (skipped for projects with `worktrees: false`).
+1. Creates `<repo>/.claude/worktrees/<id>` on the issue's branch and adds `.claude/worktrees/` to the repo's `.git/info/exclude` (skipped for projects with `worktrees: false`).
 2. Moves the issue to In Progress.
 3. Opens a tab in the project's Rex session and runs `claude 'Work on <ID>…'`.
 
