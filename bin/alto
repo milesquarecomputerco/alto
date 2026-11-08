@@ -6,4 +6,4 @@ while [ -L "$self" ]; do
   case "$target" in /*) self="$target" ;; *) self="$(dirname "$self")/$target" ;; esac
 done
 root=$(cd "$(dirname "$self")/.." && pwd)
-exec "$root/node_modules/.bin/tsx" "$root/src/cli.tsx" "$@"
+exec "$root/node_modules/.bin/tsx" --tsconfig "$root/tsconfig.json" "$root/src/cli.tsx" "$@"
