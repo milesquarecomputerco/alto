@@ -4,6 +4,7 @@ import { execa } from "execa";
 import { type Config, projectFor } from "../config.ts";
 import { fetchDoneSince, fetchIssues, isFinished, type Issue } from "../linear.ts";
 import { closeFinishedAgents } from "../autoclose.ts";
+import { cleanupWorktrees } from "../cleanup.ts";
 import { fetchPRs } from "../github.ts";
 import { captureIssue } from "../capture.ts";
 import { type Brief, briefFacts, loadBrief, writeBrief } from "../brief.ts";
@@ -29,6 +30,8 @@ type Flash = { text: string; color: string };
 
 const REX_POLL_MS = 3_000;
 const LINEAR_POLL_MS = 60_000;
+/** Worktree cleanup runs git and gh per finished issue, so it rides every 5th Linear poll. */
+const CLEANUP_MS = 5 * 60_000;
 
 /** Finds the pane running an issue's agent: by the launch record, or by a block labeled with the issue ID. */
 function agentsByIssue(tree: rex.RexSession[]): Map<string, AgentInfo> {
@@ -97,6 +100,9 @@ export function App({ config }: { config: Config }) {
   // The Linear poll needs the latest Rex view to close finished agents; refs avoid re-creating the interval.
   const agentsRef = useRef<Map<string, AgentInfo>>(new Map());
   const treeRef = useRef<rex.RexSession[]>([]);
+  const lastCleanup = useRef(0);
+  /** "ID: reason" for worktrees kept last time, so the same notice isn't repeated every run. */
+  const keptNotices = useRef(new Set<string>());
 
   const runCatchUp = useCallback(() => {
     const today = new Date().toDateString();
@@ -119,6 +125,16 @@ export function App({ config }: { config: Config }) {
       if (config.autoCloseDone) {
         const closed = await closeFinishedAgents(agentsRef.current, treeRef.current, fresh).catch(() => []);
         if (closed.length) say(`Closed ${closed.join(", ")}: done in Linear (enter on it in Today to resume)`, "green");
+      }
+      // Wait for the Rex tree to load: an empty tree would hide panes still open in a worktree.
+      if (config.cleanWorktrees && treeRef.current.length && Date.now() - lastCleanup.current > CLEANUP_MS) {
+        lastCleanup.current = Date.now();
+        const { removed, kept } = await cleanupWorktrees(treeRef.current).catch(() => ({ removed: [], kept: [] }));
+        const fresh = kept.map((k) => `${k.issue}: ${k.reason}`);
+        const news = fresh.filter((n) => !keptNotices.current.has(n));
+        keptNotices.current = new Set(fresh);
+        if (removed.length) say(`Removed worktrees for ${removed.join(", ")} (merged)`, "green");
+        else if (news.length) say(`Kept worktree ${news.join("; ")}`, "yellow");
       }
     } catch (e) {
       say((e as Error).message, "red");

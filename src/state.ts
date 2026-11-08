@@ -13,6 +13,8 @@ export type Launch = {
   claudeSession?: string;
   /** Set when alto closed the agent's pane because the issue was finished */
   closedAt?: string;
+  /** Set when alto removed the issue's worktree after it finished; resume recreates it */
+  worktreeRemovedAt?: string;
 };
 
 type State = { launches: Record<string, Launch>; instance?: { blockId: string; sessionId: string; pid: number } };

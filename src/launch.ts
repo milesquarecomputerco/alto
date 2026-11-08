@@ -10,10 +10,10 @@ import { readState, saveLaunch, type Launch } from "./state.ts";
 
 export type LaunchMode = "tab" | "split";
 
-const git = (cwd: string, args: string[]) => execa("git", ["-C", cwd, ...args]);
+export const git = (cwd: string, args: string[]) => execa("git", ["-C", cwd, ...args]);
 const shellQuote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 
-async function defaultBranch(repo: string) {
+export async function defaultBranch(repo: string) {
   const r = await git(repo, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).catch(() => null);
   return r?.stdout.trim() || "origin/main";
 }
@@ -124,17 +124,26 @@ export function claudeSessionFor(l: Launch): string | undefined {
   return newest?.f.replace(/\.jsonl$/, "");
 }
 
+/** Rebuilds a removed worktree at its old path, detached at origin's default branch (where merged work lives). */
+export async function restoreWorktree(repo: string, path: string) {
+  if (!path.includes("/.claude/worktrees/")) throw new Error(`${path} no longer exists`);
+  await git(repo, ["fetch", "origin", "--quiet"]).catch(() => {});
+  await git(repo, ["worktree", "prune"]).catch(() => {});
+  await git(repo, ["worktree", "add", "--detach", path, await defaultBranch(repo)]);
+}
+
 /** Reopens a finished issue's Claude conversation in a new pane. Doesn't touch the issue's Linear state. */
 export async function resume(issue: Issue, config: Config, mode: LaunchMode): Promise<{ launch: Launch; warning?: string }> {
   const prev = readState().launches[issue.identifier];
   const claudeSession = prev && claudeSessionFor(prev);
   if (!prev || !claudeSession) throw new Error(`No Claude session recorded for ${issue.identifier}`);
-  // Claude looks up --resume IDs in the cwd's project folder, so it has to run from the original directory.
-  if (!existsSync(prev.worktree)) throw new Error(`${issue.identifier}'s worktree was removed, so its session can't be resumed`);
   const { project, repo } = resolveProject(issue, config);
+  // Claude looks up --resume IDs by cwd, so the session needs its original folder. If cleanup removed the
+  // worktree, rebuild it at the same path from the default branch, where the merged work now lives.
+  if (!existsSync(prev.worktree)) await restoreWorktree(repo, prev.worktree);
 
   const { target, warning } = await openAgentPane(issue, project.session, repo, prev.worktree, mode, `claude --resume ${claudeSession}`);
-  const record: Launch = { ...prev, ...target, claudeSession, closedAt: undefined };
+  const record: Launch = { ...prev, ...target, claudeSession, closedAt: undefined, worktreeRemovedAt: undefined };
   saveLaunch(record);
   return { launch: record, warning };
 }

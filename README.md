@@ -71,6 +71,8 @@ When an issue goes Done or Canceled in Linear (say, its PR merged), alto closes 
 
 `enter` on a finished issue (e.g. under Today → Done since yesterday) resumes its Claude conversation in a new tab, without moving the issue back to In Progress. alto pins each launch's Claude session ID (`--session-id`) so it knows which conversation to resume.
 
+Every 5 minutes alto also removes worktrees of finished issues, along with their local branches. A worktree is kept while a pane is open in it, while it has uncommitted files, or while its commits aren't merged (by a merged PR or on `main`). Kept worktrees are reported once in the status line. Resuming an issue whose worktree was removed rebuilds it at the same path from `main`. Turn this off with `"cleanWorktrees": false`.
+
 ## Today
 
 Tab 4 is a morning brief:

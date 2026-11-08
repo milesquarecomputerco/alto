@@ -25,6 +25,8 @@ export type Config = {
   autoCloseDone: boolean;
   /** Status icon before each group title (In Progress, Working…); false for a more minimal view */
   groupIcons: boolean;
+  /** Remove a finished issue's worktree and local branch once its work is merged and nothing is open in it */
+  cleanWorktrees: boolean;
   /** Model for quick capture (`n`); a small one keeps it fast */
   captureModel: string;
   /** Model that writes the Today brief; a stronger writer is worth the wait (it's cached daily) */
@@ -44,6 +46,7 @@ const DEFAULT_CONFIG: Config = {
   agentCommand: "claude {prompt}",
   autoCloseDone: true,
   groupIcons: true,
+  cleanWorktrees: true,
   captureModel: "haiku",
   briefModel: "sonnet",
   autoLog: true,

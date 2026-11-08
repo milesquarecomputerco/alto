@@ -31,3 +31,5 @@
 - **Rollups read day facts, not daily logs:** one model call per week or month, no summary-of-a-summary drift, and no need to write 30 daily logs before a month.
 - **One ranged fetch per source:** GitHub search allows ~30 calls a minute, so a week or month is one `gh` call split into days in code.
 - **Claude sessions from `history.jsonl`:** one line per interactive prompt with project, session and time. Print-mode calls (alto's own brief, capture, log) aren't recorded, so they stay out of the log.
+- **Worktree cleanup checks "merged" via `gh` first:** squash-merges leave the branch's commits unreachable from `main`, so git alone would call them unmerged. Without a merged PR, the branch must have no commits that origin's default branch lacks. The removal runs `worktree remove --force` only after checking for uncommitted files (ignoring the `node_modules` symlink).
+- **Resume rebuilds removed worktrees** at the same path, detached at origin's default branch, because Claude finds sessions by folder. Cleanup then doesn't need a waiting period to keep issues resumable.
