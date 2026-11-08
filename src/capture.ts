@@ -3,31 +3,23 @@ import { tmpdir } from "node:os";
 import { execa } from "execa";
 import { type Config, expandHome } from "./config.ts";
 import { createIssue, type IssueDraft, searchOpenIssues } from "./linear.ts";
+import { prompt } from "./prompts.ts";
 
 export type CaptureResult = { id: string; title: string; url?: string; duplicate: boolean };
 
 /** `parent` is the index of an earlier item in the same reply. */
 type Item = { duplicate: string } | (Omit<IssueDraft, "parentId"> & { parent?: number | null });
 
-const PROMPT = (text: string, guidelines: string, config: Config, project: string | null, candidates: string) => `Turn my quick note into Linear issues, following my guidelines below. Usually that's one issue; if the note asks for several, create each one.
-
-<guidelines>
-${guidelines}
-</guidelines>
-
-Projects (team / Linear project → name I use):
-${config.projects.map((p) => `- ${p.team}${p.project ? ` / ${p.project}` : ""} → ${p.session}`).join("\n")}
-
-${project ? `I was looking at "${project}" when I wrote the note; use it unless the note is clearly about something else.` : "No project selected; infer team/project from the note."}
-
-Open issues that might already cover it:
-${candidates || "(none found)"}
-
-Note: ${text}
-
-Don't ask questions; make your best guess. Reply with a JSON array only, no prose or code fences, one element per issue. Each element is one of:
-{"duplicate": "<ID of an open issue above that already covers that item>"}
-{"team": "<team key>", "project": "<Linear project name or null>", "title": "…", "description": "…", "label": "Bug" | "Feature" | "Improvement" | null, "backlog": <true only if I said someday/later>, "parent": <index of an earlier element in this array if this is its sub-issue, else null>}`;
+const PROMPT = (note: string, guidelines: string, config: Config, project: string | null, candidates: string) =>
+  prompt("capture", {
+    note,
+    guidelines,
+    candidates: candidates || "(none found)",
+    projects: config.projects.map((p) => `- ${p.team}${p.project ? ` / ${p.project}` : ""} → ${p.session}`).join("\n"),
+    focus: project
+      ? `I was looking at "${project}" when I wrote the note; use it unless the note is clearly about something else.`
+      : "No project selected; infer team/project from the note.",
+  });
 
 /** One model call with no tools; alto does the Linear search and create itself. */
 async function draft(prompt: string, model: string): Promise<Item[]> {

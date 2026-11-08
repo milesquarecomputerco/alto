@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { execa } from "execa";
 import { type Config, expandHome, projectFor } from "./config.ts";
 import { type Issue, markInProgress } from "./linear.ts";
+import { prompt } from "./prompts.ts";
 import * as rex from "./rex.ts";
 import { readState, saveLaunch, type Launch } from "./state.ts";
 
@@ -91,10 +92,8 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode, foc
   const cwd = useWorktree ? await ensureWorktree(repo, issue) : repo;
   await markInProgress(issue);
 
-  const prompt = useWorktree
-    ? `Work on ${issue.identifier}. You're already in its worktree on branch ${issue.branchName}; don't create another.`
-    : `Work on ${issue.identifier}. Work in this checkout directly.`;
-  let command = config.agentCommand.replace("{prompt}", shellQuote(prompt));
+  const text = prompt(useWorktree ? "launch" : "launch-checkout", { id: issue.identifier, branch: issue.branchName });
+  let command = config.agentCommand.replace("{prompt}", () => shellQuote(text));
   // Pin the Claude session ID so the issue can be resumed after it's finished and its tab closed.
   const claudeSession = /^claude\b/.test(command) ? randomUUID() : undefined;
   if (claudeSession) command = command.replace(/^claude\b/, `claude --session-id ${claudeSession}`);

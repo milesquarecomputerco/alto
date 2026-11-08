@@ -128,6 +128,12 @@ Status groups (Issues, and Sessions grouped by agent or Linear status) show an i
 
 `"editor": "cursor"` sets what `cmd+shift+e` opens a worktree with (Finder if unset).
 
+## Prompts
+
+Every prompt alto sends to Claude is a file in [`prompts/`](prompts): `launch` (`launch-checkout` for `worktrees: false`), `brief`, `capture`, and `log-day`, `log-rollup`, `log-signoff`, plus the `log-rules` they share. To change one, copy it to `~/.config/alto/prompts/` with the same name and edit it. Your copy replaces the built-in and is read on each use, so no restart is needed.
+
+`{{name}}` placeholders are filled in when the prompt is sent: `{{id}}` and `{{branch}}` in the launch prompts, `{{facts}}` in the brief and logs, and so on. Each file shows the ones it gets. An unknown placeholder is left as written.
+
 ## Docs
 
 - [Rex features](docs/rex-features.md): what Rex can automate and what alto uses

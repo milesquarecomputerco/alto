@@ -6,6 +6,7 @@ import { execa } from "execa";
 import { type Config, expandHome, projectFor, STATE_DIR } from "./config.ts";
 import { fetchPRActivity, repoProjects } from "./github.ts";
 import { fetchIssueActivity } from "./linear.ts";
+import { prompt } from "./prompts.ts";
 import { fmtDuration, fmtTokens } from "./stats.ts";
 import { scanUsage, totalTokens } from "./usage.ts";
 
@@ -241,71 +242,14 @@ export function factsText(period: Period, days: DayFacts[]): string {
 
 // ── Writing ────────────────────────────────────────────────────────────────
 
-const RULES = `Rules:
-- Write from the facts only. Never invent work, causes, outcomes, numbers, or links between items that the facts don't state.
-- Name work by what it is, in plain words from its title. IDs (SIDE-11, alto#3) go in parentheses after the description, never as the subject.
-- Shipped (merged, completed) comes before in-progress (commits, opened PRs, sessions). Squash-merge commits repeat branch commits; count them once.
-- Claude sessions show where attention went; mention them only when they add something the commits and issues don't.
-- Plain words, no em dashes, no hype. Don't use tools. Output only the log.`;
+const RULES = () => prompt("log-rules");
 
-const DAY_PROMPT = (facts: string) => `You keep my private work log for my side projects. Below is everything recorded for one day from git, GitHub, Linear and my Claude Code sessions. Write that day's entry.
+const DAY_PROMPT = (facts: string) => prompt("log-day", { facts, rules: RULES() });
 
-Format (Markdown, under 250 words):
-# <headline, 4-8 words, what the day was about>
-<one-sentence summary>
+const ROLLUP_PROMPT = (kind: "week" | "month", facts: string) =>
+  prompt("log-rollup", { kind, facts, rules: RULES(), words: kind === "week" ? 350 : 500, highlights: kind === "week" ? "3-5" : "4-7" });
 
-## <Project name>
-- <what got done or moved, past tense>
-<one section per project with activity, busiest first; 1-5 bullets each>
-
-${RULES}
-
-Facts:
-${facts}`;
-
-const ROLLUP_PROMPT = (kind: "week" | "month", facts: string) => `You keep my private work log for my side projects. Below is everything recorded over one ${kind} from git, GitHub, Linear and my Claude Code sessions, dated per line. Write the ${kind}'s rollup.
-
-Format (Markdown, under ${kind === "week" ? 350 : 500} words):
-# <headline, 4-8 words, the ${kind}'s main story>
-<one-sentence summary>
-
-## Highlights
-- <the ${kind === "week" ? "3-5" : "4-7"} most meaningful things shipped or moved, across projects>
-
-## <Project name>
-<2-4 sentences: what changed in this project over the ${kind}, and where it stands at the end>
-<one section per project with activity, busiest first>
-
-## Threads
-- <work started but not finished, or a pattern across days the facts show; 1-3 bullets; omit the section if nothing qualifies>
-
-${RULES}
-
-Facts:
-${facts}`;
-
-const SIGNOFF_PROMPT = (facts: string, pace: string) => `You keep my private work log for my side projects. I'm signing off for the day. Below is everything recorded today from git, GitHub, Linear and my Claude Code sessions, and how today compares with the 7 days before it. Write the day's entry as an editorial overview: what the day amounted to, not a list of every item.
-
-Format (Markdown, under 220 words):
-# <headline, 4-8 words, the day's main story>
-<2-4 sentences: what the day was about across projects, what shipped and what moved>
-
-## Pace
-<1-2 sentences comparing today with the previous 7 days. Lead with issues closed and tokens spent. Use only the numbers under "Pace"; call a day light or heavy only when they show it>
-
-## Shipped
-- <up to 5 of the most meaningful things merged or completed, across projects; omit the section if nothing shipped>
-
-## Still open
-- <up to 3 things started today but not finished; omit the section if nothing qualifies>
-
-${RULES}
-
-Pace:
-${pace}
-
-Facts:
-${facts}`;
+const SIGNOFF_PROMPT = (facts: string, pace: string) => prompt("log-signoff", { facts, pace, rules: RULES() });
 
 /** plain: the per-project day log. editorial: the sign-off overview with a pace comparison. */
 export type LogStyle = "plain" | "editorial";
