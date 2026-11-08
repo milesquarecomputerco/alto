@@ -317,6 +317,10 @@ export function App({ config }: { config: Config }) {
       if (input === "S") return void openIssue(selectedIssue, "split");
       if (input === " " || input === "e") return toggleExpanded();
       if (input === "o") return void execa("open", [selectedIssue.url]);
+      if (input === "O") {
+        const pr = selectedIssue.prUrls[0];
+        return pr ? void execa("open", [pr]) : say(`${selectedIssue.identifier} has no linked PR`, "yellow");
+      }
       return;
     }
 
@@ -388,7 +392,7 @@ export function App({ config }: { config: Config }) {
             ? `${sessionFilter ?? `${tree.length} sessions`} · ←→ session · s group by status/session · enter jump · x close`
             : loading
               ? "Loading Linear…"
-              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · ←→ project · space sub-issues · enter launch/focus · S split · o open · / filter`
+              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · ←→ project · space sub-issues · enter launch/focus · S split · o open · O open PR · / filter`
         }
       />
       <Box flexDirection="column" height={listHeight} marginTop={1}>

@@ -139,7 +139,11 @@ export function IssueFooter({ issue, agent, project }: { issue?: Issue; agent?: 
         {issue.identifier} · {issue.state.name} · {project} · {issue.branchName}
       </Text>
       <Text color="gray">
-        {agent?.block ? `agent: ${status?.state ?? "open"}${status?.msg ? ` — ${status.msg}` : ""}` : issue.url}
+        {agent?.block
+          ? `agent: ${status?.state ?? "open"}${status?.msg ? ` — ${status.msg}` : ""}`
+          : issue.prUrls[0]
+            ? `PR ${issue.prUrls[0]}  (O to open)`
+            : issue.url}
       </Text>
     </Box>
   );

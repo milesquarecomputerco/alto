@@ -17,6 +17,8 @@ export type Issue = {
   labels: string[];
   subIssues: { done: number; total: number };
   prs: number;
+  /** GitHub PR links, newest first. Linear's own review URL isn't exposed by the public API. */
+  prUrls: string[];
   /** Sub-issues in Linear's order; empty on sub-issues themselves. */
   children: Issue[];
 };
@@ -50,7 +52,7 @@ const ISSUES_QUERY = /* GraphQL */ `
     team { key }
     project { name }
     labels { nodes { name } }
-    attachments { nodes { sourceType } }
+    attachments { nodes { sourceType url createdAt } }
   }
 `;
 
@@ -60,7 +62,7 @@ type RawIssue = {
   team: { key: string };
   project: { name: string } | null;
   labels: { nodes: { name: string }[] };
-  attachments: { nodes: { sourceType: string | null }[] };
+  attachments: { nodes: { sourceType: string | null; url: string; createdAt: string }[] };
   children?: { nodes: (RawIssue & { subIssueSortOrder: number | null })[] };
 };
 
@@ -86,6 +88,10 @@ function toIssue(n: RawIssue, parentProject: string | null = null): Issue {
     labels: n.labels.nodes.map((l) => l.name),
     subIssues: { total: children.length, done: children.filter(isClosed).length },
     prs: n.attachments.nodes.filter((a) => a.sourceType === "github").length,
+    prUrls: n.attachments.nodes
+      .filter((a) => a.sourceType === "github" && a.url.includes("/pull/"))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((a) => a.url),
     children,
   };
 }

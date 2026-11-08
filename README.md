@@ -40,12 +40,14 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `S` | Launch in a split in the first tab of the project's session | |
 | `space` / `e` | Show or hide sub-issues | |
 | `o` | Open in Linear | |
+| `O` | Open the issue's PR (newest) | |
 | `/` | Filter | |
 | `x` | | Close tab or pane (asks first) |
 | `n` | Quick capture: type a note, Claude files it as a Linear issue in the background | |
 | `g` | Go-to palette: sessions, tabs, issues | |
 | `p` `1-9` | Jump to the Nth Rex session | |
-| `←` `→` / `h` `l` | Filter by project | Group by status ↔ session (also `s`) |
+| `←` `→` / `h` `l` | Filter by project | Filter by session |
+| `s` | | Group by status ↔ session |
 | `1` `2` `3` / `tab` | Switch view: Issues, Backlog, Sessions | |
 | `r` / `q` | Refresh / quit | |
 | `cmd+p` / `cmd+enter` / `ctrl+0` / `hyper+1` | (in Rex) back to alto | |
