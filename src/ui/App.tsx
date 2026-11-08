@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { execa } from "execa";
 import { type Config, projectFor } from "../config.ts";
 import { fetchIssues, type Issue } from "../linear.ts";
+import { captureIssue } from "../capture.ts";
 import { launch, type LaunchMode } from "../launch.ts";
 import * as rex from "../rex.ts";
 import { readState } from "../state.ts";
@@ -15,7 +16,7 @@ import { Header } from "./Header.tsx";
 
 type Tab = "issues" | "backlog" | "sessions";
 const TABS: Tab[] = ["issues", "backlog", "sessions"];
-type Mode = "normal" | "palette" | "filter" | "jump" | "confirm";
+type Mode = "normal" | "palette" | "filter" | "capture" | "jump" | "confirm";
 type Flash = { text: string; color: string };
 
 const REX_POLL_MS = 3_000;
@@ -45,9 +46,13 @@ export function App({ config }: { config: Config }) {
   const [issueCursor, setIssueCursor] = useState(1);
   const [treeCursor, setTreeCursor] = useState(0);
   const [sessionsBy, setSessionsBy] = useState<SessionsBy>("status");
+  /** Rex session label the Sessions tab is filtered to; null = all. */
+  const [sessionFilter, setSessionFilter] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("");
   const [project, setProject] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [capturing, setCapturing] = useState(0);
   /** Issue IDs whose sub-issues are shown. */
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [paletteCursor, setPaletteCursor] = useState(0);
@@ -86,6 +91,24 @@ export function App({ config }: { config: Config }) {
 
   const agents = useMemo(() => agentsByIssue(tree), [tree]);
   // Display name per issue: the Rex session label from config ("Jazz Guide"), else Linear project or team.
+  // Runs in the background: you can keep working, and several can be in flight.
+  const capture = useCallback(
+    async (text: string) => {
+      setCapturing((n) => n + 1);
+      say(`Creating issue: "${text}"…`, "cyan");
+      try {
+        const r = await captureIssue(text, config, project);
+        say(r.duplicate ? `Already exists: ${r.id} ${r.title}` : `Created ${r.id} ${r.title}`, r.duplicate ? "yellow" : "green");
+        void refreshIssues();
+      } catch (e) {
+        say((e as Error).message, "red");
+      } finally {
+        setCapturing((n) => n - 1);
+      }
+    },
+    [config, project, say, refreshIssues],
+  );
+
   const projectOf = useCallback((i: Issue) => projectFor(config, i.team, i.project)?.session ?? i.project ?? i.team, [config]);
   const tabIssues = useMemo(
     () => issues.filter((i) => (tab === "backlog" ? i.state.type === "backlog" : i.state.type !== "backlog")),
@@ -104,7 +127,15 @@ export function App({ config }: { config: Config }) {
     );
   }, [tabIssues, filter, project, projectOf]);
   const iRows = useMemo(() => (tab === "backlog" ? backlogRows : issueRows)(visibleIssues, expanded), [visibleIssues, tab, expanded]);
-  const tRows = useMemo(() => (sessionsBy === "status" ? statusRows : treeRows)(tree), [tree, sessionsBy]);
+  // Chips skip sessions that only hold alto itself (e.g. Command Center).
+  const sessionLabels = useMemo(
+    () => tree.filter((s) => s.windows.some((w) => w.blocks.some((b) => b.label !== "alto"))).map((s) => s.label),
+    [tree],
+  );
+  const tRows = useMemo(
+    () => (sessionsBy === "status" ? statusRows : treeRows)(sessionFilter ? tree.filter((s) => s.label === sessionFilter) : tree),
+    [tree, sessionsBy, sessionFilter],
+  );
 
   // Keep cursors in range and off group headers as data changes.
   useEffect(() => {
@@ -219,6 +250,20 @@ export function App({ config }: { config: Config }) {
       return;
     }
 
+    if (mode === "capture") {
+      if (key.escape) return (setNote(""), setMode("normal"));
+      if (key.return) {
+        const text = note.trim();
+        setNote("");
+        setMode("normal");
+        if (text) void capture(text);
+        return;
+      }
+      if (key.backspace || key.delete) return setNote((q) => q.slice(0, -1));
+      if (input && !key.ctrl && !key.meta) setNote((q) => q + input);
+      return;
+    }
+
     if (mode === "palette" || mode === "filter") {
       const setText = mode === "palette" ? setQuery : setFilter;
       if (key.escape) {
@@ -242,6 +287,7 @@ export function App({ config }: { config: Config }) {
 
     // normal mode
     if (input === "q") return exit();
+    if (input === "n") return setMode("capture");
     if (["1", "2", "3"].includes(input)) return switchTab(TABS[Number(input) - 1]!);
     if (key.tab) return switchTab(TABS[(TABS.indexOf(tab) + (key.shift ? TABS.length - 1 : 1)) % TABS.length]!);
     if (input === "g") {
@@ -284,8 +330,13 @@ export function App({ config }: { config: Config }) {
       });
     if (down) return moveTree(1);
     if (up) return moveTree(-1);
-    if (key.leftArrow || key.rightArrow || input === "h" || input === "l" || input === "s")
-      return setSessionsBy((b) => (b === "status" ? "session" : "status"));
+    if (input === "s") return setSessionsBy((b) => (b === "status" ? "session" : "status"));
+    if (key.leftArrow || key.rightArrow || input === "h" || input === "l") {
+      const options = [null, ...sessionLabels];
+      const i = Math.max(0, options.indexOf(sessionFilter));
+      setSessionFilter(options[(i + (key.leftArrow || input === "h" ? -1 : 1) + options.length) % options.length]!);
+      return setTreeCursor(0);
+    }
     if (!row || row.kind === "group") return;
     if (key.return) {
       if (row.kind === "session") return void jump(row.session.sessionId, undefined, undefined, `Jumping to ${row.session.label}`);
@@ -319,14 +370,22 @@ export function App({ config }: { config: Config }) {
           <>
             {working > 0 && <Text color="yellow">● {working} working  </Text>}
             {blocked > 0 && <Text color="magenta">◆ {blocked} need you  </Text>}
+            {capturing > 0 && <Text color="cyan">+ {capturing} creating  </Text>}
             <Text bold>alto</Text>
           </>
         }
-        chips={tab === "sessions" ? ["By status", "By session"] : ["All", ...projects]}
-        chip={tab === "sessions" ? (sessionsBy === "status" ? "By status" : "By session") : (project ?? "All")}
+        chips={tab === "sessions" ? ["All", ...sessionLabels] : ["All", ...projects]}
+        chip={tab === "sessions" ? (sessionFilter ?? "All") : (project ?? "All")}
+        chipsRight={
+          tab === "sessions" && (
+            <Text dimColor>
+              by <Text color="gray">{sessionsBy}</Text> · s
+            </Text>
+          )
+        }
         hint={
           tab === "sessions"
-            ? `${tree.length} sessions · ←→ or s group by · enter jump · x close`
+            ? `${sessionFilter ?? `${tree.length} sessions`} · ←→ session · s group by status/session · enter jump · x close`
             : loading
               ? "Loading Linear…"
               : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · ←→ project · space sub-issues · enter launch/focus · S split · o open · / filter`
@@ -338,7 +397,7 @@ export function App({ config }: { config: Config }) {
         ) : tab !== "sessions" ? (
           <IssuesList rows={iRows} cursor={issueCursor} height={listHeight} width={width} agents={agents} projectOf={projectOf} showProject={!project} expanded={expanded} />
         ) : (
-          <SessionsTree rows={tRows} cursor={treeCursor} height={listHeight} width={width} />
+          <SessionsTree rows={tRows} cursor={treeCursor} height={listHeight} width={width} showSession={!sessionFilter} />
         )}
       </Box>
       <Box borderStyle="single" borderLeft={false} borderRight={false} borderBottom={false} borderColor="gray" flexDirection="column">
@@ -358,7 +417,14 @@ export function App({ config }: { config: Config }) {
         )}
       </Box>
       <Box>
-        {mode === "filter" ? (
+        {mode === "capture" ? (
+          <Text>
+            <Text color={accent}>+ new issue{project ? ` (${project})` : ""} › </Text>
+            {note}
+            <Text inverse> </Text>
+            <Text dimColor>  enter create · esc cancel</Text>
+          </Text>
+        ) : mode === "filter" ? (
           <Text>
             <Text color={accent}>/</Text>
             {filter}
@@ -369,7 +435,7 @@ export function App({ config }: { config: Config }) {
         ) : flash ? (
           <Text color={flash.color}>{flash.text}</Text>
         ) : (
-          <Text dimColor>g go to · p+1-9 session · 1-3 / tab switch view · r refresh · q quit · cmd+p back to alto</Text>
+          <Text dimColor>g go to · p+1-9 session · 1-3 / tab switch view · n new issue · r refresh · q quit · cmd+p back to alto</Text>
         )}
       </Box>
     </Box>

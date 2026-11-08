@@ -53,7 +53,9 @@ export function treeRows(sessions: RexSession[]): TreeRow[] {
   ]);
 }
 
-export function SessionsTree({ rows, cursor, height, width }: { rows: TreeRow[]; cursor: number; height: number; width: number }) {
+type Props = { rows: TreeRow[]; cursor: number; height: number; width: number; /** Session column in the by-status view; off when filtered to one session. */ showSession: boolean };
+
+export function SessionsTree({ rows, cursor, height, width, showSession }: Props) {
   const offset = scrollOffset(cursor, rows.length, height);
   return (
     <Box flexDirection="column" height={height}>
@@ -93,7 +95,7 @@ export function SessionsTree({ rows, cursor, height, width }: { rows: TreeRow[];
               {isWindow && !row.flat && row.window.active ? <Text color="cyan"> ●</Text> : ""}
             </Text>
             <Box flexGrow={1} />
-            {row.flat && (
+            {row.flat && showSession && (
               <Box width={20}>
                 <Text color="gray">{truncate(row.session.label, 19)}</Text>
               </Box>

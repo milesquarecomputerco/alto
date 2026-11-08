@@ -19,6 +19,8 @@ export type Config = {
   projects: ProjectConfig[];
   /** Command run in new agent tabs; {prompt} is replaced */
   agentCommand: string;
+  /** Model for quick capture (`n`); a small one keeps it fast */
+  captureModel: string;
 };
 
 const home = homedir();
@@ -28,6 +30,7 @@ export const STATE_DIR = join(process.env.XDG_STATE_HOME ?? join(home, ".local",
 // Mirrors agent-kit/guidelines/linear.md
 const DEFAULT_CONFIG: Config = {
   agentCommand: "claude {prompt}",
+  captureModel: "haiku",
   projects: [
     { team: "NYC", repo: "~/Projects/personal/jazz-scraper", session: "NYC Jazz Guide" },
     { team: "HAR", repo: "~/Projects/personal/harbor", session: "Harbor" },

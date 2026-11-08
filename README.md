@@ -42,6 +42,7 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `o` | Open in Linear | |
 | `/` | Filter | |
 | `x` | | Close tab or pane (asks first) |
+| `n` | Quick capture: type a note, Claude files it as a Linear issue in the background | |
 | `g` | Go-to palette: sessions, tabs, issues | |
 | `p` `1-9` | Jump to the Nth Rex session | |
 | `←` `→` / `h` `l` | Filter by project | Group by status ↔ session (also `s`) |

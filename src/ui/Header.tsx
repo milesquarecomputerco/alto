@@ -10,11 +10,13 @@ type Props<T extends string> = {
   /** Project filter row; omitted on views it doesn't apply to. */
   chips?: string[];
   chip?: string;
+  /** Shown at the right end of the chip row, e.g. the current grouping. */
+  chipsRight?: ReactNode;
   hint: string;
 };
 
 /** Numbered tabs, a rule, then a sub-row of project chips and a dim hint line. */
-export function Header<T extends string>({ tabs, tab, width, right, chips, chip, hint }: Props<T>) {
+export function Header<T extends string>({ tabs, tab, width, right, chips, chip, chipsRight, hint }: Props<T>) {
   return (
     <Box flexDirection="column">
       <Box>
@@ -38,6 +40,8 @@ export function Header<T extends string>({ tabs, tab, width, right, chips, chip,
               </Text>
             </Box>
           ))}
+          <Box flexGrow={1} />
+          {chipsRight}
         </Box>
       ) : (
         <Text> </Text>
