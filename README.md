@@ -62,6 +62,12 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 
 The pane is labeled with the issue ID, and its status column follows Claude's own status reports.
 
+## Finished issues
+
+When an issue goes Done or Canceled in Linear (say, its PR merged), alto closes its agent's pane within a minute. If the agent was the tab's only pane, the whole tab closes. Agents still working or waiting on you are left open until they settle. Turn this off with `"autoCloseDone": false` in the config.
+
+`enter` on a finished issue (e.g. under Today → Done since yesterday) resumes its Claude conversation in a new tab, without moving the issue back to In Progress. alto pins each launch's Claude session ID (`--session-id`) so it knows which conversation to resume.
+
 ## Today
 
 Tab 4 is a morning brief:

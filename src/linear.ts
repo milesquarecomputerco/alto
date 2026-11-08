@@ -130,3 +130,23 @@ export async function markInProgress(issue: Issue) {
   const target = [...states.nodes].sort((a, b) => a.position - b.position)[0];
   if (target) await linear().updateIssue(issue.id, { stateId: target.id });
 }
+
+/** Current state type (e.g. "completed") for each identifier. Unknown IDs are left out. */
+export async function fetchStateTypes(identifiers: string[]): Promise<Map<string, string>> {
+  type Node = { identifier: string; state: { type: string } } | null;
+  const query = (ids: string[]) =>
+    linear().client.rawRequest<Record<string, Node>, Record<string, never>>(
+      `query AltoStates { ${ids.map((id, i) => `i${i}: issue(id: ${JSON.stringify(id)}) { identifier state { type } }`).join("\n")} }`,
+    );
+  const toMap = (nodes: Node[]) => new Map(nodes.filter((n): n is NonNullable<Node> => !!n).map((n) => [n.identifier, n.state.type]));
+  if (!identifiers.length) return new Map();
+  try {
+    return toMap(Object.values((await query(identifiers)).data ?? {}));
+  } catch {
+    // One unknown ID (say, a pane labeled "ABC-1" by hand) fails the whole batch; retry one at a time.
+    const each = await Promise.all(identifiers.map((id) => query([id]).then((r) => r.data?.i0 ?? null, () => null)));
+    return toMap(each);
+  }
+}
+
+export const isFinished = (stateType: string) => stateType === "completed" || stateType === "canceled";

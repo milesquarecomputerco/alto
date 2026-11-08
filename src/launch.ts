@@ -1,10 +1,12 @@
-import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { execa } from "execa";
 import { type Config, expandHome, projectFor } from "./config.ts";
 import { type Issue, markInProgress } from "./linear.ts";
 import * as rex from "./rex.ts";
-import { saveLaunch, type Launch } from "./state.ts";
+import { readState, saveLaunch, type Launch } from "./state.ts";
 
 export type LaunchMode = "tab" | "split";
 
@@ -32,20 +34,13 @@ export const tabLabel = (issue: Issue) => {
   return label.length > 40 ? label.slice(0, 39) + "…" : label;
 };
 
-/** Returns a warning when the agent launched but alto couldn't bring it to the front. */
-export async function launch(issue: Issue, config: Config, mode: LaunchMode): Promise<{ launch: Launch; warning?: string }> {
-  const project = projectFor(config, issue.team, issue.project);
-  if (!project) throw new Error(`No project in ~/.config/alto/config.json for ${issue.team}${issue.project ? ` / ${issue.project}` : ""}`);
-  const repo = expandHome(project.repo);
-  if (!existsSync(repo)) throw new Error(`Repo not found: ${project.repo}`);
+type Target = { sessionId: string; windowId: string; blockId: string };
 
-  const useWorktree = project.worktrees !== false;
-  const cwd = useWorktree ? await ensureWorktree(repo, issue) : repo;
-  await markInProgress(issue);
-
+/** Opens a pane for the issue in its project's Rex session, types `command` into it, and brings it to the front. */
+async function openAgentPane(issue: Issue, sessionLabel: string, repo: string, cwd: string, mode: LaunchMode, command: string) {
   const label = tabLabel(issue);
-  const { sessionId, created } = await rex.ensureSession(project.session, repo);
-  let target: { sessionId: string; windowId: string; blockId: string };
+  const { sessionId, created } = await rex.ensureSession(sessionLabel, repo);
+  let target: Target;
   if (created) {
     // A brand-new session already has one empty shell; use it instead of adding a tab or split beside it.
     target = { sessionId, ...(await rex.firstPane(sessionId)) };
@@ -57,21 +52,73 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode): Pr
     target = { sessionId, ...(await rex.newTab(sessionId, label, cwd)) };
   }
   await rex.renameBlock(target.sessionId, target.blockId, issue.identifier).catch(() => {});
+  // cd first: a reused fresh-session shell starts in the repo root, not the worktree.
+  await rex.runInBlock(target.sessionId, target.blockId, `cd ${shellQuote(cwd)} && ${command}`);
+
+  let warning: string | undefined;
+  await rex.jumpTo(target.sessionId, target.windowId, target.blockId).catch((e: Error) => (warning = e.message));
+  return { target, warning };
+}
+
+function resolveProject(issue: Issue, config: Config) {
+  const project = projectFor(config, issue.team, issue.project);
+  if (!project) throw new Error(`No project in ~/.config/alto/config.json for ${issue.team}${issue.project ? ` / ${issue.project}` : ""}`);
+  const repo = expandHome(project.repo);
+  if (!existsSync(repo)) throw new Error(`Repo not found: ${project.repo}`);
+  return { project, repo };
+}
+
+/** Returns a warning when the agent launched but alto couldn't bring it to the front. */
+export async function launch(issue: Issue, config: Config, mode: LaunchMode): Promise<{ launch: Launch; warning?: string }> {
+  const { project, repo } = resolveProject(issue, config);
+  const useWorktree = project.worktrees !== false;
+  const cwd = useWorktree ? await ensureWorktree(repo, issue) : repo;
+  await markInProgress(issue);
 
   const prompt = useWorktree
     ? `Work on ${issue.identifier}. You're already in its worktree on branch ${issue.branchName}; don't create another.`
     : `Work on ${issue.identifier}. Work in this checkout directly.`;
-  // cd first: a reused fresh-session shell starts in the repo root, not the worktree.
-  const command = `cd ${shellQuote(cwd)} && ${config.agentCommand.replace("{prompt}", shellQuote(prompt))}`;
-  await rex.runInBlock(target.sessionId, target.blockId, command);
+  let command = config.agentCommand.replace("{prompt}", shellQuote(prompt));
+  // Pin the Claude session ID so the issue can be resumed after it's finished and its tab closed.
+  const claudeSession = /^claude\b/.test(command) ? randomUUID() : undefined;
+  if (claudeSession) command = command.replace(/^claude\b/, `claude --session-id ${claudeSession}`);
 
-  const record: Launch = { issue: issue.identifier, ...target, worktree: cwd, launchedAt: new Date().toISOString() };
+  const { target, warning } = await openAgentPane(issue, project.session, repo, cwd, mode, command);
+  const record: Launch = { issue: issue.identifier, ...target, worktree: cwd, launchedAt: new Date().toISOString(), claudeSession };
   saveLaunch(record);
+  return { launch: record, warning };
+}
 
-  try {
-    await rex.jumpTo(target.sessionId, target.windowId, target.blockId);
-  } catch (e) {
-    return { launch: record, warning: (e as Error).message };
-  }
-  return { launch: record };
+/** Claude names a project folder after its cwd with every non-alphanumeric character replaced by "-". */
+const claudeProjectDir = (cwd: string) => join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"));
+
+/**
+ * The Claude session to resume for a launch. Launches from before session IDs were pinned fall back to the
+ * newest conversation in the issue's worktree, which only that issue uses.
+ */
+export function claudeSessionFor(l: Launch): string | undefined {
+  if (l.claudeSession) return l.claudeSession;
+  if (!l.worktree.includes("/.claude/worktrees/")) return undefined;
+  const dir = claudeProjectDir(l.worktree);
+  if (!existsSync(dir)) return undefined;
+  const newest = readdirSync(dir)
+    .filter((f) => f.endsWith(".jsonl"))
+    .map((f) => ({ f, mtime: statSync(join(dir, f)).mtimeMs }))
+    .sort((a, b) => b.mtime - a.mtime)[0];
+  return newest?.f.replace(/\.jsonl$/, "");
+}
+
+/** Reopens a finished issue's Claude conversation in a new pane. Doesn't touch the issue's Linear state. */
+export async function resume(issue: Issue, config: Config, mode: LaunchMode): Promise<{ launch: Launch; warning?: string }> {
+  const prev = readState().launches[issue.identifier];
+  const claudeSession = prev && claudeSessionFor(prev);
+  if (!prev || !claudeSession) throw new Error(`No Claude session recorded for ${issue.identifier}`);
+  // Claude looks up --resume IDs in the cwd's project folder, so it has to run from the original directory.
+  if (!existsSync(prev.worktree)) throw new Error(`${issue.identifier}'s worktree was removed, so its session can't be resumed`);
+  const { project, repo } = resolveProject(issue, config);
+
+  const { target, warning } = await openAgentPane(issue, project.session, repo, prev.worktree, mode, `claude --resume ${claudeSession}`);
+  const record: Launch = { ...prev, ...target, claudeSession, closedAt: undefined };
+  saveLaunch(record);
+  return { launch: record, warning };
 }

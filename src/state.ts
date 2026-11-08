@@ -9,6 +9,10 @@ export type Launch = {
   blockId: string;
   worktree: string;
   launchedAt: string;
+  /** Claude Code session ID, passed as --session-id so a finished issue can be resumed later */
+  claudeSession?: string;
+  /** Set when alto closed the agent's pane because the issue was finished */
+  closedAt?: string;
 };
 
 type State = { launches: Record<string, Launch>; instance?: { blockId: string; sessionId: string; pid: number } };
@@ -32,5 +36,13 @@ export function writeState(state: State) {
 export function saveLaunch(launch: Launch) {
   const s = readState();
   s.launches[launch.issue] = launch;
+  writeState(s);
+}
+
+export function markClosed(issue: string) {
+  const s = readState();
+  const l = s.launches[issue];
+  if (!l) return;
+  l.closedAt = new Date().toISOString();
   writeState(s);
 }

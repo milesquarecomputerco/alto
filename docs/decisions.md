@@ -25,3 +25,5 @@
 - **Panes are labeled with the issue ID**, so alto finds agents even without its own launch record.
 - **`worktrees: false`** per project (adam-portfolio): agents edit the main checkout.
 - **Today brief is plain data, no LLM:** sections ordered by urgency are already scannable. PRs come from `gh api graphql` (no token to manage), scoped to configured repos' remotes, and polled only while the tab is open.
+- **Auto-close only checks issues that left the active list:** the Linear poll already returns every open issue, so the extra query runs only when an agent's issue is gone from it. It's one batched query with aliases; one unknown ID fails the batch, so it falls back to one query per ID.
+- **Resume by pinned session ID:** `claude --session-id <uuid>` at launch, then `claude --resume <uuid>` from the same cwd (Claude looks up sessions by folder). Older launches fall back to the newest conversation in the issue's worktree.

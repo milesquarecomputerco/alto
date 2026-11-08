@@ -1,0 +1,35 @@
+import { fetchStateTypes, isFinished, type Issue } from "./linear.ts";
+import * as rex from "./rex.ts";
+import { markClosed } from "./state.ts";
+import type { AgentInfo } from "./ui/theme.tsx";
+
+/**
+ * Closes agent panes whose issue is Done or Canceled. Returns the issue IDs it closed.
+ *
+ * Only agents whose issue dropped out of the active list are looked up, so this costs nothing while
+ * every agent's issue is still open. Agents still working or waiting on you are left alone until they settle.
+ */
+export async function closeFinishedAgents(agents: Map<string, AgentInfo>, tree: rex.RexSession[], active: Issue[]): Promise<string[]> {
+  const activeIds = new Set(active.flatMap((i) => [i.identifier, ...i.children.map((c) => c.identifier)]));
+  const candidates = [...agents.keys()].filter((id) => !activeIds.has(id));
+  if (!candidates.length) return [];
+
+  const states = await fetchStateTypes(candidates);
+  const closed: string[] = [];
+  for (const id of candidates) {
+    const state = states.get(id);
+    const agent = agents.get(id);
+    const block = agent?.block;
+    if (!state || !isFinished(state) || !agent?.sessionId || !block) continue;
+    if (block.status?.state === "working" || block.status?.state === "blocked") continue;
+    if (block.blockId === rex.currentBlock()) continue;
+
+    const window = tree.find((s) => s.sessionId === agent.sessionId)?.windows.find((w) => w.windowId === agent.windowId);
+    // Close the whole tab when the agent is its only pane; otherwise keep its neighbors (e.g. a dev server).
+    if (window && window.blocks.length === 1) await rex.closeWindow(agent.sessionId, window.windowId);
+    else await rex.closeBlock(agent.sessionId, block.blockId);
+    markClosed(id);
+    closed.push(id);
+  }
+  return closed;
+}

@@ -19,6 +19,8 @@ export type Config = {
   projects: ProjectConfig[];
   /** Command run in new agent tabs; {prompt} is replaced */
   agentCommand: string;
+  /** Close an agent's pane (or its tab) once its issue is Done or Canceled */
+  autoCloseDone: boolean;
   /** Model for quick capture (`n`); a small one keeps it fast */
   captureModel: string;
   /** Model that writes the Today brief; a stronger writer is worth the wait (it's cached daily) */
@@ -32,6 +34,7 @@ export const STATE_DIR = join(process.env.XDG_STATE_HOME ?? join(home, ".local",
 // Mirrors agent-kit/guidelines/linear.md
 const DEFAULT_CONFIG: Config = {
   agentCommand: "claude {prompt}",
+  autoCloseDone: true,
   captureModel: "haiku",
   briefModel: "sonnet",
   projects: [

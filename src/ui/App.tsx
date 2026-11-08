@@ -2,12 +2,13 @@ import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { execa } from "execa";
 import { type Config, projectFor } from "../config.ts";
-import { fetchDoneSince, fetchIssues, type Issue } from "../linear.ts";
+import { fetchDoneSince, fetchIssues, isFinished, type Issue } from "../linear.ts";
+import { closeFinishedAgents } from "../autoclose.ts";
 import { fetchPRs } from "../github.ts";
 import { captureIssue } from "../capture.ts";
 import { type Brief, briefFacts, loadBrief, writeBrief } from "../brief.ts";
 import { BriefView, briefLines } from "./BriefView.tsx";
-import { launch, type LaunchMode } from "../launch.ts";
+import { launch, resume, type LaunchMode } from "../launch.ts";
 import * as rex from "../rex.ts";
 import { readState } from "../state.ts";
 import { backlogRows, IssueFooter, IssuesList, issueRows } from "./IssuesList.tsx";
@@ -74,15 +75,24 @@ export function App({ config }: { config: Config }) {
 
   const say = useCallback((text: string, color = "gray") => setFlash({ text, color }), []);
 
+  // The Linear poll needs the latest Rex view to close finished agents; refs avoid re-creating the interval.
+  const agentsRef = useRef<Map<string, AgentInfo>>(new Map());
+  const treeRef = useRef<rex.RexSession[]>([]);
+
   const refreshIssues = useCallback(async () => {
     try {
-      setIssues(await fetchIssues());
+      const fresh = await fetchIssues();
+      setIssues(fresh);
+      if (config.autoCloseDone) {
+        const closed = await closeFinishedAgents(agentsRef.current, treeRef.current, fresh).catch(() => []);
+        if (closed.length) say(`Closed ${closed.join(", ")}: done in Linear (enter on it in Today to resume)`, "green");
+      }
     } catch (e) {
       say((e as Error).message, "red");
     } finally {
       setLoading(false);
     }
-  }, [say]);
+  }, [say, config]);
 
   const refreshTree = useCallback(async () => {
     try {
@@ -122,6 +132,8 @@ export function App({ config }: { config: Config }) {
   }, [refreshIssues, refreshTree]);
 
   const agents = useMemo(() => agentsByIssue(tree), [tree]);
+  agentsRef.current = agents;
+  treeRef.current = tree;
   // Display name per issue: the Rex session label from config ("Jazz Guide"), else Linear project or team.
   // Runs in the background: you can keep working, and several can be in flight.
   const capture = useCallback(
@@ -241,6 +253,8 @@ export function App({ config }: { config: Config }) {
   const openIssue = (issue: Issue, mode: LaunchMode) => {
     const agent = agents.get(issue.identifier);
     if (agent?.sessionId) return jump(agent.sessionId, agent.windowId, agent.block?.blockId, `Focusing ${issue.identifier}`);
+    // A finished issue reopens its old conversation rather than starting over (and moving it back to In Progress).
+    if (isFinished(issue.state.type)) return run(`Resuming ${issue.identifier}`, async () => (await resume(issue, config, mode)).warning);
     return run(`Launching ${issue.identifier}`, async () => (await launch(issue, config, mode)).warning);
   };
 
