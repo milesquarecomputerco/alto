@@ -535,9 +535,9 @@ export function App({ config }: { config: Config }) {
         ) : tab === "today" ? (
           <TodayView rows={dRows} cursor={todayCursor} height={listHeight} width={width} agents={agents} projectOf={projectOf} />
         ) : tab !== "sessions" ? (
-          <IssuesList rows={iRows} cursor={issueCursor} height={listHeight} width={width} agents={agents} projectOf={projectOf} showProject={!project} expanded={expanded} />
+          <IssuesList rows={iRows} cursor={issueCursor} height={listHeight} width={width} agents={agents} projectOf={projectOf} showProject={!project} expanded={expanded} icons={config.groupIcons} />
         ) : (
-          <SessionsTree rows={tRows} cursor={treeCursor} height={listHeight} width={width} showSession={!sessionFilter} issueOf={issueOf} />
+          <SessionsTree rows={tRows} cursor={treeCursor} height={listHeight} width={width} showSession={!sessionFilter} issueOf={issueOf} icons={config.groupIcons} />
         )}
       </Box>
       <Box borderStyle="single" borderLeft={false} borderRight={false} borderBottom={false} borderColor="gray" flexDirection="column">

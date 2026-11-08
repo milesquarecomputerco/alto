@@ -11,7 +11,8 @@ export type Issue = {
   priority: number;
   /** Linear's manual order within a priority; breaks ties when a view is ordered by priority */
   prioritySortOrder: number;
-  state: { name: string; type: string };
+  /** `color` is the status color set in Linear (hex) */
+  state: { name: string; type: string; color?: string };
   team: string;
   project: string | null;
   labels: string[];
@@ -33,7 +34,7 @@ function linear() {
 const ISSUE_FIELDS = /* GraphQL */ `
   fragment AltoIssueFields on Issue {
     id identifier title url branchName updatedAt priority prioritySortOrder
-    state { name type }
+    state { name type color }
     team { key }
     project { name }
     labels { nodes { name } }
@@ -72,7 +73,7 @@ const DONE_QUERY = /* GraphQL */ `
 
 type RawIssue = {
   id: string; identifier: string; title: string; url: string; branchName: string; updatedAt: string; priority: number; prioritySortOrder: number;
-  state: { name: string; type: string };
+  state: { name: string; type: string; color: string };
   team: { key: string };
   project: { name: string } | null;
   labels: { nodes: { name: string }[] };

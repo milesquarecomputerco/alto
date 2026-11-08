@@ -1,4 +1,4 @@
-import { Text } from "ink";
+import { Box, Text } from "ink";
 import type { RexBlock } from "../rex.ts";
 
 export const accent = "#7aa2f7";
@@ -7,15 +7,61 @@ export const selectedBg = "#2a3142";
 
 export type AgentInfo = { block?: RexBlock; sessionId?: string; windowId?: string };
 
+export type Glyph = { char: string; color: string };
+
+/** Linear stores its default status colors (API value) but draws them differently; key = API, value = as drawn in Linear. */
+const LINEAR_DRAWN: Record<string, string> = {
+  "#bec2c8": "#a2a6ac", // Backlog
+  "#e2e2e2": "#a6a6a6", // Todo
+  "#f2c94c": "#f0bf00", // In Progress
+  "#0f783c": "#43bd58", // In Review
+  "#5e6ad2": "#5e6ad2", // Done
+  "#95a2b3": "#95a2b3", // Canceled, Duplicate
+};
+
+/** Linear-style status icon in the status's Linear color; custom colors pass through. In Review is "started", so match it by name. */
+export function stateGlyph(state: { type: string; name: string; color?: string }): Glyph {
+  const review = state.type === "started" && /review/i.test(state.name);
+  const fallback = { completed: "#5e6ad2", canceled: "#95a2b3", backlog: "#bec2c8", started: review ? "#0f783c" : "#f2c94c" }[state.type] ?? "#e2e2e2";
+  const raw = state.color?.toLowerCase() ?? fallback;
+  const color = LINEAR_DRAWN[raw] ?? raw;
+  if (state.type === "completed") return { char: "✓", color };
+  if (state.type === "canceled") return { char: "✕", color };
+  if (state.type === "started") return { char: review ? "◕" : "◐", color };
+  if (state.type === "backlog") return { char: "◌", color };
+  return { char: "○", color };
+}
+
+const AGENT_GLYPHS: Record<string, Glyph & { label: string }> = {
+  working: { char: "●", color: "yellow", label: "working" },
+  blocked: { char: "◆", color: "magenta", label: "needs you" },
+  done: { char: "✓", color: "green", label: "done" },
+  error: { char: "✗", color: "red", label: "error" },
+  idle: { char: "○", color: "gray", label: "idle" },
+};
+
+/** Icon for an agent status; unknown or missing → open/other. */
+export const agentGlyph = (state?: string): Glyph => AGENT_GLYPHS[state ?? ""] ?? { char: "○", color: "gray" };
+
 export function AgentBadge({ agent }: { agent?: AgentInfo }) {
   if (!agent?.block) return <Text> </Text>;
   const s = agent.block.status?.state;
-  if (s === "working") return <Text color="yellow">● working</Text>;
-  if (s === "blocked") return <Text color="magenta">◆ needs you</Text>;
-  if (s === "done") return <Text color="green">✓ done</Text>;
-  if (s === "error") return <Text color="red">✗ error</Text>;
-  if (s === "idle") return <Text color="gray">○ idle</Text>;
-  return <Text color="gray">○ open</Text>;
+  const g = AGENT_GLYPHS[s ?? ""];
+  return <Text color={g?.color ?? "gray"}>{g ? `${g.char} ${g.label}` : "○ open"}</Text>;
+}
+
+/** Section title; `gap` adds a blank line above (skipped at the top of the list). */
+export function GroupHeader({ name, count, glyph, color = "gray", gap }: { name: string; count: number; glyph?: Glyph; color?: string; gap: boolean }) {
+  return (
+    <Box marginTop={gap ? 1 : 0}>
+      <Text>{"  "}</Text>
+      {glyph && <Text color={glyph.color}>{glyph.char} </Text>}
+      <Text bold color={color}>
+        {name}
+      </Text>
+      <Text dimColor> {count}</Text>
+    </Box>
+  );
 }
 
 export const truncate = (s: string, n: number) => (s.length > n ? s.slice(0, Math.max(0, n - 1)) + "…" : s);
@@ -24,6 +70,24 @@ export const truncate = (s: string, n: number) => (s.length > n ? s.slice(0, Mat
 export function scrollOffset(cursor: number, count: number, height: number) {
   if (count <= height) return 0;
   return Math.min(Math.max(0, cursor - Math.floor(height / 2)), count - height);
+}
+
+/**
+ * Rows [start, end) that fit in `height` lines. Group headers take 2 lines (blank above + title),
+ * 1 at the top, so a plain row-count window would push the cursor off-screen.
+ */
+export function visibleRange<T>(rows: T[], cursor: number, height: number, isGroup: (r: T) => boolean) {
+  const fill = (start: number) => {
+    let end = start;
+    for (let used = 0; end < rows.length; end++) {
+      used += isGroup(rows[end]!) ? (end === start ? 1 : 2) : 1;
+      if (used > height) break;
+    }
+    return end;
+  };
+  let start = scrollOffset(cursor, rows.length, height);
+  while (start < cursor && fill(start) <= cursor) start++;
+  return { start, end: fill(start) };
 }
 
 export function fmtDate(iso: string) {

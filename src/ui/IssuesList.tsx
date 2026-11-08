@@ -1,9 +1,9 @@
 import { Box, Text } from "ink";
 import type { Issue } from "../linear.ts";
-import { accent, AgentBadge, type AgentInfo, fmtDate, scrollOffset, selectedBg, truncate } from "./theme.tsx";
+import { AgentBadge, type AgentInfo, fmtDate, type Glyph, GroupHeader, selectedBg, stateGlyph, truncate, visibleRange } from "./theme.tsx";
 
 export type IssueRow =
-  | { kind: "group"; name: string; count: number }
+  | { kind: "group"; name: string; count: number; glyph?: Glyph }
   /** `parent` is set on sub-issue rows shown under an expanded issue. */
   | { kind: "issue"; issue: Issue; parent?: Issue };
 
@@ -16,11 +16,11 @@ const priorityRank = (p: number) => (p === 0 ? 5 : p);
 /** Matches Linear's "Ordering: Priority": priority first, then the manual drag order within it. */
 export const linearOrder = (a: Issue, b: Issue) => priorityRank(a.priority) - priorityRank(b.priority) || a.prioritySortOrder - b.prioritySortOrder;
 
-function grouped(issues: Issue[], groupOf: (i: Issue) => string, expanded: Set<string>): IssueRow[] {
+function grouped(issues: Issue[], groupOf: (i: Issue) => string, expanded: Set<string>, glyphOf?: (i: Issue) => Glyph): IssueRow[] {
   const groups = new Map<string, Issue[]>();
   for (const i of issues) groups.set(groupOf(i), [...(groups.get(groupOf(i)) ?? []), i]);
   return [...groups].flatMap(([name, list]) => [
-    { kind: "group" as const, name, count: list.length },
+    { kind: "group" as const, name, count: list.length, glyph: glyphOf?.(list[0]!) },
     ...list.flatMap((issue) => [
       { kind: "issue" as const, issue },
       ...(expanded.has(issue.id) ? issue.children.map((c) => ({ kind: "issue" as const, issue: c, parent: issue })) : []),
@@ -33,7 +33,7 @@ export function issueRows(issues: Issue[], expanded: Set<string>): IssueRow[] {
   const sorted = [...issues].sort(
     (a, b) => stateRank(a.state) - stateRank(b.state) || linearOrder(a, b),
   );
-  return grouped(sorted, (i) => i.state.name, expanded);
+  return grouped(sorted, (i) => i.state.name, expanded, (i) => stateGlyph(i.state));
 }
 
 /** Backlog grouped by priority, so what's next is at the top. */
@@ -51,15 +51,14 @@ type Props = {
   projectOf: (i: Issue) => string;
   showProject: boolean;
   expanded: Set<string>;
+  /** Status icon before each group title; off for a more minimal view. */
+  icons: boolean;
 };
 
-/** Sub-issue status glyph, by Linear state type. */
-function StateGlyph({ type }: { type: string }) {
-  if (type === "completed") return <Text color="green">✓ </Text>;
-  if (type === "canceled") return <Text dimColor>✕ </Text>;
-  if (type === "started") return <Text color={accent}>◐ </Text>;
-  if (type === "backlog") return <Text dimColor>◌ </Text>;
-  return <Text color="gray">○ </Text>;
+/** Sub-issue status glyph. */
+function StateGlyph({ state }: { state: Issue["state"] }) {
+  const g = stateGlyph(state);
+  return <Text color={g.color}>{g.char} </Text>;
 }
 
 const META_W = 22;
@@ -67,26 +66,18 @@ const BADGE_W = 13;
 const DATE_W = 6;
 const EXPANDER_W = 2;
 
-export function IssuesList({ rows, cursor, height, width, agents, projectOf, showProject, expanded }: Props) {
-  const offset = scrollOffset(cursor, rows.length, height);
+export function IssuesList({ rows, cursor, height, width, agents, projectOf, showProject, expanded, icons }: Props) {
+  const { start: offset, end } = visibleRange(rows, cursor, height, (r) => r.kind === "group");
   const projectW = showProject ? 14 : 0;
   // Capped so metadata sits next to the title; only the date hugs the right edge.
   const titleW = Math.min(64, Math.max(20, width - 2 - EXPANDER_W - 8 - projectW - META_W - BADGE_W - DATE_W - 1));
   if (!rows.length) return <Text dimColor>  Nothing here</Text>;
   return (
     <Box flexDirection="column" height={height}>
-      {rows.slice(offset, offset + height).map((row, i) => {
+      {rows.slice(offset, end).map((row, i) => {
         const selected = offset + i === cursor;
         if (row.kind === "group")
-          return (
-            <Box key={`g-${row.name}`} marginTop={offset + i > 0 ? 1 : 0}>
-              <Text bold color="gray">
-                {"  "}
-                {row.name}
-              </Text>
-              <Text dimColor> {row.count}</Text>
-            </Box>
-          );
+          return <GroupHeader key={`g-${row.name}`} name={row.name} count={row.count} glyph={icons ? row.glyph : undefined} gap={i > 0} />;
         const { issue, parent } = row;
         const done = issue.state.type === "completed" || issue.state.type === "canceled";
         if (parent)
@@ -94,7 +85,7 @@ export function IssuesList({ rows, cursor, height, width, agents, projectOf, sho
             <Box key={`${parent.id}-${issue.id}`} width={width} backgroundColor={selected ? selectedBg : undefined}>
               <Text color={selected ? "white" : "gray"}>{selected ? "› " : "  "}</Text>
               <Text>{" ".repeat(EXPANDER_W)}</Text>
-              <StateGlyph type={issue.state.type} />
+              <StateGlyph state={issue.state} />
               <Text color="gray">{issue.identifier.padEnd(8)}</Text>
               <Text bold={selected} dimColor={done && !selected}>
                 {truncate(issue.title, titleW - 3).padEnd(titleW - 2)}

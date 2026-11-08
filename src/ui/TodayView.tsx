@@ -2,7 +2,7 @@ import { Box, Text } from "ink";
 import type { PR } from "../github.ts";
 import type { Issue } from "../linear.ts";
 import { linearOrder } from "./IssuesList.tsx";
-import { AgentBadge, type AgentInfo, scrollOffset, selectedBg, truncate } from "./theme.tsx";
+import { AgentBadge, type AgentInfo, GroupHeader, selectedBg, truncate, visibleRange } from "./theme.tsx";
 
 export type TodayRow =
   | { kind: "group"; name: string; count: number }
@@ -98,23 +98,15 @@ const WHERE_W = 16;
 const NOTE_W = 18;
 
 export function TodayView({ rows, cursor, height, width, agents, projectOf }: Props) {
-  const offset = scrollOffset(cursor, rows.length, height);
+  const { start: offset, end } = visibleRange(rows, cursor, height, (r) => r.kind === "group");
   const titleW = Math.min(70, Math.max(20, width - 2 - ID_W - WHERE_W - NOTE_W - 1));
   if (!rows.length) return <Text dimColor>  Nothing on deck</Text>;
   return (
     <Box flexDirection="column" height={height}>
-      {rows.slice(offset, offset + height).map((row, i) => {
+      {rows.slice(offset, end).map((row, i) => {
         const selected = offset + i === cursor;
         if (row.kind === "group")
-          return (
-            <Box key={`g-${row.name}`} marginTop={offset + i > 0 ? 1 : 0}>
-              <Text bold color={row.name === "Needs you" ? "magenta" : "gray"}>
-                {"  "}
-                {row.name}
-              </Text>
-              <Text dimColor> {row.count}</Text>
-            </Box>
-          );
+          return <GroupHeader key={`g-${row.name}`} name={row.name} count={row.count} color={row.name === "Needs you" ? "magenta" : "gray"} gap={i > 0} />;
         const id = row.kind === "issue" ? row.issue.identifier : `#${row.pr.number}`;
         const title = row.kind === "issue" ? row.issue.title : row.pr.title;
         const where = row.kind === "issue" ? projectOf(row.issue) : row.pr.repo.split("/")[1]!;

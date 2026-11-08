@@ -3,11 +3,11 @@ import type { Issue } from "../linear.ts";
 import { blockName, isClaude, primaryBlock, windowName } from "../names.ts";
 import type { RexBlock, RexSession, RexWindow } from "../rex.ts";
 import { stateRank } from "./IssuesList.tsx";
-import { AgentBadge, scrollOffset, selectedBg, truncate } from "./theme.tsx";
+import { AgentBadge, agentGlyph, type Glyph, GroupHeader, selectedBg, stateGlyph, truncate, visibleRange } from "./theme.tsx";
 
 /** `flat` rows belong to the grouped views: no tab number, session shown in its own column. */
 export type TreeRow =
-  | { kind: "group"; name: string; count: number }
+  | { kind: "group"; name: string; count: number; glyph?: Glyph }
   | { kind: "session"; session: RexSession; tabs: number }
   | { kind: "window"; session: RexSession; window: RexWindow; index: number; flat?: boolean }
   | { kind: "block"; session: RexSession; window: RexWindow; block: RexBlock; flat?: boolean };
@@ -20,6 +20,9 @@ type PaneRow = Extract<TreeRow, { kind: "window" | "block" }>;
 export type PaneIssue = { identifier: string; issue?: Issue };
 export type IssueOf = (b?: RexBlock) => PaneIssue | undefined;
 
+/** For groups with no status of their own (Other, No issue), so titles still line up. */
+const NO_GLYPH: Glyph = { char: "·", color: "gray" };
+
 const STATUS_GROUPS = [
   { state: "blocked", name: "Needs you" },
   { state: "working", name: "Working" },
@@ -27,7 +30,7 @@ const STATUS_GROUPS = [
   { state: "done", name: "Done" },
   { state: "idle", name: "Idle" },
   { state: "agent", name: "Claude · no status" }, // e.g. resumed sessions that haven't reported yet
-  { state: undefined, name: "Other" }, // shells, servers
+  { state: undefined, name: "Other", glyph: NO_GLYPH }, // shells, servers
 ] as const;
 
 const paneState = (b?: RexBlock) => b?.status?.state ?? (b?.process?.command === "claude" ? "agent" : undefined);
@@ -48,26 +51,27 @@ function paneRows(sessions: RexSession[], claudeOnly: boolean): PaneRow[] {
     .filter((r) => rowBlock(r)?.label !== "alto" && (!claudeOnly || isClaude(rowBlock(r))));
 }
 
-type Group = { name: string; rank: number };
+type Group = { name: string; rank: number; glyph?: Glyph };
 
 function grouped(panes: PaneRow[], groupOf: (r: PaneRow) => Group, order: (a: PaneRow, b: PaneRow) => number): TreeRow[] {
-  const groups = new Map<string, { rank: number; members: PaneRow[] }>();
+  const groups = new Map<string, { rank: number; glyph?: Glyph; members: PaneRow[] }>();
   for (const r of panes) {
     const g = groupOf(r);
-    const entry = groups.get(g.name) ?? { rank: g.rank, members: [] };
+    const entry = groups.get(g.name) ?? { rank: g.rank, glyph: g.glyph, members: [] };
     entry.members.push(r);
     groups.set(g.name, entry);
   }
   return [...groups]
     .sort(([, a], [, b]) => a.rank - b.rank)
-    .flatMap(([name, { members }]) => [{ kind: "group" as const, name, count: members.length }, ...members.sort(order)]);
+    .flatMap(([name, { glyph, members }]) => [{ kind: "group" as const, name, count: members.length, glyph }, ...members.sort(order)]);
 }
 
 /** Every pane grouped by agent status, most urgent first; newest status first within a group. */
 export function statusRows(sessions: RexSession[], claudeOnly = false): TreeRow[] {
-  const groupOf = (r: PaneRow) => {
+  const groupOf = (r: PaneRow): Group => {
     const rank = paneRank(rowBlock(r));
-    return { name: STATUS_GROUPS[rank]!.name, rank };
+    const g = STATUS_GROUPS[rank]!;
+    return { name: g.name, rank, glyph: "glyph" in g ? g.glyph : agentGlyph(g.state) };
   };
   return grouped(paneRows(sessions, claudeOnly), groupOf, (a, b) => at(b).localeCompare(at(a)));
 }
@@ -76,9 +80,9 @@ export function statusRows(sessions: RexSession[], claudeOnly = false): TreeRow[
 export function linearRows(sessions: RexSession[], issueOf: IssueOf, claudeOnly = false): TreeRow[] {
   const groupOf = (r: PaneRow): Group => {
     const p = issueOf(rowBlock(r));
-    if (!p) return { name: "No issue", rank: 99 };
-    if (!p.issue) return { name: "Unknown status", rank: 98 };
-    return { name: p.issue.state.name, rank: stateRank(p.issue.state) };
+    if (!p) return { name: "No issue", rank: 99, glyph: NO_GLYPH };
+    if (!p.issue) return { name: "Unknown status", rank: 98, glyph: NO_GLYPH };
+    return { name: p.issue.state.name, rank: stateRank(p.issue.state), glyph: stateGlyph(p.issue.state) };
   };
   return grouped(paneRows(sessions, claudeOnly), groupOf, (a, b) => paneRank(rowBlock(a)) - paneRank(rowBlock(b)) || at(b).localeCompare(at(a)));
 }
@@ -122,26 +126,20 @@ type Props = {
   /** Session column in the grouped views; off when filtered to one session. */
   showSession: boolean;
   issueOf: IssueOf;
+  /** Status icon before each group title; off for a more minimal view. */
+  icons: boolean;
 };
 
-export function SessionsTree({ rows, cursor, height, width, showSession, issueOf }: Props) {
-  const offset = scrollOffset(cursor, rows.length, height);
+export function SessionsTree({ rows, cursor, height, width, showSession, issueOf, icons }: Props) {
+  const { start: offset, end } = visibleRange(rows, cursor, height, (r) => r.kind === "group");
   if (!rows.length) return <Text dimColor>  Nothing here</Text>;
   return (
     <Box flexDirection="column" height={height}>
-      {rows.slice(offset, offset + height).map((row, i) => {
+      {rows.slice(offset, end).map((row, i) => {
         const selected = offset + i === cursor;
         const pre = selected ? "› " : "  ";
         if (row.kind === "group")
-          return (
-            <Box key={`g-${row.name}`} marginTop={offset + i > 0 ? 1 : 0}>
-              <Text bold color="gray">
-                {"  "}
-                {row.name}
-              </Text>
-              <Text dimColor> {row.count}</Text>
-            </Box>
-          );
+          return <GroupHeader key={`g-${row.name}`} name={row.name} count={row.count} glyph={icons ? row.glyph : undefined} gap={i > 0} />;
         if (row.kind === "session")
           return (
             <Box key={row.session.sessionId} width={width} backgroundColor={selected ? selectedBg : undefined}>

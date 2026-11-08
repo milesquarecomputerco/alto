@@ -6,10 +6,11 @@ A command center for Rex, with Linear as the source of truth. It lists your issu
  1 Issues   2 Sessions                                    2 working  1 need you  alto
  8 issues · enter launch/focus · S split · o open in Linear · / filter
 
-   ▾ In Progress 2
+   ◐ In Progress 2
  › NYC-9   Automate artist and event dedup           4/7 · 4 PRs · Improvement   ● working
    SIDE-1  Add private skills guide to personal site 1 PR · Feature              ◆ needs you
-   ▾ Todo 6
+
+   ○ Todo 6
    HAR-5   Turn on early-access form                 Feature
 ```
 
@@ -85,6 +86,8 @@ The Brief view (`←` `→`) is Claude's written take on the same data, cached f
 ## Config
 
 The first run writes `~/.config/alto/config.json`, which maps Linear team/project → repo → Rex session label. State is kept in `~/.local/state/alto/`.
+
+Status groups (Issues, and Sessions grouped by agent or Linear status) show an icon before each title. Set `"groupIcons": false` for a more minimal view.
 
 ## Docs
 
