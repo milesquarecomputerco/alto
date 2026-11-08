@@ -369,7 +369,7 @@ export function App({ config }: { config: Config }) {
         ) : flash ? (
           <Text color={flash.color}>{flash.text}</Text>
         ) : (
-          <Text dimColor>g go to · p+1-9 session · 1-3 / tab switch view · r refresh · q quit · ctrl+0 or hyper+1 back to alto</Text>
+          <Text dimColor>g go to · p+1-9 session · 1-3 / tab switch view · r refresh · q quit · cmd+p back to alto</Text>
         )}
       </Box>
     </Box>
