@@ -1,5 +1,7 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
+import { basename, join } from "node:path";
 import { execa } from "execa";
+import { type Config, expandHome } from "./config.ts";
 import { defaultBranch, git } from "./launch.ts";
 import { fetchStateTypes, isFinished } from "./linear.ts";
 import type { RexSession } from "./rex.ts";
@@ -8,71 +10,173 @@ import { type Launch, readState, writeState } from "./state.ts";
 const MARKER = "/.claude/worktrees/";
 /** alto (and agents) symlink node_modules into worktrees; it's not work worth keeping. */
 const IGNORABLE = new Set(["?? node_modules"]);
+const DAY_MS = 86_400_000;
 
-export type CleanupResult = { removed: string[]; kept: { issue: string; reason: string }[] };
+/** A worktree cleanup won't remove on its own: its work isn't merged, or it has uncommitted files. */
+export type StaleWorktree = {
+  path: string;
+  repo: string;
+  /** Issue ID when known, else the folder name */
+  name: string;
+  branch: string;
+  /** Rex session label of the repo's project */
+  project: string;
+  reason: string;
+  /** Commits not on the default branch; the branch is kept on manual removal when > 0 */
+  ahead: number;
+  dirty: number;
+  idleDays: number;
+};
+
+export type CleanupResult = { removed: string[]; kept: { issue: string; reason: string }[]; stale: StaleWorktree[] };
+
+type Worktree = { path: string; repo: string; branch: string; project: string; launch?: Launch };
 
 const repoOf = (worktree: string) => worktree.slice(0, worktree.indexOf(MARKER));
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+/** commitsAhead is Infinity when git can't compare (e.g. no origin). */
+const unmerged = (ahead: number) => (Number.isFinite(ahead) ? plural(ahead, "unmerged commit") : "unmerged commits");
 
-/** Uncommitted or untracked files, besides the node_modules symlink. */
+/** Worktrees under .claude/worktrees/ of every configured repo (and any repo alto launched into), however they were made. */
+async function listWorktrees(config: Config, launches: Launch[]): Promise<Worktree[]> {
+  const projectOf = new Map<string, string>();
+  for (const p of config.projects) if (!projectOf.has(expandHome(p.repo))) projectOf.set(expandHome(p.repo), p.session);
+  for (const l of launches) if (l.worktree.includes(MARKER) && !projectOf.has(repoOf(l.worktree))) projectOf.set(repoOf(l.worktree), "");
+  const byPath = new Map(launches.map((l) => [l.worktree, l]));
+
+  const lists = await Promise.all(
+    [...projectOf].map(async ([repo, project]) => {
+      if (!existsSync(repo)) return [];
+      const { stdout } = await git(repo, ["worktree", "list", "--porcelain"]).catch(() => ({ stdout: "" }));
+      return stdout.split("\n\n").flatMap((entry): Worktree[] => {
+        const path = entry.match(/^worktree (.+)$/m)?.[1];
+        // prunable = the folder is already gone; git prunes it on its own.
+        if (!path?.includes(MARKER) || /^prunable/m.test(entry) || !existsSync(path)) return [];
+        const branch = entry.match(/^branch refs\/heads\/(.+)$/m)?.[1] ?? "";
+        return [{ path, repo: repoOf(path), branch, project, launch: byPath.get(path) }];
+      });
+    }),
+  );
+  return lists.flat();
+}
+
+/** Issue ID from the launch record, then the folder name (alto's nyc-12), then the branch (awaxman11/nyc-12-…). Only configured teams count. */
+function issueOf(w: Worktree, teams: string[]): string | undefined {
+  if (w.launch) return w.launch.issue;
+  const re = new RegExp(`(?:^|/)((?:${teams.join("|")})-\\d+)(?:-|$)`, "i");
+  return (basename(w.path).match(re)?.[1] ?? w.branch.match(re)?.[1])?.toUpperCase();
+}
+
+/** Uncommitted or untracked files, besides the node_modules symlink. No optional locks, so git doesn't rewrite the index (and reset idle time). */
 async function dirtyFiles(worktree: string) {
-  const { stdout } = await git(worktree, ["status", "--porcelain"]);
+  const { stdout } = await git(worktree, ["--no-optional-locks", "status", "--porcelain"]);
   return stdout.split("\n").filter((l) => l.trim() && !IGNORABLE.has(l.trim()));
 }
 
-/**
- * Whether the worktree's work is safely on the default branch. A merged PR counts even after a squash-merge,
- * where git can't tell; otherwise HEAD must have no commits that origin's default branch lacks.
- * Detached worktrees (rebuilt by resume) have no branch to look up, so only the commit check applies.
- */
-async function workIsMerged(worktree: string, branch: string): Promise<boolean> {
-  const merged = branch && await execa("gh", ["pr", "list", "--head", branch, "--state", "merged", "--json", "number", "-q", "length"], { cwd: worktree })
-    .then((r) => Number(r.stdout.trim()) > 0, () => false);
-  if (merged) return true;
-  const base = await defaultBranch(repoOf(worktree));
-  const ahead = await git(worktree, ["rev-list", "--count", `${base}..HEAD`]).then((r) => Number(r.stdout.trim()), () => Infinity);
-  return ahead === 0;
+/** Days since the last commit, checkout, or staging in this worktree (its git admin dir's HEAD, index, reflog). */
+async function idleDays(worktree: string): Promise<number> {
+  const gitDir = (await git(worktree, ["rev-parse", "--absolute-git-dir"]).catch(() => null))?.stdout.trim();
+  const commit = await git(worktree, ["log", "-1", "--format=%ct"]).then((r) => Number(r.stdout.trim()) * 1000, () => 0);
+  const touched = gitDir ? ["HEAD", "index", "logs/HEAD"].map((f) => { try { return statSync(join(gitDir, f)).mtimeMs; } catch { return 0; } }) : [];
+  return (Date.now() - Math.max(commit, ...touched)) / DAY_MS;
 }
 
+/** Commits on HEAD that origin's default branch lacks. */
+async function commitsAhead(worktree: string): Promise<number> {
+  const base = await defaultBranch(repoOf(worktree));
+  return git(worktree, ["rev-list", "--count", `${base}..HEAD`]).then((r) => Number(r.stdout.trim()), () => Infinity);
+}
+
+/** A merged PR counts even after a squash-merge, where git can't tell. */
+const hasMergedPR = (worktree: string, branch: string) =>
+  !!branch &&
+  execa("gh", ["pr", "list", "--head", branch, "--state", "merged", "--json", "number", "-q", "length"], { cwd: worktree }).then(
+    (r) => Number(r.stdout.trim()) > 0,
+    () => false,
+  );
+
+/** Removes a worktree and, unless `keepBranch`, its local branch. Marks alto's launch record so resume knows to rebuild it. */
+export async function removeWorktree(w: { path: string; repo: string; branch: string }, keepBranch = false) {
+  // The node_modules symlink is untracked, so a plain remove would refuse; callers check for real work first.
+  await git(w.repo, ["worktree", "remove", "--force", w.path]);
+  if (w.branch && !keepBranch) await git(w.repo, ["branch", "-D", w.branch]).catch(() => {});
+  const s = readState();
+  const launch = Object.values(s.launches).find((l) => l.worktree === w.path && !l.worktreeRemovedAt);
+  if (launch) {
+    launch.worktreeRemovedAt = new Date().toISOString();
+    writeState(s);
+  }
+}
+
+const paneIn = (paneCwds: string[], path: string) => paneCwds.some((cwd) => cwd === path || cwd.startsWith(path + "/"));
+
+export const paneCwds = (tree: RexSession[]) => tree.flatMap((s) => s.windows.flatMap((w) => w.blocks.map((b) => b.process?.cwd ?? "")));
+
 /**
- * Removes worktrees (and their local branches) for finished issues. A worktree is kept while a pane is open in it,
- * while it has uncommitted files, or while its commits aren't on the default branch yet.
+ * Removes worktrees whose work is done, along with their local branches. Covers every worktree under .claude/worktrees/,
+ * not just ones alto launched. A worktree is never touched while a pane is open in it or while it has uncommitted files.
+ * - With a finished issue: removed once its work is merged (PR or default branch); else reported stale.
+ * - With an unfinished issue: left alone.
+ * - With no issue: removed once its PR merged, or with no commits ahead after `staleWorktreeDays` idle; else stale after that long.
  * Resume recreates removed worktrees, so finished issues stay resumable.
  */
-export async function cleanupWorktrees(tree: RexSession[]): Promise<CleanupResult> {
-  const launches = Object.values(readState().launches).filter(
-    (l): l is Launch => l.worktree.includes(MARKER) && !l.worktreeRemovedAt && existsSync(l.worktree),
-  );
-  const result: CleanupResult = { removed: [], kept: [] };
-  if (!launches.length) return result;
+export async function cleanupWorktrees(tree: RexSession[], config: Config): Promise<CleanupResult> {
+  const launches = Object.values(readState().launches).filter((l) => !l.worktreeRemovedAt);
+  const worktrees = await listWorktrees(config, launches);
+  const result: CleanupResult = { removed: [], kept: [], stale: [] };
+  if (!worktrees.length) return result;
 
-  const states = await fetchStateTypes(launches.map((l) => l.issue));
-  const paneCwds = tree.flatMap((s) => s.windows.flatMap((w) => w.blocks.map((b) => b.process?.cwd ?? "")));
+  const teams = [...new Set(config.projects.map((p) => p.team))];
+  const issues = new Map(worktrees.map((w) => [w.path, issueOf(w, teams)]));
+  const states = await fetchStateTypes([...new Set([...issues.values()].filter((i): i is string => !!i))]);
+  const cwds = paneCwds(tree);
 
-  for (const l of launches) {
-    const state = states.get(l.issue);
-    if (!state || !isFinished(state)) continue;
+  for (const w of worktrees) {
     // Any pane inside the worktree (the agent, a dev server, a shell) means it's still in use.
-    if (paneCwds.some((cwd) => cwd === l.worktree || cwd.startsWith(l.worktree + "/"))) continue;
+    if (paneIn(cwds, w.path)) continue;
+    const id = issues.get(w.path);
+    const state = id ? states.get(id) : undefined;
+    // An ID Linear doesn't know (deleted, or a lookalike folder name) is treated as no issue.
+    if (state && !isFinished(state)) continue;
+    const name = state ? id! : basename(w.path);
 
-    const dirty = await dirtyFiles(l.worktree).catch(() => ["(git status failed)"]);
-    if (dirty.length) {
-      result.kept.push({ issue: l.issue, reason: `${dirty.length} uncommitted file${dirty.length > 1 ? "s" : ""}` });
+    const dirty = (await dirtyFiles(w.path).catch(() => ["(git status failed)"])).length;
+    const ahead = await commitsAhead(w.path);
+    const idle = await idleDays(w.path);
+    // Infinity (unknown) counts as unmerged, so manual removal keeps the branch.
+    const stale = (reason: string) => result.stale.push({ ...w, name, reason, ahead: Number.isFinite(ahead) ? ahead : 1, dirty, idleDays: Math.floor(idle) });
+
+    if (state) {
+      // Finished issue: the original rule. Reported in the status line and the stale list.
+      // Detached worktrees (rebuilt by resume) have no branch to look up, so only the commit check applies.
+      const reason = dirty ? plural(dirty, "uncommitted file") : ahead !== 0 && !(await hasMergedPR(w.path, w.branch)) ? unmerged(ahead) : "";
+      if (reason) {
+        result.kept.push({ issue: name, reason });
+        stale(reason);
+        continue;
+      }
+      await removeWorktree(w);
+      result.removed.push(name);
       continue;
     }
-    const branch = (await git(l.worktree, ["branch", "--show-current"]).catch(() => null))?.stdout.trim() ?? "";
-    if (!(await workIsMerged(l.worktree, branch))) {
-      result.kept.push({ issue: l.issue, reason: "unmerged commits" });
+
+    // No issue: nothing says the work is finished, so wait for a merged PR or for it to sit idle.
+    const old = idle >= config.staleWorktreeDays;
+    if (dirty) {
+      if (old) stale(plural(dirty, "uncommitted file"));
       continue;
     }
-
-    const repo = repoOf(l.worktree);
-    // The node_modules symlink is untracked, so a plain remove would refuse; everything else was checked above.
-    await git(repo, ["worktree", "remove", "--force", l.worktree]);
-    if (branch) await git(repo, ["branch", "-D", branch]).catch(() => {});
-    const s = readState();
-    if (s.launches[l.issue]) s.launches[l.issue]!.worktreeRemovedAt = new Date().toISOString();
-    writeState(s);
-    result.removed.push(l.issue);
+    if ((ahead === 0 && old) || (await hasMergedPR(w.path, w.branch))) {
+      await removeWorktree(w);
+      result.removed.push(name);
+    } else if (old) stale(unmerged(ahead));
   }
   return result;
+}
+
+/** Manual removal from the stale list. Refuses while a pane is open in it; keeps the branch when it has unmerged commits. */
+export async function removeStaleWorktree(w: StaleWorktree, tree: RexSession[]): Promise<string> {
+  if (paneIn(paneCwds(tree), w.path)) throw new Error(`A pane is open in ${w.name}'s worktree`);
+  await removeWorktree(w, w.ahead > 0);
+  return w.ahead > 0 && w.branch ? `Removed ${w.name}; kept branch ${w.branch}` : `Removed ${w.name}`;
 }

@@ -1,4 +1,5 @@
 import { Box, Text } from "ink";
+import type { StaleWorktree } from "../cleanup.ts";
 import type { Issue } from "../linear.ts";
 import { blockName, isClaude, primaryBlock, windowName } from "../names.ts";
 import type { RexBlock, RexSession, RexWindow } from "../rex.ts";
@@ -10,7 +11,8 @@ export type TreeRow =
   | { kind: "group"; name: string; count: number; glyph?: Glyph }
   | { kind: "session"; session: RexSession; tabs: number }
   | { kind: "window"; session: RexSession; window: RexWindow; index: number; flat?: boolean }
-  | { kind: "block"; session: RexSession; window: RexWindow; block: RexBlock; flat?: boolean };
+  | { kind: "block"; session: RexSession; window: RexWindow; block: RexBlock; flat?: boolean }
+  | { kind: "worktree"; worktree: StaleWorktree };
 
 export type SessionsBy = "status" | "linear" | "session";
 export const SESSIONS_BY: SessionsBy[] = ["status", "linear", "session"];
@@ -105,6 +107,13 @@ export function treeRows(sessions: RexSession[], claudeOnly = false): TreeRow[] 
   });
 }
 
+/** Worktrees cleanup won't remove on its own, as a group below the panes; x removes one. */
+export function staleRows(stale: StaleWorktree[]): TreeRow[] {
+  if (!stale.length) return [];
+  const rows = [...stale].sort((a, b) => b.idleDays - a.idleDays).map((worktree) => ({ kind: "worktree" as const, worktree }));
+  return [{ kind: "group", name: "Stale worktrees", count: rows.length, glyph: NO_GLYPH }, ...rows];
+}
+
 const LINEAR_W = 24;
 
 /** Issue ID and its Linear status, e.g. "SIDE-20  In Progress". */
@@ -140,6 +149,30 @@ export function SessionsTree({ rows, cursor, height, width, showSession, issueOf
         const pre = selected ? "› " : "  ";
         if (row.kind === "group")
           return <GroupHeader key={`g-${row.name}`} name={row.name} count={row.count} glyph={icons ? row.glyph : undefined} gap={i > 0} />;
+        if (row.kind === "worktree") {
+          const w = row.worktree;
+          return (
+            <Box key={w.path} width={width} backgroundColor={selected ? selectedBg : undefined}>
+              <Text bold={selected}>
+                {pre}
+                {"  "}
+                {truncate(w.name, width - LINEAR_W - 50)}
+              </Text>
+              <Box flexGrow={1} />
+              {showSession && (
+                <Box width={20}>
+                  <Text color="gray">{truncate(w.project, 19)}</Text>
+                </Box>
+              )}
+              <Box width={LINEAR_W}>
+                <Text color="yellow">{truncate(w.reason, LINEAR_W - 1)}</Text>
+              </Box>
+              <Box width={13}>
+                <Text dimColor>idle {w.idleDays}d</Text>
+              </Box>
+            </Box>
+          );
+        }
         if (row.kind === "session")
           return (
             <Box key={row.session.sessionId} width={width} backgroundColor={selected ? selectedBg : undefined}>

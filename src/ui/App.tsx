@@ -4,7 +4,7 @@ import { execa } from "execa";
 import { type Config, projectFor } from "../config.ts";
 import { fetchDoneSince, fetchIssues, isFinished, type Issue } from "../linear.ts";
 import { closeFinishedAgents } from "../autoclose.ts";
-import { cleanupWorktrees } from "../cleanup.ts";
+import { cleanupWorktrees, removeStaleWorktree, type StaleWorktree } from "../cleanup.ts";
 import { fetchPRs, repoProjects } from "../github.ts";
 import { scanUsage } from "../usage.ts";
 import { buildStats, type Metric, RANGES, rangeStart, type StatsInput, type StatsRange } from "../stats.ts";
@@ -20,7 +20,7 @@ import { readState } from "../state.ts";
 import { backlogRows, IssueFooter, IssuesList, issueRows } from "./IssuesList.tsx";
 import { filterItems, Palette, type PaletteItem } from "./Palette.tsx";
 import { blockName, primaryBlock, windowName } from "../names.ts";
-import { type IssueOf, linearRows, SESSIONS_BY, SessionsTree, type SessionsBy, statusRows, treeRows } from "./SessionsTree.tsx";
+import { type IssueOf, linearRows, SESSIONS_BY, SessionsTree, type SessionsBy, staleRows, statusRows, treeRows } from "./SessionsTree.tsx";
 import { accent, type AgentInfo } from "./theme.tsx";
 import { Header } from "./Header.tsx";
 import { briefCutoff, type TodayData, type TodayRow, todayRows, todaySummary, TodayView } from "./TodayView.tsx";
@@ -74,7 +74,10 @@ export function App({ config }: { config: Config }) {
   /** Issue identifiers marked with x; enter/S launches all of them. */
   const [marked, setMarked] = useState<Set<string>>(new Set());
   const [paletteCursor, setPaletteCursor] = useState(0);
-  const [confirm, setConfirm] = useState<{ message: string; run: () => Promise<void> } | null>(null);
+  /** `label` is the progress text once confirmed; `run` may return a message to flash instead of "<label> ✓". */
+  const [confirm, setConfirm] = useState<{ message: string; label: string; run: () => Promise<string | void> } | null>(null);
+  /** Worktrees cleanup kept (unmerged or uncommitted work), listed at the bottom of Sessions. */
+  const [stale, setStale] = useState<StaleWorktree[]>([]);
   const [flash, setFlash] = useState<Flash | null>(null);
   const [loading, setLoading] = useState(true);
   const [today, setToday] = useState<TodayData | null>(null);
@@ -142,11 +145,13 @@ export function App({ config }: { config: Config }) {
       // Wait for the Rex tree to load: an empty tree would hide panes still open in a worktree.
       if (config.cleanWorktrees && treeRef.current.length && Date.now() - lastCleanup.current > CLEANUP_MS) {
         lastCleanup.current = Date.now();
-        const { removed, kept } = await cleanupWorktrees(treeRef.current).catch(() => ({ removed: [], kept: [] }));
+        const result = await cleanupWorktrees(treeRef.current, config).catch(() => null);
+        const { removed, kept } = result ?? { removed: [], kept: [] };
+        if (result) setStale(result.stale);
         const fresh = kept.map((k) => `${k.issue}: ${k.reason}`);
         const news = fresh.filter((n) => !keptNotices.current.has(n));
         keptNotices.current = new Set(fresh);
-        if (removed.length) say(`Removed worktrees for ${removed.join(", ")} (merged)`, "green");
+        if (removed.length) say(`Removed worktrees for ${removed.join(", ")} (merged or idle)`, "green");
         else if (news.length) say(`Kept worktree ${news.join("; ")}`, "yellow");
       }
     } catch (e) {
@@ -350,9 +355,11 @@ export function App({ config }: { config: Config }) {
   }, [issues, today, agents]);
   const tRows = useMemo(() => {
     const sessions = sessionFilter ? tree.filter((s) => s.label === sessionFilter) : tree;
-    if (sessionsBy === "linear") return linearRows(sessions, issueOf, claudeOnly);
-    return (sessionsBy === "status" ? statusRows : treeRows)(sessions, claudeOnly);
-  }, [tree, sessionsBy, sessionFilter, issueOf, claudeOnly]);
+    const panes = sessionsBy === "linear" ? linearRows(sessions, issueOf, claudeOnly) : (sessionsBy === "status" ? statusRows : treeRows)(sessions, claudeOnly);
+    // Stale worktrees aren't panes: hidden when showing only Claude panes.
+    const worktrees = claudeOnly ? [] : staleRows(sessionFilter ? stale.filter((w) => w.project === sessionFilter) : stale);
+    return [...panes, ...worktrees];
+  }, [tree, sessionsBy, sessionFilter, issueOf, claudeOnly, stale]);
 
   // Keep cursors in range and off group headers as data changes.
   useEffect(() => {
@@ -514,7 +521,7 @@ export function App({ config }: { config: Config }) {
     if (key.ctrl && input === "c") return exit();
 
     if (mode === "confirm") {
-      if (input === "y" && confirm) void run("Closing", confirm.run);
+      if (input === "y" && confirm) void run(confirm.label, confirm.run);
       setConfirm(null);
       setMode("normal");
       return;
@@ -697,6 +704,21 @@ export function App({ config }: { config: Config }) {
       return setTreeCursor(0);
     }
     if (!row || row.kind === "group") return;
+    if (row.kind === "worktree") {
+      if (input !== "x") return;
+      const w = row.worktree;
+      const loses = [w.dirty && `${w.dirty} uncommitted file${w.dirty > 1 ? "s" : ""} will be lost`, w.ahead && w.branch && `branch ${w.branch} is kept`].filter(Boolean);
+      setConfirm({
+        message: `Remove worktree ${w.name}?${loses.length ? ` ${loses.join("; ")}.` : ""}`,
+        label: `Removing ${w.name}`,
+        run: async () => {
+          const msg = await removeStaleWorktree(w, treeRef.current);
+          setStale((prev) => prev.filter((x) => x.path !== w.path));
+          return msg;
+        },
+      });
+      return setMode("confirm");
+    }
     if (key.return) {
       if (row.kind === "session") return void jump(row.session.sessionId, undefined, undefined, `Jumping to ${row.session.label}`);
       if (row.kind === "window") return void jump(row.session.sessionId, row.window.windowId);
@@ -707,6 +729,7 @@ export function App({ config }: { config: Config }) {
       if (isSelf) return say("That's alto's own pane", "yellow");
       setConfirm({
         message: row.kind === "window" ? `Close tab "${windowName(row.window)}"?` : `Close pane "${blockName(row.block)}"?`,
+        label: "Closing",
         run: () => (row.kind === "window" ? rex.closeWindow(row.session.sessionId, row.window.windowId) : rex.closeBlock(row.session.sessionId, row.block.blockId)),
       });
       return setMode("confirm");
@@ -774,7 +797,7 @@ export function App({ config }: { config: Config }) {
                 ? `${todaySummary(dRows)} · enter launch/focus or open PR · o open · ←→ brief`
                 : "Loading…"
             : tab === "sessions"
-            ? `${sessionFilter ?? `${tree.length} sessions`} · ←→ session · s group by status/linear/session · c Claude only · enter jump · x close`
+            ? `${sessionFilter ?? `${tree.length} sessions`} · ←→ session · s group by status/linear/session · c Claude only · enter jump · x close/remove`
             : loading
               ? "Loading Linear…"
               : marked.size
@@ -844,6 +867,11 @@ export function App({ config }: { config: Config }) {
           })()
         ) : tab !== "sessions" ? (
           <IssueFooter issue={selectedIssue} agent={selectedIssue && agents.get(selectedIssue.identifier)} project={selectedIssue && projectOf(selectedIssue)} />
+        ) : treeRow?.kind === "worktree" ? (
+          <Text color="gray">
+            {treeRow.worktree.path}
+            {treeRow.worktree.branch ? ` · ${treeRow.worktree.branch}` : " · detached"} · {treeRow.worktree.reason} · x remove
+          </Text>
         ) : treeRow && treeRow.kind !== "group" ? (
           <Text color="gray">
             {treeRow.session.label}

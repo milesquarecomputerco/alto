@@ -41,7 +41,7 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `enter` | Launch Claude in a new tab in the project's session, or focus its agent | Jump to session, tab or pane |
 | `S` | Launch in a split in the first tab of the project's session, or focus its agent | |
 | `b` | Launch in a new tab in the background, staying on alto | |
-| `x` | Mark an issue; with any marked, `enter` / `S` / `b` launch them all (`esc` clears) | Close tab or pane (asks first) |
+| `x` | Mark an issue; with any marked, `enter` / `S` / `b` launch them all (`esc` clears) | Close tab or pane, or remove a stale worktree (asks first) |
 | `space` / `e` | Show or hide sub-issues | |
 | `o` | Open in Linear | |
 | `O` | Open the issue's PR (newest) | |
@@ -76,6 +76,8 @@ When an issue goes Done or Canceled in Linear (say, its PR merged), alto closes 
 `enter` on a finished issue (e.g. under Today → Done since yesterday) resumes its Claude conversation in a new tab, without moving the issue back to In Progress. alto pins each launch's Claude session ID (`--session-id`) so it knows which conversation to resume.
 
 Every 5 minutes alto also removes worktrees of finished issues, along with their local branches. A worktree is kept while a pane is open in it, while it has uncommitted files, or while its commits aren't merged (by a merged PR or on `main`). Kept worktrees are reported once in the status line. Resuming an issue whose worktree was removed rebuilds it at the same path from `main`. Turn this off with `"cleanWorktrees": false`.
+
+This covers every worktree under `.claude/worktrees/` in a project's repo, including ones alto didn't make (`claude -w`, agents, by hand). The issue comes from alto's launch record, else the folder or branch name (`nyc-12`, `awaxman11/nyc-12-…`). One with no issue is removed once its PR merges, or once it has no commits ahead of `main` and has sat idle for `staleWorktreeDays` (default 7). Unmerged or uncommitted work is never removed on its own: it's listed under **Stale worktrees** at the bottom of Sessions, where `x` removes it (the branch is kept if it has unmerged commits).
 
 ## Today
 

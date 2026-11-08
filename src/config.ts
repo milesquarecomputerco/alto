@@ -27,6 +27,8 @@ export type Config = {
   groupIcons: boolean;
   /** Remove a finished issue's worktree and local branch once its work is merged and nothing is open in it */
   cleanWorktrees: boolean;
+  /** Days a worktree with no issue (made by `claude -w`, an agent, by hand) sits idle before it's removed (no commits ahead) or listed as stale */
+  staleWorktreeDays: number;
   /** Model for quick capture (`n`); a small one keeps it fast */
   captureModel: string;
   /** Guideline files inlined into the capture prompt (title style, team table…); ~ is expanded */
@@ -49,6 +51,7 @@ const DEFAULT_CONFIG: Config = {
   autoCloseDone: true,
   groupIcons: true,
   cleanWorktrees: true,
+  staleWorktreeDays: 7,
   captureModel: "haiku",
   guidelines: ["~/Projects/personal/adam-portfolio/agent-kit/guidelines/linear.md", "~/Projects/personal/adam-portfolio/agent-kit/guidelines/style.md"],
   briefModel: "sonnet",
