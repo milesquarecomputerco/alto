@@ -138,6 +138,12 @@ export async function jumpTo(sessionId: string, windowId?: string, blockId?: str
   if (blockId) await rex(["block", "focus", blockId, "-s", sessionId]).catch(() => {});
 }
 
+/** Labels the tab containing a pane. */
+export async function labelWindowOf(sessionId: string, blockId: string, label: string) {
+  const info = await rexJson<{ block: { window_id: string } }>(["block", "inspect", "-s", sessionId, blockId, "--json"]);
+  await renameWindow(sessionId, info.block.window_id, label);
+}
+
 export async function renameBlock(sessionId: string, blockId: string, label: string) {
   await rex(["block", "rename", "-s", sessionId, blockId, label]);
 }

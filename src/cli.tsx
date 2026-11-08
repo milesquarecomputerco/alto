@@ -35,7 +35,10 @@ async function claimInstance(): Promise<boolean> {
     writeState(state);
     // The ctrl+0 "back to alto" binding finds this pane by its label.
     await rex.renameBlock(sessionId, blockId, "alto").catch(() => {});
+    // Rex's sidebar shows the tab label, else the terminal title, else "<process> <cwd>" ("tsx ~").
+    await rex.labelWindowOf(sessionId, blockId, "Alto").catch(() => {});
   }
+  process.stdout.write("\x1b]2;Alto\x07"); // OSC 2: terminal title, for non-Rex terminals too
   return true;
 }
 
