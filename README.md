@@ -133,3 +133,4 @@ Status groups (Issues, and Sessions grouped by agent or Linear status) show an i
 - [Rex features](docs/rex-features.md): what Rex can automate and what alto uses
 - [Decisions](docs/decisions.md): what was built and why
 - [Issue sessions](docs/issue-sessions.md): shortcuts from an agent pane, plus worktree previews (portless) and env files
+- [Open-sourcing](docs/open-source.md): what it would take to publish alto
