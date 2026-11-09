@@ -428,7 +428,12 @@ export function App({ config }: { config: Config }) {
     }
     // A finished issue reopens its old conversation rather than starting over (and moving it back to In Progress).
     if (isFinished(issue.state.type)) return run(`Resuming ${issue.identifier}`, async () => (await resume(issue, config, mode, focus)).warning);
-    return run(`Launching ${issue.identifier}`, async () => (await launch(issue, config, mode, focus)).warning);
+    return run(`Launching ${issue.identifier}`, async () => {
+      const { warning } = await launch(issue, config, mode, focus);
+      // Launch moved it to In Progress; refetch now rather than on the next 60s poll.
+      void refreshIssues();
+      return warning;
+    });
   };
 
   /**
@@ -456,6 +461,7 @@ export function App({ config }: { config: Config }) {
           failed.push(`${issue.identifier} (${(e as Error).message})`);
         }
       }
+      void refreshIssues();
       const notes = [
         failed.length && `failed: ${failed.join(", ")}`,
         running.length && `already running: ${running.join(", ")}`,

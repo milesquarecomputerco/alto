@@ -33,16 +33,22 @@ async function excludeWorktreesDir(repo: string) {
   appendFileSync(file, `${sep}${WORKTREES_PATTERN}\n`);
 }
 
-/** Reuses .claude/worktrees/<id> if present, otherwise creates it on the issue's branch off origin's default branch. */
+const refExists = (repo: string, ref: string) => git(repo, ["rev-parse", "--verify", "--quiet", ref]).then(() => true, () => false);
+
+/**
+ * Reuses .claude/worktrees/<id> if present, otherwise creates it on the issue's branch: the local one, else
+ * origin's (pushed from another machine or a cloud session), else a new one off origin's default branch.
+ */
 async function ensureWorktree(repo: string, issue: Issue): Promise<string> {
   const path = join(repo, ".claude", "worktrees", issue.identifier.toLowerCase());
   // Best-effort: a failure here shouldn't block the launch.
   await excludeWorktreesDir(repo).catch(() => {});
   if (existsSync(path)) return path;
   await git(repo, ["fetch", "origin", "--quiet"]).catch(() => {});
-  const branchExists = await git(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${issue.branchName}`]).then(() => true, () => false);
-  if (branchExists) await git(repo, ["worktree", "add", path, issue.branchName]);
-  else await git(repo, ["worktree", "add", "-b", issue.branchName, path, await defaultBranch(repo)]);
+  const branch = issue.branchName;
+  if (await refExists(repo, `refs/heads/${branch}`)) await git(repo, ["worktree", "add", path, branch]);
+  else if (await refExists(repo, `refs/remotes/origin/${branch}`)) await git(repo, ["worktree", "add", "--track", "-b", branch, path, `origin/${branch}`]);
+  else await git(repo, ["worktree", "add", "-b", branch, path, await defaultBranch(repo)]);
   return path;
 }
 
