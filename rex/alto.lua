@@ -192,24 +192,54 @@ rex.action{
   end),
 }
 
--- lazygit in a floating layer over the agent's tab; quitting lazygit closes it.
+-- lazygit block in the agent's worktree; quitting lazygit closes it.
+local function lazygit_layout(worktree)
+  local lazygit = which("lazygit")
+  if not lazygit then return nil end
+  return { block = { flavor = "com.superlogical.terminal.shell", label = "lazygit", options = { cwd = worktree, command = { lazygit } } } }
+end
+
+local LAZYGIT_MISSING = ": lazygit isn't installed (brew install lazygit)"
+
+-- lazygit in a split to the right of the agent pane.
 rex.action{
   name = "alto_issue_lazygit",
   title = "Alto: lazygit in Issue's Worktree",
   category = "Alto",
-  keywords = "alto lazygit git diff commit",
-  run = with_launch("alto_issue_lazygit", function(l, _, ctx, window_id)
-    local lazygit = which("lazygit")
-    if not lazygit then return rex.log("warn", "alto_issue_lazygit: lazygit isn't installed (brew install lazygit)") end
+  keywords = "alto lazygit git diff commit split",
+  run = with_launch("alto_issue_lazygit", function(l, _, ctx)
+    local layout = lazygit_layout(l.worktree)
+    if not layout then return rex.log("warn", "alto_issue_lazygit" .. LAZYGIT_MISSING) end
+    local _, err = rex.call("session.new_split", {
+      session_id = ctx.session_id,
+      anchor_id = ctx.block_id,
+      direction = "horizontal",
+      side = "after",
+      focus = true,
+      layout = layout,
+    })
+    if err then rex.log("warn", "alto_issue_lazygit: " .. tostring(err)) end
+  end),
+}
+
+-- lazygit in a floating layer over the agent's tab.
+rex.action{
+  name = "alto_issue_lazygit_float",
+  title = "Alto: lazygit in Issue's Worktree (Floating)",
+  category = "Alto",
+  keywords = "alto lazygit git diff commit float popup",
+  run = with_launch("alto_issue_lazygit_float", function(l, _, ctx, window_id)
+    local layout = lazygit_layout(l.worktree)
+    if not layout then return rex.log("warn", "alto_issue_lazygit_float" .. LAZYGIT_MISSING) end
     -- window_id is required: without it the layer goes nowhere when the action has no active window.
     local _, err = rex.call("session.new_layer", {
       session_id = ctx.session_id,
       window_id = window_id,
       bounds = { 0.04, 0.04, 0.92, 0.92 },
       focus = true,
-      layout = { block = { flavor = "com.superlogical.terminal.shell", label = "lazygit", options = { cwd = l.worktree, command = { lazygit } } } },
+      layout = layout,
     })
-    if err then rex.log("warn", "alto_issue_lazygit: " .. tostring(err)) end
+    if err then rex.log("warn", "alto_issue_lazygit_float: " .. tostring(err)) end
   end),
 }
 
@@ -217,6 +247,7 @@ rex.bind("cmd+shift+i", "alto_issue_open")
 rex.bind("cmd+shift+r", "alto_issue_pr")
 rex.bind("cmd+shift+e", "alto_issue_worktree")
 rex.bind("cmd+shift+g", "alto_issue_lazygit")
+rex.bind("cmd+shift+alt+g", "alto_issue_lazygit_float")
 rex.bind("cmd+t", "alto_new_tab")
 rex.bind("ctrl+0", "alto_home")
 -- Hyper (Raycast caps lock, with shift) = cmd+ctrl+alt+shift

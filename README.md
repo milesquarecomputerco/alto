@@ -58,7 +58,8 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `r` / `q` | Refresh / quit | |
 | `cmd+p` / `cmd+enter` / `ctrl+0` / `hyper+1` | (in Rex) back to alto | |
 | `cmd+t` | (in Rex) new tab in the session's project repo; a normal new tab in other sessions | |
-| `cmd+shift+i` / `r` / `e` / `g` | (in an agent pane) open its issue, its PR, its worktree in your editor, or lazygit in a popup | |
+| `cmd+shift+i` / `r` / `e` / `g` | (in an agent pane) open its issue, its PR, its worktree in your editor, or lazygit in a split beside it | |
+| `cmd+shift+option+g` | (in an agent pane) lazygit in a popup | |
 
 ## Launching
 

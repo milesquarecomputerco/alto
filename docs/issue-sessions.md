@@ -4,14 +4,15 @@ What a Claude Code session launched from a Linear issue should give you beyond t
 
 ## Shortcuts: Rex key bindings (built)
 
-`rex/alto.lua` binds four keys that act on the focused agent pane. alto labels each agent pane with its issue ID and records its worktree and issue URL in `state.json`, so the Lua action can find everything from the pane alone.
+`rex/alto.lua` binds five keys that act on the focused agent pane. alto labels each agent pane with its issue ID and records its worktree and issue URL in `state.json`, so the Lua action can find everything from the pane alone.
 
 | Key | Action |
 |---|---|
 | `cmd+shift+i` | Open the issue in Linear |
 | `cmd+shift+r` | Open the branch's PR, or the branch on GitHub if there's no PR yet |
 | `cmd+shift+e` | Open the worktree with `editor` from the config (Finder if unset) |
-| `cmd+shift+g` | lazygit in a floating layer over the tab; `q` closes it |
+| `cmd+shift+g` | lazygit in a split to the right of the agent; `q` closes it |
+| `cmd+shift+option+g` | lazygit in a floating layer over the tab; `q` closes it |
 
 They're also in Rex's command palette under **Alto**. In any other pane they log a warning and do nothing.
 
@@ -19,7 +20,7 @@ Why Rex bindings and not the alternatives:
 
 - **A companion TUI pane** (a split beside each agent) costs screen space on every tab for actions you take a few times per issue. Rejected.
 - **Claude Code's status line** can't take keys. It can show clickable OSC 8 links, but Claude Code's support for them has broken before ([#21586](https://github.com/anthropics/claude-code/issues/21586), [#35040](https://github.com/anthropics/claude-code/issues/35040), both since closed). Good for display, not for actions. See below.
-- **Rex floating layers** (`session.new_layer`) are the equivalent of tmux's `display-popup`, so lazygit overlays the agent instead of taking a split.
+- **Rex floating layers** (`session.new_layer`) are the equivalent of tmux's `display-popup`, for when lazygit should overlay the agent instead of taking a split (`cmd+shift+option+g`).
 
 Gotchas found while building it:
 
