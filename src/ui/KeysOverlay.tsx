@@ -1,0 +1,167 @@
+import { Box, Text } from "ink";
+import { accent } from "./theme.tsx";
+
+type Section = {
+  title: string;
+  tab?: string;
+  keys: [key: string, action: string][];
+};
+
+/** Every key alto and its Rex bindings (rex/alto.lua) respond to. Keep in sync with App.tsx and the README. */
+export const KEY_SECTIONS: Section[] = [
+  {
+    title: "Everywhere",
+    keys: [
+      ["1-6 / tab", "switch view"],
+      ["j k / ↑ ↓", "move"],
+      ["g", "go to session, tab, issue"],
+      ["p 1-9", "jump to Nth Rex session"],
+      ["n", "new issue (quick capture)"],
+      ["r", "refresh"],
+      ["?", "this list"],
+      ["q", "quit"],
+    ],
+  },
+  {
+    title: "Issues · Backlog",
+    tab: "issues",
+    keys: [
+      ["enter", "launch or focus agent"],
+      ["S", "launch in a split"],
+      ["b", "launch in background"],
+      ["x", "mark (enter/S/b launch all)"],
+      ["esc", "clear marks or filter"],
+      ["space / e", "show or hide sub-issues"],
+      ["o", "open in Linear"],
+      ["O", "open PR"],
+      ["/", "filter"],
+      ["← → / h l", "filter by project"],
+    ],
+  },
+  {
+    title: "Sessions",
+    tab: "sessions",
+    keys: [
+      ["enter", "jump to session, tab, pane"],
+      ["x", "close tab/pane, remove worktree"],
+      ["s", "group by status/Linear/session"],
+      ["c", "Claude Code panes only"],
+      ["← → / h l", "filter by session"],
+    ],
+  },
+  {
+    title: "Today",
+    tab: "today",
+    keys: [
+      ["← → / h l", "brief or list"],
+      ["enter", "launch/focus issue, open PR"],
+      ["S", "launch in a split"],
+      ["o", "open in Linear or GitHub"],
+      ["R", "rewrite brief"],
+    ],
+  },
+  {
+    title: "Log",
+    tab: "log",
+    keys: [
+      ["← → / h l", "day, week, month"],
+      ["[ ]", "previous / next period"],
+      ["R", "rewrite"],
+      ["D", "sign off (day)"],
+    ],
+  },
+  {
+    title: "Stats",
+    tab: "stats",
+    keys: [
+      ["← → / h l", "range"],
+      ["m M", "metric"],
+      ["s", "by issue or project"],
+      ["c", "show or hide chart"],
+      ["enter / S", "launch or focus agent"],
+      ["o", "open in Linear"],
+    ],
+  },
+  {
+    title: "Rex",
+    keys: [
+      ["cmd+p / cmd+enter", "back to alto"],
+      ["ctrl+0 / hyper+1", "back to alto"],
+      ["cmd+t", "new tab in project repo"],
+    ],
+  },
+  {
+    title: "Rex · agent pane",
+    keys: [
+      ["cmd+shift+i", "open issue"],
+      ["cmd+shift+r", "open PR"],
+      ["cmd+shift+e", "open worktree in editor"],
+      ["cmd+shift+g", "lazygit in a split"],
+      ["cmd+shift+option+g", "lazygit popup"],
+    ],
+  },
+];
+
+const KEY_W = Math.max(...KEY_SECTIONS.flatMap((s) => s.keys.map(([k]) => k.length))) + 2;
+const ACTION_W = Math.max(...KEY_SECTIONS.flatMap((s) => s.keys.map(([, a]) => a.length)));
+const COL_W = KEY_W + ACTION_W + 4;
+
+/** Packs sections into `n` columns in order, starting a new column once one passes the average height. */
+function packColumns(n: number): Section[][] {
+  const heights = KEY_SECTIONS.map((s) => s.keys.length + 2);
+  const target = heights.reduce((a, b) => a + b, 0) / n;
+  const cols: Section[][] = [[]];
+  let h = 0;
+  KEY_SECTIONS.forEach((s, i) => {
+    if (h > 0 && h + heights[i]! / 2 > target && cols.length < n) (cols.push([]), (h = 0));
+    cols.at(-1)!.push(s);
+    h += heights[i]!;
+  });
+  return cols;
+}
+
+const columnCount = (width: number) => Math.max(1, Math.min(4, Math.floor((width - 4) / COL_W)));
+/** Rows inside the border: the overlay's height less border and the title line. */
+const bodyHeight = (height: number) => height - 3;
+
+/** How far j can scroll before the last key is at the bottom. */
+export function keysMaxScroll(width: number, height: number) {
+  const tallest = Math.max(...packColumns(columnCount(width)).map((col) => col.reduce((h, s) => h + s.keys.length + 2, 0)));
+  return Math.max(0, tallest - bodyHeight(height));
+}
+
+/** `tab` highlights the current view's section ("backlog" shares the Issues one). */
+export function KeysOverlay({ tab, width, height, offset }: { tab: string; width: number; height: number; offset: number }) {
+  const current = tab === "backlog" ? "issues" : tab;
+  const cols = packColumns(columnCount(width));
+  return (
+    <Box flexDirection="column" borderStyle="round" borderColor={accent} paddingX={1} height={height} overflow="hidden">
+      <Box flexShrink={0}>
+        <Text color={accent}>Keys</Text>
+        <Box flexGrow={1} />
+        <Text dimColor>j/k scroll · esc / ? close</Text>
+      </Box>
+      <Box height={bodyHeight(height)} flexShrink={0} overflow="hidden">
+        <Box marginTop={-offset} flexShrink={0}>
+          {cols.map((col, i) => (
+            <Box key={i} flexDirection="column" width={COL_W} flexShrink={0}>
+              {col.map((s) => (
+                <Box key={s.title} flexDirection="column" marginTop={1} flexShrink={0}>
+                  <Text bold color={s.tab === current ? accent : undefined}>
+                    {s.title}
+                  </Text>
+                  {s.keys.map(([k, a]) => (
+                    <Text key={k + a}>
+                      <Text color="cyan">{k.padEnd(KEY_W)}</Text>
+                      <Text dimColor={s.tab !== undefined && s.tab !== current}>{a}</Text>
+                    </Text>
+                  ))}
+                </Box>
+              ))}
+            </Box>
+          ))}
+        </Box>
+      </Box>
+    </Box>
+  );
+}

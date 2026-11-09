@@ -23,12 +23,13 @@ import { blockName, primaryBlock, windowName } from "../names.ts";
 import { type IssueOf, linearRows, SESSIONS_BY, SessionsTree, type SessionsBy, staleRows, statusRows, treeRows } from "./SessionsTree.tsx";
 import { accent, type AgentInfo } from "./theme.tsx";
 import { Header } from "./Header.tsx";
+import { KeysOverlay, keysMaxScroll } from "./KeysOverlay.tsx";
 import { briefCutoff, type TodayData, type TodayRow, todayRows, todaySummary, TodayView } from "./TodayView.tsx";
 
 type Tab = "issues" | "backlog" | "sessions" | "today" | "log" | "stats";
 const TABS: Tab[] = ["issues", "backlog", "sessions", "today", "log", "stats"];
 const LOG_KINDS: PeriodKind[] = ["day", "week", "month"];
-type Mode = "normal" | "palette" | "filter" | "capture" | "jump" | "confirm";
+type Mode = "normal" | "palette" | "filter" | "capture" | "jump" | "confirm" | "keys";
 type Flash = { text: string; color: string };
 
 const REX_POLL_MS = 3_000;
@@ -55,6 +56,7 @@ export function App({ config }: { config: Config }) {
   const { columns, rows: termRows } = useWindowSize();
   const [tab, setTab] = useState<Tab>("issues");
   const [mode, setMode] = useState<Mode>("normal");
+  const [keysScroll, setKeysScroll] = useState(0);
   const [issues, setIssues] = useState<Issue[]>([]);
   const [tree, setTree] = useState<rex.RexSession[]>([]);
   const [issueCursor, setIssueCursor] = useState(1);
@@ -545,6 +547,13 @@ export function App({ config }: { config: Config }) {
       return;
     }
 
+    if (mode === "keys") {
+      if (key.downArrow || input === "j") return setKeysScroll((s) => Math.min(keysMaxScroll(width, listHeight), s + 1));
+      if (key.upArrow || input === "k") return setKeysScroll((s) => Math.max(0, s - 1));
+      if (key.escape || input === "?" || input === "q") setMode("normal");
+      return;
+    }
+
     if (mode === "capture") {
       if (key.escape) return (setNote(""), setMode("normal"));
       if (key.return) {
@@ -582,6 +591,7 @@ export function App({ config }: { config: Config }) {
 
     // normal mode
     if (input === "q") return exit();
+    if (input === "?") return (setKeysScroll(0), setMode("keys"));
     if (input === "n") return setMode("capture");
     if (["1", "2", "3", "4", "5", "6"].includes(input)) return switchTab(TABS[Number(input) - 1]!);
     if (key.tab) return switchTab(TABS[(TABS.indexOf(tab) + (key.shift ? TABS.length - 1 : 1)) % TABS.length]!);
@@ -817,7 +827,9 @@ export function App({ config }: { config: Config }) {
         }
       />
       <Box flexDirection="column" height={listHeight} marginTop={1}>
-        {mode === "palette" ? (
+        {mode === "keys" ? (
+          <KeysOverlay tab={tab} width={width} height={listHeight} offset={keysScroll} />
+        ) : mode === "palette" ? (
           <Palette query={query} items={paletteMatches} cursor={paletteCursor} width={Math.min(width, 100)} />
         ) : tab === "stats" ? (
           <StatsView
@@ -915,7 +927,7 @@ export function App({ config }: { config: Config }) {
         ) : flash ? (
           <Text color={flash.color}>{flash.text}</Text>
         ) : (
-          <Text dimColor>g go to · p+1-9 session · 1-6 / tab switch view · n new issue · r refresh · q quit · cmd+p back to alto</Text>
+          <Text dimColor>? keys · g go to · p+1-9 session · 1-6 / tab switch view · n new issue · r refresh · q quit · cmd+p back to alto</Text>
         )}
       </Box>
     </Box>

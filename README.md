@@ -56,6 +56,7 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `c` | | Show only panes running Claude Code |
 | `1`-`6` / `tab` | Switch view: Issues, Backlog, Sessions, Today, Log, Stats | |
 | `r` / `q` | Refresh / quit | |
+| `?` | List every key, including the Rex ones (`esc` closes) | |
 | `cmd+p` / `cmd+enter` / `ctrl+0` / `hyper+1` | (in Rex) back to alto | |
 | `cmd+t` | (in Rex) new tab in the session's project repo; a normal new tab in other sessions | |
 | `cmd+shift+i` / `r` / `e` / `g` | (in an agent pane) open its issue, its PR, its worktree in your editor, or lazygit in a split beside it | |
