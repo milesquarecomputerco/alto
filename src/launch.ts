@@ -107,8 +107,11 @@ function resolveProject(issue: Issue, config: Config) {
   return { project, repo };
 }
 
-/** Returns a warning when the agent launched but alto couldn't bring it to the front. `focus: false` leaves the new pane in the background. */
-export async function launch(issue: Issue, config: Config, mode: LaunchMode, focus = true): Promise<{ launch: Launch; warning?: string }> {
+/**
+ * Returns a warning when the agent launched but alto couldn't bring it to the front. `focus: false` leaves the new pane in the background.
+ * `task` replaces the launch prompt (e.g. fixConflicts).
+ */
+export async function launch(issue: Issue, config: Config, mode: LaunchMode, focus = true, task?: string): Promise<{ launch: Launch; warning?: string }> {
   const { project, repo } = resolveProject(issue, config);
   const useWorktree = project.worktrees !== false;
   const cwd = useWorktree ? worktreePath(repo, issue) : repo;
@@ -117,7 +120,7 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode, foc
   if (useWorktree) await excludeWorktreesDir(repo).catch(() => {});
   const create = fresh ? await worktreeAddCommand(repo, cwd, issue) : undefined;
 
-  const text = prompt(useWorktree ? "launch" : "launch-checkout", { id: issue.identifier, branch: issue.branchName });
+  const text = task ?? prompt(useWorktree ? "launch" : "launch-checkout", { id: issue.identifier, branch: issue.branchName });
   let command = config.agentCommand.replace("{prompt}", () => shellQuote(text));
   // Pin the Claude session ID so the issue can be resumed after it's finished and its tab closed.
   const claudeSession = /^claude\b/.test(command) ? randomUUID() : undefined;
@@ -162,8 +165,8 @@ export async function restoreWorktree(repo: string, path: string) {
   await git(repo, ["worktree", "add", "--detach", path, base]);
 }
 
-/** Reopens a finished issue's Claude conversation in a new pane. Doesn't touch the issue's Linear state. */
-export async function resume(issue: Issue, config: Config, mode: LaunchMode, focus = true): Promise<{ launch: Launch; warning?: string }> {
+/** Reopens a finished issue's Claude conversation in a new pane, sending `task` as its next message if given. Doesn't touch the issue's Linear state. */
+export async function resume(issue: Issue, config: Config, mode: LaunchMode, focus = true, task?: string): Promise<{ launch: Launch; warning?: string }> {
   const prev = readState().launches[issue.identifier];
   const claudeSession = prev && claudeSessionFor(prev);
   if (!prev || !claudeSession) throw new Error(`No Claude session recorded for ${issue.identifier}`);
@@ -173,9 +176,15 @@ export async function resume(issue: Issue, config: Config, mode: LaunchMode, foc
   const rebuilt = !existsSync(prev.worktree);
   if (rebuilt) await restoreWorktree(repo, prev.worktree);
 
-  const command = withSetup(project.setup, rebuilt, `claude --resume ${claudeSession}`);
+  const command = withSetup(project.setup, rebuilt, `claude --resume ${claudeSession}${task ? ` ${shellQuote(task)}` : ""}`);
   const { target, warning } = await openAgentPane(issue, project.session, repo, prev.worktree, mode, command, focus);
   const record: Launch = { ...prev, url: issue.url, ...target, claudeSession, closedAt: undefined, worktreeRemovedAt: undefined };
   saveLaunch(record);
   return { launch: record, warning };
+}
+
+/** The prompt that has an issue's agent merge the default branch into its branch and resolve the conflicts. One line, so it can be typed into a running agent. */
+export async function fixConflictsPrompt(issue: Issue, config: Config): Promise<string> {
+  const { repo } = resolveProject(issue, config);
+  return prompt("fix-conflicts", { id: issue.identifier, branch: issue.branchName, base: await defaultBranch(repo) }).replace(/\s*\n\s*/g, " ");
 }

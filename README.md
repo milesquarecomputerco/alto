@@ -59,6 +59,7 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `O` | Open the issue's PR (newest) | |
 | `P` | Move the issue to another project in its team (or none) | |
 | `M` | Merge the issue's PR (newest), after a y/n | |
+| `C` | Fix merge conflicts: tell the issue's agent to merge `main` in, resolve conflicts and push (launches or resumes one if none is open) | |
 | `z` | Pause: close its agent and move it to Paused (again to unpause) | Pause the pane's issue; on a paused issue, unpause |
 | `Z` | Show or hide the Paused section | Show or hide the Paused section |
 | `/` | Filter | |

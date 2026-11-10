@@ -6,7 +6,7 @@ import { CONFIG_PATH } from "./config.ts";
 const BUILT_IN_DIR = fileURLToPath(new URL("../prompts/", import.meta.url));
 export const PROMPTS_DIR = join(dirname(CONFIG_PATH), "prompts");
 
-export type PromptName = "launch" | "launch-checkout" | "brief" | "capture" | "log-day" | "log-rollup" | "log-signoff" | "log-rules";
+export type PromptName = "launch" | "launch-checkout" | "fix-conflicts" | "brief" | "capture" | "log-day" | "log-rollup" | "log-signoff" | "log-rules";
 
 /** The prompt's template: ~/.config/alto/prompts/<name>.md if present, else the built-in. Read on every call so edits apply without a restart. */
 export function promptTemplate(name: PromptName): string {

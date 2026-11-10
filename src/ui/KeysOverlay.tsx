@@ -40,6 +40,7 @@ export const KEY_SECTIONS: Section[] = [
       ["O", "open PR"],
       ["P", "move to another project"],
       ["M", "merge PR"],
+      ["C", "have the agent fix merge conflicts"],
       ["z", "pause: close agent, move to Paused"],
       ["Z", "show or hide Paused"],
       ["/", "filter"],

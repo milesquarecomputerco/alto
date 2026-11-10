@@ -1,0 +1,1 @@
+{{id}}'s branch {{branch}} may have merge conflicts with {{base}}. Fetch, merge {{base}} into it, resolve any conflicts, run the project's checks, then commit and push. If a conflict needs a judgment call, ask me first.

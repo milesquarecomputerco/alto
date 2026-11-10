@@ -15,12 +15,12 @@ import { type Brief, briefFacts, loadBrief, writeBrief } from "../brief.ts";
 import { BriefView, briefLines } from "./BriefView.tsx";
 import { fetchSeo } from "../seo.ts";
 import { catchUp, type Counts, countFacts, countsLine, factsFor, factsHash, factsText, type LogEntry, loadLog, paceFor, type Period, type PeriodKind, periodOf, shiftPeriod, writeLog } from "../log.ts";
-import { claudeSessionFor, launch, resume, type LaunchMode } from "../launch.ts";
+import { claudeSessionFor, fixConflictsPrompt, launch, resume, type LaunchMode } from "../launch.ts";
 import * as rex from "../rex.ts";
 import { pausedIssues, readState, setPaused } from "../state.ts";
 import { backlogRows, IssueFooter, IssuesList, issueRows, pausedRows, subIssuesOnly } from "./IssuesList.tsx";
 import { filterItems, Palette, type PaletteItem } from "./Palette.tsx";
-import { blockName, primaryBlock, windowName } from "../names.ts";
+import { blockName, isClaude, primaryBlock, windowName } from "../names.ts";
 import { type IssueOf, linearRows, pausedTreeRows, SESSIONS_BY, SessionsTree, type SessionsBy, staleRows, statusRows, treeRows } from "./SessionsTree.tsx";
 import { accent, type AgentInfo } from "./theme.tsx";
 import { Header } from "./Header.tsx";
@@ -547,6 +547,33 @@ export function App({ config }: { config: Config }) {
   };
 
   /**
+   * Has the issue's agent merge the default branch in and resolve conflicts: typed into its running Claude (queued if
+   * it's mid-task), else in a new agent, resuming its old conversation where openIssue would.
+   */
+  const fixConflicts = (issue: Issue) => {
+    const id = issue.identifier;
+    const agent = agents.get(id);
+    if (agent?.sessionId && agent.block) {
+      const { sessionId, windowId, block } = agent;
+      if (!isClaude(block)) return say(`${id}'s pane isn't running Claude`, "yellow");
+      // Enter would answer whatever it's asking (e.g. approve a permission prompt).
+      if (block.status?.state === "blocked") return say(`${id}'s agent is waiting on you; answer it first`, "yellow");
+      return run(`Sending ${id} to fix conflicts`, async () => {
+        await rex.runInBlock(sessionId, block.blockId, await fixConflictsPrompt(issue, config));
+        await rex.jumpTo(sessionId, windowId, block.blockId);
+      });
+    }
+    const unpause = () => paused.has(id) && updatePaused([id], false);
+    return run(`Launching ${id} to fix conflicts`, async () => {
+      const task = await fixConflictsPrompt(issue, config);
+      unpause();
+      const r = resumable(issue) ? await resume(issue, config, "tab", true, task) : await launch(issue, config, "tab", true, task);
+      void refreshIssues();
+      return r.warning;
+    });
+  };
+
+  /**
    * Launches every marked issue, one at a time (parallel launches could race to create the same Rex session).
    * Only the last one takes focus, unless `background` keeps them all behind alto.
    */
@@ -868,6 +895,7 @@ export function App({ config }: { config: Config }) {
         const pr = selectedIssue.prUrls[0];
         return pr ? void execa("open", [pr]) : say(`${selectedIssue.identifier} has no linked PR`, "yellow");
       }
+      if (input === "C") return fixConflicts(selectedIssue);
       if (input === "M") {
         const pr = selectedIssue.prUrls[0];
         if (!pr) return say(`${selectedIssue.identifier} has no linked PR`, "yellow");
