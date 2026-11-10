@@ -1,5 +1,5 @@
 import { Box, Text } from "ink";
-import { accent } from "./theme.tsx";
+import { accent, selectedBg } from "./theme.tsx";
 
 /** Note being written in the `n` panel; `caret` is an index into `text`. */
 export type Draft = { text: string; caret: number };
@@ -34,10 +34,31 @@ export function editDraft(d: Draft, input: string, key: { leftArrow: boolean; ri
   return null;
 }
 
-/** `start`: launch the new issues in the background once filed (`tab` flips it). */
-export function CaptureModal({ draft, target, targets, start, width }: { draft: Draft; target: string | null; targets: (string | null)[]; start: boolean; width: number }) {
+const norm = (s: string) => s.toLowerCase().replace(/\s+/g, "");
+
+/** Most projects the `@` menu lists. */
+export const MENTION_MAX = 8;
+
+/** The `@query` just before the caret: where it starts and the projects it matches (spaces ignored, so `@nycjazz` works). */
+export function mentionAt(d: Draft, projects: string[]) {
+  const m = d.text.slice(0, d.caret).match(/(^|\s)@(\S*)$/);
+  if (!m) return null;
+  const q = norm(m[2]!);
+  return { at: d.caret - m[2]!.length - 1, matches: projects.filter((p) => norm(p).includes(q)).slice(0, MENTION_MAX) };
+}
+
+/** Drops the `@query` (from `at` to the caret) from the note once it's been picked. */
+export function dropMention(d: Draft, at: number): Draft {
+  const head = d.text.slice(0, at).replace(/\s+$/, "");
+  const tail = d.text.slice(d.caret).replace(/^\s+/, "");
+  const gap = head && tail ? " " : "";
+  return { text: head + gap + tail, caret: head.length + gap.length };
+}
+
+/** `start`: launch the new issues in the background once filed (`tab` flips it). `cursor`: highlighted row in the `@` menu. */
+export function CaptureModal({ draft, target, projects, cursor, start, width }: { draft: Draft; target: string | null; projects: string[]; cursor: number; start: boolean; width: number }) {
   const { text, caret } = draft;
-  const i = targets.indexOf(target);
+  const mention = mentionAt(draft, projects);
   return (
     <Box flexDirection="column" borderStyle="round" borderColor={accent} paddingX={1} width={width}>
       <Box>
@@ -45,14 +66,18 @@ export function CaptureModal({ draft, target, targets, start, width }: { draft: 
           New issue
         </Text>
         <Box flexGrow={1} />
-        <Text dimColor>{i + 1}/{targets.length} </Text>
-        <Text>
-          <Text dimColor>↑ </Text>
-          <Text color={target ? "white" : "gray"}>{target ?? "auto: infer project"}</Text>
-          <Text dimColor> ↓</Text>
-        </Text>
+        {target ? (
+          <Text>
+            <Text dimColor>in </Text>
+            <Text bold color={accent}>
+              {target}
+            </Text>
+          </Text>
+        ) : (
+          <Text dimColor>project: auto</Text>
+        )}
       </Box>
-      <Box marginY={1} minHeight={3}>
+      <Box marginY={1} minHeight={3} flexDirection="column">
         {text ? (
           <Text wrap="wrap">
             {text.slice(0, caret)}
@@ -62,16 +87,30 @@ export function CaptureModal({ draft, target, targets, start, width }: { draft: 
         ) : (
           <Text>
             <Text inverse> </Text>
-            <Text dimColor>What needs doing? Several things become several issues.</Text>
+            <Text dimColor>What needs doing? Type @ to file it in a project. Several things become several issues.</Text>
           </Text>
         )}
+        {mention && (
+          <Box flexDirection="column" marginTop={1}>
+            {mention.matches.length ? (
+              mention.matches.map((p, i) => (
+                <Text key={p} backgroundColor={i === cursor ? selectedBg : undefined} color={i === cursor ? "white" : "gray"}>
+                  {i === cursor ? " › " : "   "}
+                  {p}{" "}
+                </Text>
+              ))
+            ) : (
+              <Text dimColor>   No project matches</Text>
+            )}
+          </Box>
+        )}
       </Box>
-      <Text>
-        <Text color={start ? "green" : "gray"}>{start ? "◉" : "○"} Start work once filed</Text>
-        {start && <Text dimColor>  agent opens in a background tab; sub-issues aren't started</Text>}
+      <Text color={start ? "green" : "gray"}>{start ? "◉" : "○"} Start work once filed</Text>
+      <Text dimColor>
+        {mention?.matches.length
+          ? "tab/enter pick · ↑↓ move · keep typing to filter"
+          : `enter ${start ? "file + start" : "file"} · tab ${start ? "don't start" : "also start"} · @ project · esc cancel`}
       </Text>
-      <Text dimColor>Claude picks title, team and label, and skips duplicates. Runs in the background.</Text>
-      <Text dimColor>enter {start ? "file + start" : "file"} · tab {start ? "don't start" : "also start"} · ↑↓ project · esc cancel</Text>
     </Box>
   );
 }

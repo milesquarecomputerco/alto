@@ -24,7 +24,7 @@ import { type IssueOf, linearRows, SESSIONS_BY, SessionsTree, type SessionsBy, s
 import { accent, type AgentInfo } from "./theme.tsx";
 import { Header } from "./Header.tsx";
 import { KeysOverlay, keysMaxScroll } from "./KeysOverlay.tsx";
-import { CaptureModal, type Draft, editDraft, emptyDraft } from "./CaptureModal.tsx";
+import { CaptureModal, type Draft, dropMention, editDraft, emptyDraft, mentionAt } from "./CaptureModal.tsx";
 import { briefCutoff, type TodayData, type TodayRow, todayRows, todaySummary, TodayView } from "./TodayView.tsx";
 
 type Tab = "issues" | "backlog" | "sessions" | "today" | "log" | "stats";
@@ -73,6 +73,8 @@ export function App({ config }: { config: Config }) {
   const [note, setNote] = useState<Draft>(emptyDraft);
   /** Project session the note is filed under; null lets Claude infer it. Starts at the project filter. */
   const [captureTarget, setCaptureTarget] = useState<string | null>(null);
+  /** Highlighted project in the `@` menu. */
+  const [mentionCursor, setMentionCursor] = useState(0);
   const [capturing, setCapturing] = useState(0);
   /** Quick capture launches the new issues in the background once created; `tab` flips it per note. */
   const [captureStart, setCaptureStart] = useState(config.captureAutoStart);
@@ -287,7 +289,7 @@ export function App({ config }: { config: Config }) {
     },
     [config, say, refreshIssues, refreshTree],
   );
-  const captureTargets = useMemo(() => [null, ...config.projects.map((p) => p.session)], [config]);
+  const captureProjects = useMemo(() => config.projects.map((p) => p.session), [config]);
 
   const projectOf = useCallback((i: Issue) => projectFor(config, i.team, i.project)?.session ?? i.project ?? i.team, [config]);
   const tabIssues = useMemo(
@@ -616,6 +618,18 @@ export function App({ config }: { config: Config }) {
 
     if (mode === "capture") {
       if (key.escape) return (setNote(emptyDraft), setMode("normal"));
+      const mention = mentionAt(note, captureProjects);
+      if (mention?.matches.length) {
+        const n = mention.matches.length;
+        if (key.upArrow) return setMentionCursor((c) => (c + n - 1) % n);
+        if (key.downArrow) return setMentionCursor((c) => (c + 1) % n);
+        if (key.tab || key.return) {
+          // The picked project becomes the target; the @query leaves the note.
+          setCaptureTarget(mention.matches[Math.min(mentionCursor, n - 1)]!);
+          setMentionCursor(0);
+          return setNote(dropMention(note, mention.at));
+        }
+      }
       if (key.tab) return setCaptureStart((s) => !s);
       if (key.return) {
         const text = note.text.trim();
@@ -624,13 +638,13 @@ export function App({ config }: { config: Config }) {
         if (text) void capture(text, captureTarget, captureStart);
         return;
       }
-      if (key.upArrow || key.downArrow) {
-        const n = captureTargets.length;
-        const i = captureTargets.indexOf(captureTarget);
-        return setCaptureTarget(captureTargets[(i + (key.upArrow ? n - 1 : 1)) % n] ?? null);
-      }
+      // Backspace at the very start clears the project back to auto.
+      if ((key.backspace || key.delete) && note.caret === 0 && captureTarget) return setCaptureTarget(null);
       const next = editDraft(note, input, key);
-      if (next) setNote(next);
+      if (next) {
+        setNote(next);
+        setMentionCursor(0);
+      }
       return;
     }
 
@@ -662,7 +676,8 @@ export function App({ config }: { config: Config }) {
     if (input === "?") return (setKeysScroll(0), setMode("keys"));
     if (input === "n") {
       setCaptureStart(config.captureAutoStart);
-      setCaptureTarget(project && captureTargets.includes(project) ? project : null);
+      setCaptureTarget(project && captureProjects.includes(project) ? project : null);
+      setMentionCursor(0);
       return setMode("capture");
     }
     if (["1", "2", "3", "4", "5", "6"].includes(input)) return switchTab(TABS[Number(input) - 1]!);
@@ -902,7 +917,7 @@ export function App({ config }: { config: Config }) {
       />
       <Box flexDirection="column" height={listHeight} marginTop={1}>
         {mode === "capture" ? (
-          <CaptureModal draft={note} target={captureTarget} targets={captureTargets} start={captureStart} width={Math.min(width, 100)} />
+          <CaptureModal draft={note} target={captureTarget} projects={captureProjects} cursor={mentionCursor} start={captureStart} width={Math.min(width, 100)} />
         ) : mode === "keys" ? (
           <KeysOverlay tab={tab} width={width} height={listHeight} offset={keysScroll} />
         ) : mode === "palette" ? (

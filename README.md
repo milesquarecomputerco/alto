@@ -58,7 +58,7 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `O` | Open the issue's PR (newest) | |
 | `P` | Move the issue to another project in its team (or none) | |
 | `/` | Filter | |
-| `n` | Quick capture: write a note in a panel (`↑` `↓` picks the project), Claude files it as a Linear issue in the background. `tab` also starts work on it, like `b` | |
+| `n` | Quick capture: write a note in a panel (type `@` to pick the project; it starts at the project filter, and backspace at the start of the note clears it), Claude files it as a Linear issue in the background. `tab` also starts work on it, like `b` | |
 | `g` | Go-to palette: sessions, tabs, issues | |
 | `p` `1-9` | Jump to the Nth Rex session | |
 | `←` `→` / `h` `l` | Filter by project (Stats: range) | Filter by session |
