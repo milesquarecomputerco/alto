@@ -29,9 +29,13 @@ Gotchas found while building it:
 - An action's `ctx` has `session_id` and `block_id` but no window. `session.new_layer` without `window_id` creates nothing, so the action looks up the pane's window from `session.view`.
 - Launches from before this change have no `url`. The issue action borrows the Linear workspace from any launch that has one, so it works after the first new launch.
 
-## Status line (not built)
+## Status line
 
-Claude Code's status line gets `workspace.git_worktree` and `cwd` on stdin, so a script could map the worktree folder (`side-35`) to the issue and print its ID, PR state and preview URL. That's a change to `~/.claude/statusline-command.sh` (global, not in this repo), and the PR state needs a cached `gh` call to stay fast.
+`bin/alto-statusline` prints `SIDE-35 · ⌘⇧ i issue · r PR · e editor · g lazygit` for an alto agent, nothing otherwise. `~/.claude/statusline-command.sh` (global) adds it as a dim third line.
+
+- It matches the launch whose `blockId` is `$REX_BLOCK`. Rex sets that in every pane and Claude Code passes its env to the status line command, so the hint shows exactly where the Rex keys work. Falls back to the launch's `claudeSession` matching the status line's `session_id`.
+- Plain `sh` + `jq`: the status line reruns often, and starting `tsx` each time is too slow.
+- Not built: PR state and preview URL. They'd need a cached `gh` call to stay fast.
 
 A zero-code piece: Claude Code's `footerLinksRegexes` setting turns issue IDs in the conversation into clickable footer badges.
 

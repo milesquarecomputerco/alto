@@ -1,0 +1,18 @@
+#!/bin/sh
+# Prints the issue ID and Rex agent-pane shortcuts for Claude Code's status line,
+# or nothing when this Claude isn't an alto agent. Plain sh + jq: the status line runs often.
+#
+# Usage: alto-statusline [claude-session-id]
+# Matches the launch whose blockId is $REX_BLOCK (the same pane the Rex keys act on),
+# else whose claudeSession is the given session ID.
+state="${XDG_STATE_HOME:-$HOME/.local/state}/alto/state.json"
+[ -r "$state" ] || exit 0
+command -v jq >/dev/null 2>&1 || exit 0
+
+issue=$(jq -r --arg block "${REX_BLOCK:-}" --arg session "${1:-}" '
+  [.launches[]? | select(.closedAt == null)
+    | select(($block != "" and .blockId == $block) or ($session != "" and .claudeSession == $session))]
+  | first | .issue // empty' "$state" 2>/dev/null)
+[ -n "$issue" ] || exit 0
+
+printf '%s · ⌘⇧ i issue · r PR · e editor · g lazygit' "$issue"

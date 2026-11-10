@@ -30,6 +30,14 @@ echo 'require("alto")' >> ~/.config/rex/init.lua
 rex config reload
 ```
 
+Optional: show the issue ID and these keys in an agent's Claude Code status line (`SIDE-35 · ⌘⇧ i issue · r PR · e editor · g lazygit`). Link the helper, then call it from your status line script with the session ID from its stdin:
+
+```sh
+ln -s "$PWD/bin/alto-statusline" ~/.local/bin/alto-statusline
+# in ~/.claude/statusline-command.sh:
+hint=$(alto-statusline "$(echo "$input" | jq -r .session_id)")   # empty outside alto agents
+```
+
 Turn on **Rex → Settings → Rex Server → Remote Control**. Without it, alto can't switch the app between sessions.
 
 Run `alto` inside a Rex tab. Running it a second time jumps to the one that's already open.
