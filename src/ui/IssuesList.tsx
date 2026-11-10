@@ -29,6 +29,18 @@ function grouped(issues: Issue[], groupOf: (i: Issue) => string, expanded: Set<s
   ]);
 }
 
+/**
+ * Each parent swapped for its open sub-issues assigned to me, listed as top-level issues.
+ * A parent with none left stays, and so does a paused one (its sub-issues are paused with it).
+ */
+export function subIssuesOnly(issues: Issue[], paused: Set<string>): Issue[] {
+  return issues.flatMap((i) => {
+    if (paused.has(i.identifier)) return [i];
+    const open = i.children.filter((c) => c.mine && c.state.type !== "completed" && c.state.type !== "canceled");
+    return open.length ? open : [i];
+  });
+}
+
 /** Grouped by status: In Review, In Progress, then Todo. */
 export function issueRows(issues: Issue[], expanded: Set<string>): IssueRow[] {
   const sorted = [...issues].sort(

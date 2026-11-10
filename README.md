@@ -54,6 +54,7 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `b` | Launch in a new tab in the background, staying on alto | |
 | `x` | Mark an issue; with any marked, `enter` / `S` / `b` launch them all (`esc` clears) | Close tab or pane, or remove a stale worktree (asks first) |
 | `space` / `e` | Show or hide sub-issues | |
+| `f` | Sub-issues only: list your open sub-issues in place of their parents | |
 | `o` | Open in Linear | |
 | `O` | Open the issue's PR (newest) | |
 | `P` | Move the issue to another project in its team (or none) | |
@@ -164,6 +165,8 @@ The first run writes `~/.config/alto/config.json`, which maps Linear team/projec
 Status groups (Issues, and Sessions grouped by agent or Linear status) show an icon before each title. Set `"groupIcons": false` for a more minimal view.
 
 `"captureAutoStart": true` makes quick capture start work on new issues by default (`tab` still flips it per note). Sub-issues it files aren't started; their parent's agent covers them.
+
+`"subIssuesOnly": true` starts Issues and Backlog with sub-issues only (`f` flips it). Each parent is swapped for its open sub-issues assigned to you, flat under their own status; a parent with none, or a paused one, stays as it is.
 
 `"editor": "cursor"` sets what `cmd+shift+e` opens a worktree with (Finder if unset).
 

@@ -18,7 +18,7 @@ import { catchUp, type Counts, countFacts, countsLine, factsFor, factsHash, fact
 import { claudeSessionFor, launch, resume, type LaunchMode } from "../launch.ts";
 import * as rex from "../rex.ts";
 import { pausedIssues, readState, setPaused } from "../state.ts";
-import { backlogRows, IssueFooter, IssuesList, issueRows, pausedRows } from "./IssuesList.tsx";
+import { backlogRows, IssueFooter, IssuesList, issueRows, pausedRows, subIssuesOnly } from "./IssuesList.tsx";
 import { filterItems, Palette, type PaletteItem } from "./Palette.tsx";
 import { blockName, primaryBlock, windowName } from "../names.ts";
 import { type IssueOf, linearRows, pausedTreeRows, SESSIONS_BY, SessionsTree, type SessionsBy, staleRows, statusRows, treeRows } from "./SessionsTree.tsx";
@@ -85,6 +85,8 @@ export function App({ config }: { config: Config }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   /** Paused issue IDs (state.json): their panes are closed and they sit in a Paused section until resumed. */
   const [paused, setPausedIds] = useState<Set<string>>(() => pausedIssues());
+  /** Issues and Backlog list my open sub-issues in place of their parents; f flips it. */
+  const [subsOnly, setSubsOnly] = useState(config.subIssuesOnly);
   /** Paused sections start collapsed; Z shows them. */
   const [showPaused, setShowPaused] = useState(false);
   /** Issue identifiers marked with x; enter/S launches all of them. */
@@ -314,8 +316,9 @@ export function App({ config }: { config: Config }) {
 
   const projectOf = useCallback((i: Issue) => projectFor(config, i.team, i.project)?.session ?? i.project ?? i.team, [config]);
   const tabIssues = useMemo(
-    () => issues.filter((i) => (tab === "backlog" ? i.state.type === "backlog" : i.state.type !== "backlog")),
-    [issues, tab],
+    // Sub-issues only: each one lands in the tab of its own status, not its parent's.
+    () => (subsOnly ? subIssuesOnly(issues, paused) : issues).filter((i) => (tab === "backlog" ? i.state.type === "backlog" : i.state.type !== "backlog")),
+    [issues, tab, subsOnly, paused],
   );
   // Chips for projects that have issues in this tab, in config order.
   const projects = useMemo(() => {
@@ -840,6 +843,8 @@ export function App({ config }: { config: Config }) {
 
     if (input === "Z" && (tab === "issues" || tab === "backlog" || tab === "sessions")) return setShowPaused((v) => !v);
 
+    if (input === "f" && (tab === "issues" || tab === "backlog")) return (setSubsOnly((v) => !v), setIssueCursor(1));
+
     if (tab !== "sessions") {
       if (down) return moveIssue(1);
       if (up) return moveIssue(-1);
@@ -981,6 +986,8 @@ export function App({ config }: { config: Config }) {
             <Text dimColor>
               by <Text color="gray">{statsGroup}</Text> · s{"   "}chart <Text color="gray">{statsChart ? "on" : "off"}</Text> · c
             </Text>
+          ) : tab === "issues" || tab === "backlog" ? (
+            subsOnly && <Text color="gray">Sub-issues only · f</Text>
           ) : tab === "sessions" && (
             <Text dimColor>
               {claudeOnly && <Text color="gray">Claude only · c  </Text>}
@@ -1020,7 +1027,7 @@ export function App({ config }: { config: Config }) {
               ? "Loading Linear…"
               : marked.size
               ? `${marked.size} marked · enter launch all · S split all · b launch all in background · x unmark · esc clear`
-              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · ←→ project · space sub-issues · enter launch/focus · S split · b background · x mark · z pause · Z paused · o open · O open PR · P project · / filter`
+              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · ←→ project · space sub-issues · f sub-issues only · enter launch/focus · S split · b background · x mark · z pause · Z paused · o open · O open PR · P project · / filter`
         }
       />
       <Box flexDirection="column" height={listHeight} marginTop={1}>

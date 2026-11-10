@@ -215,6 +215,8 @@ function toIssue(r: Raw, children: Raw[] = [], parentProject: string | null = nu
     prs: 0,
     prUrls: [],
     children: kids,
+    // Everything list_issues returns here is assigned to me.
+    mine: true,
   };
 }
 

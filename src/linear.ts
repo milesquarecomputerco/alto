@@ -24,6 +24,8 @@ export type Issue = {
   prUrls: string[];
   /** Sub-issues in Linear's order; empty on sub-issues themselves. */
   children: Issue[];
+  /** Assigned to me. Only sub-issues can be someone else's. */
+  mine: boolean;
 };
 
 let client: LinearClient | undefined;
@@ -56,7 +58,7 @@ const ISSUES_QUERY = /* GraphQL */ `
     ) {
       nodes {
         ...AltoIssueFields
-        children { nodes { ...AltoIssueFields subIssueSortOrder } }
+        children { nodes { ...AltoIssueFields subIssueSortOrder assignee { isMe } } }
       }
     }
   }
@@ -82,6 +84,8 @@ type RawIssue = {
   labels: { nodes: { name: string }[] };
   attachments: { nodes: { sourceType: string | null; url: string; createdAt: string }[] };
   children?: { nodes: (RawIssue & { subIssueSortOrder: number | null })[] };
+  /** Only queried on sub-issues; top-level issues are filtered to mine. */
+  assignee?: { isMe: boolean } | null;
 };
 
 const isClosed = (i: { state: { type: string } }) => i.state.type === "completed" || i.state.type === "canceled";
@@ -112,6 +116,7 @@ function toIssue(n: RawIssue, parentProject: string | null = null): Issue {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map((a) => a.url),
     children,
+    mine: n.assignee === undefined || !!n.assignee?.isMe,
   };
 }
 

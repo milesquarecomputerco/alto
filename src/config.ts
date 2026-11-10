@@ -33,6 +33,8 @@ export type Config = {
   autoCloseDone: boolean;
   /** Status icon before each group title (In Progress, Working…); false for a more minimal view */
   groupIcons: boolean;
+  /** Issues and Backlog start with sub-issues only: each parent swapped for its open sub-issues assigned to me (`f` flips it) */
+  subIssuesOnly: boolean;
   /** Remove a finished issue's worktree and local branch once its work is merged and nothing is open in it */
   cleanWorktrees: boolean;
   /** Days a worktree with no issue (made by `claude -w`, an agent, by hand) sits idle before it's removed (no commits ahead) or listed as stale */
@@ -60,6 +62,7 @@ const DEFAULT_CONFIG: Config = {
   agentCommand: "claude {prompt}",
   autoCloseDone: true,
   groupIcons: true,
+  subIssuesOnly: false,
   cleanWorktrees: true,
   staleWorktreeDays: 7,
   captureModel: "haiku",

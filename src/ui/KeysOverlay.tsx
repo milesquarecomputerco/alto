@@ -35,6 +35,7 @@ export const KEY_SECTIONS: Section[] = [
       ["x", "mark (enter/S/b launch all)"],
       ["esc", "clear marks or filter"],
       ["space / e", "show or hide sub-issues"],
+      ["f", "sub-issues only, without parents"],
       ["o", "open in Linear"],
       ["O", "open PR"],
       ["P", "move to another project"],
