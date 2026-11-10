@@ -24,7 +24,7 @@ export function loadBrief(date = localDate()): Brief | null {
 
 const daysAgo = (iso: string | number) => Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
 const isOpen = (i: Issue) => i.state.type !== "completed" && i.state.type !== "canceled";
-const prBroken = (p: PR) => p.checks === "FAILURE" || p.checks === "ERROR" || p.review === "CHANGES_REQUESTED";
+const prBroken = (p: PR) => p.conflicts || p.checks === "FAILURE" || p.checks === "ERROR" || p.review === "CHANGES_REQUESTED";
 const prReady = (p: PR) => !p.isDraft && !prBroken(p) && (p.checks === "SUCCESS" || p.checks === null);
 const ref = (i: Issue) => `"${i.title}" (${i.identifier})`;
 
@@ -71,7 +71,7 @@ export function briefFacts(issues: Issue[], today: TodayData, agents: Map<string
       return `${ref(i)} [${bits.join(", ")}]`;
     };
     const stuck = [...mine.flatMap((i) => [i, ...i.children])].filter((i) => ["blocked", "error"].includes(agent(i)?.state ?? ""));
-    const needs = [...stuck.map((i) => `${ref(i)} agent ${agent(i)!.state}${agent(i)!.msg ? `: ${agent(i)!.msg}` : ""}`), ...open.filter(prBroken).map(prRef)];
+    const needs = [...stuck.map((i) => `${ref(i)} agent ${agent(i)!.state}${agent(i)!.msg ? `: ${agent(i)!.msg}` : ""}`), ...open.filter(prBroken).map((p) => `${prRef(p)}${p.conflicts ? " has merge conflicts" : ""}`)];
     const ready = open.filter(prReady);
     const inProgress = active.filter((i) => i.state.type === "started");
     const todo = active.filter((i) => i.state.type === "unstarted");

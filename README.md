@@ -58,7 +58,7 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `o` | Open in Linear | |
 | `O` | Open the issue's PR (newest) | |
 | `P` | Move the issue to another project in its team (or none) | |
-| `M` | Merge the issue's PR (newest), after a y/n | |
+| `M` | Merge the issue's PR (newest), after a y/n; refuses one with merge conflicts | |
 | `C` | Fix merge conflicts: tell the issue's agent to merge `main` in, resolve conflicts and push (launches or resumes one if none is open) | |
 | `z` | Pause: close its agent and move it to Paused (again to unpause) | Pause the pane's issue; on a paused issue, unpause |
 | `Z` | Show or hide the Paused section | Show or hide the Paused section |
@@ -114,7 +114,7 @@ This covers every worktree under `.claude/worktrees/` in a project's repo, inclu
 
 Tab 4 is a morning brief:
 
-- **Needs you:** agents waiting on you or errored, and PRs with failing checks or changes requested
+- **Needs you:** agents waiting on you or errored, and PRs with merge conflicts, failing checks or changes requested
 - **Ready to merge:** open PRs with checks green
 - **In progress** and **Up next** (top 3 Todo)
 - **Done since yesterday:** completed issues and merged PRs

@@ -23,6 +23,7 @@ const UP_NEXT = 3;
 
 function prNote(pr: PR): { text: string; color: string } {
   if (pr.mergedAt) return { text: "merged", color: "magenta" };
+  if (pr.conflicts) return { text: "✗ merge conflicts", color: "red" };
   if (pr.checks === "FAILURE" || pr.checks === "ERROR") return { text: "✗ checks failing", color: "red" };
   if (pr.review === "CHANGES_REQUESTED") return { text: "changes requested", color: "red" };
   if (pr.isDraft) return { text: "draft", color: "gray" };
@@ -37,7 +38,7 @@ function prNote(pr: PR): { text: string; color: string } {
 export function todayRows(issues: Issue[], data: TodayData, agents: Map<string, AgentInfo>): TodayRow[] {
   const all = issues.flatMap((i) => [i, ...i.children]);
   const stuck = (i: Issue) => ["blocked", "error"].includes(agents.get(i.identifier)?.block?.status?.state ?? "");
-  const prBroken = (p: PR) => p.checks === "FAILURE" || p.checks === "ERROR" || p.review === "CHANGES_REQUESTED";
+  const prBroken = (p: PR) => p.conflicts || p.checks === "FAILURE" || p.checks === "ERROR" || p.review === "CHANGES_REQUESTED";
   const prReady = (p: PR) => !p.isDraft && !prBroken(p) && (p.checks === "SUCCESS" || p.checks === null);
 
   const needsIssues = all.filter(stuck);

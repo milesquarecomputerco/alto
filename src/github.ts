@@ -11,6 +11,8 @@ export type PR = {
   review: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
   /** Rollup of the head commit's checks; null when the repo has none */
   checks: "SUCCESS" | "FAILURE" | "ERROR" | "PENDING" | "EXPECTED" | null;
+  /** Conflicts with its base branch. GitHub computes this lazily, so a fresh PR reads false until it has. */
+  conflicts: boolean;
   mergedAt: string | null;
   createdAt: string;
   /** Linear issue ID from the branch or title, e.g. "SIDE-6" */
@@ -38,14 +40,14 @@ const PRS_QUERY = /* GraphQL */ `
     merged: search(query: $merged, type: ISSUE, first: 100) { nodes { ...AltoPR } }
   }
   fragment AltoPR on PullRequest {
-    number title url isDraft reviewDecision headRefName mergedAt createdAt
+    number title url isDraft reviewDecision mergeable headRefName mergedAt createdAt
     repository { nameWithOwner }
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
   }
 `;
 
 type RawPR = {
-  number: number; title: string; url: string; isDraft: boolean; reviewDecision: PR["review"]; headRefName: string; mergedAt: string | null; createdAt: string;
+  number: number; title: string; url: string; isDraft: boolean; reviewDecision: PR["review"]; mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN"; headRefName: string; mergedAt: string | null; createdAt: string;
   repository: { nameWithOwner: string };
   commits: { nodes: { commit: { statusCheckRollup: { state: PR["checks"] } | null } }[] };
 };
@@ -61,6 +63,7 @@ const toPR = (n: RawPR): PR => ({
   isDraft: n.isDraft,
   review: n.reviewDecision,
   checks: n.commits.nodes[0]?.commit.statusCheckRollup?.state ?? null,
+  conflicts: n.mergeable === "CONFLICTING",
   mergedAt: n.mergedAt,
   createdAt: n.createdAt,
   issue: issueId(n),
@@ -126,12 +129,13 @@ export async function mergePR(url: string): Promise<string | void> {
   if (!repo || !number) return `Not a GitHub PR URL: ${url}`;
   const view = async (args: string[]) => JSON.parse((await execa("gh", args, { timeout: 15_000 })).stdout);
   const [pr, settings] = await Promise.all([
-    view(["pr", "view", url, "--json", "state,headRefName"]) as Promise<{ state: string; headRefName: string }>,
+    view(["pr", "view", url, "--json", "state,headRefName,mergeable"]) as Promise<{ state: string; headRefName: string; mergeable: string }>,
     view(["repo", "view", repo, "--json", "squashMergeAllowed,mergeCommitAllowed,deleteBranchOnMerge"]) as Promise<{
       squashMergeAllowed: boolean; mergeCommitAllowed: boolean; deleteBranchOnMerge: boolean;
     }>,
   ]);
   if (pr.state !== "OPEN") return `PR #${number} is ${pr.state.toLowerCase()}`;
+  if (pr.mergeable === "CONFLICTING") return `PR #${number} has merge conflicts; not merged`;
   const method = settings.squashMergeAllowed ? "--squash" : settings.mergeCommitAllowed ? "--merge" : "--rebase";
   await execa("gh", ["pr", "merge", url, method], { timeout: 60_000 });
   if (settings.deleteBranchOnMerge) return;

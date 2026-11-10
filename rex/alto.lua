@@ -252,6 +252,7 @@ done_() { printf '\n%s\n\npress enter to close' "$1"; read -r _; exit 0; }
 pr=$(gh pr view --json number,title,state,url,mergeStateStatus -q '"#\(.number) \(.title)\n\(.url)\n\(.state) · \(.mergeStateStatus)"' 2>&1) || done_ "No PR for this branch. $pr"
 printf '%s\n\n' "$pr"
 case "$pr" in *"OPEN ·"*) ;; *) done_ "PR isn't open." ;; esac
+case "$pr" in *"· DIRTY") done_ "PR has merge conflicts. Merge or rebase onto its base first." ;; esac
 method=$(gh repo view --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed \
   -q 'if .squashMergeAllowed then "squash" elif .mergeCommitAllowed then "merge" else "rebase" end')
 printf 'Merge (%s)? [y/N] ' "$method"; read -r answer
