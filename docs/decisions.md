@@ -19,6 +19,7 @@
 - **Name:** alto, an anglicized Aalto. It's also a jazz nod (alto sax) and a reference to the Xerox Alto.
 - **Stack:** TypeScript + Ink on Node 24 via `tsx`. The UI is React, which matches the rest of the stack.
 - **`@linear/sdk`, not the Linear MCP:** the MCP is built for agents. alto uses one GraphQL query for the list and `issueUpdate` for status. Launched Claude sessions still use the MCP.
+- **MCP as a fallback, beside GraphQL:** some workspaces block personal API keys, but Linear's MCP sign-in needs no setup (dynamic client registration). With no `LINEAR_API_KEY`, `src/linear-mcp.ts` implements the same functions over MCP tools. Kept beside GraphQL rather than replacing it: the MCP lacks manual sort order, status colors and PR attachments, and its tools aren't a versioned API. A registered OAuth app (SIDE-79) would keep the full GraphQL path, but needs workspace admin approval.
 - **Rex via the CLI (`rex … --json`), not a socket client:** the CLI is stable and documented, and each call takes about 25 ms.
 - **Status by polling (3s):** simple and robust. `rex events --json` can replace it later.
 - **Agent opens a shell, then gets `claude …` typed in:** when Claude exits you're left at a shell in the worktree, not a closed tab.

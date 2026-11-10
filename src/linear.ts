@@ -1,4 +1,5 @@
 import { LinearClient } from "@linear/sdk";
+import * as mcp from "./linear-mcp.ts";
 
 export type Issue = {
   id: string;
@@ -27,10 +28,11 @@ export type Issue = {
 
 let client: LinearClient | undefined;
 function linear() {
-  const apiKey = process.env.LINEAR_API_KEY;
-  if (!apiKey) throw new Error("Add LINEAR_API_KEY=… to ~/.config/alto/.env (Linear → Settings → Security & access → Personal API keys)");
-  return (client ??= new LinearClient({ apiKey }));
+  return (client ??= new LinearClient({ apiKey: process.env.LINEAR_API_KEY }));
 }
+
+/** An API key uses GraphQL (full fields); without one, alto goes through the Linear MCP (`alto login`). */
+const viaMcp = () => !process.env.LINEAR_API_KEY;
 
 const ISSUE_FIELDS = /* GraphQL */ `
   fragment AltoIssueFields on Issue {
@@ -114,12 +116,14 @@ function toIssue(n: RawIssue, parentProject: string | null = null): Issue {
 }
 
 export async function fetchIssues(): Promise<Issue[]> {
+  if (viaMcp()) return mcp.fetchIssues();
   const res = await linear().client.rawRequest<{ issues: { nodes: RawIssue[] } }, Record<string, never>>(ISSUES_QUERY);
   return res.data!.issues.nodes.map((n) => toIssue(n));
 }
 
 /** Issues I completed since `since`, newest first. */
 export async function fetchDoneSince(since: Date): Promise<Issue[]> {
+  if (viaMcp()) return mcp.fetchDoneSince(since);
   type Raw = RawIssue & { parent: { project: { name: string } | null } | null };
   const res = await linear().client.rawRequest<{ issues: { nodes: Raw[] } }, { since: string }>(DONE_QUERY, { since: since.toISOString() });
   return res.data!.issues.nodes.map((n) => toIssue(n, n.parent?.project?.name ?? null));
@@ -149,6 +153,7 @@ const ACTIVITY_QUERY = /* GraphQL */ `
 
 /** Issues I created, and issues of mine completed or canceled, in [start, end). Includes sub-issues. */
 export async function fetchIssueActivity(start: Date, end: Date): Promise<IssueEvent[]> {
+  if (viaMcp()) return mcp.fetchIssueActivity(start, end);
   type Raw = {
     identifier: string; title: string; createdAt: string; completedAt: string | null; canceledAt: string | null;
     team: { key: string }; project: { name: string } | null; parent: { project: { name: string } | null } | null;
@@ -168,6 +173,7 @@ export async function fetchIssueActivity(start: Date, end: Date): Promise<IssueE
 
 /** Moves the issue to its team's first "started" state (In Progress). No-op if already started. */
 export async function markInProgress(issue: Issue) {
+  if (viaMcp()) return mcp.markInProgress(issue);
   if (issue.state.type === "started") return;
   const team = await linear().team(issue.team);
   const states = await team.states({ filter: { type: { eq: "started" } } });
@@ -177,6 +183,7 @@ export async function markInProgress(issue: Issue) {
 
 /** Current state type (e.g. "completed") for each identifier. Unknown IDs are left out. */
 export async function fetchStateTypes(identifiers: string[]): Promise<Map<string, string>> {
+  if (viaMcp()) return mcp.fetchStateTypes(identifiers);
   type Node = { identifier: string; state: { type: string } } | null;
   const query = (ids: string[]) =>
     linear().client.rawRequest<Record<string, Node>, Record<string, never>>(
@@ -199,6 +206,7 @@ export type IssueCandidate = { identifier: string; title: string; url: string; t
 
 /** Open issues matching the text, for the capture duplicate check. */
 export async function searchOpenIssues(term: string): Promise<IssueCandidate[]> {
+  if (viaMcp()) return mcp.searchOpenIssues(term);
   type Raw = { identifier: string; title: string; url: string; team: { key: string }; project: { name: string } | null };
   const res = await linear().client.rawRequest<{ searchIssues: { nodes: Raw[] } }, { term: string }>(
     /* GraphQL */ `query AltoSearch($term: String!) {
@@ -241,6 +249,7 @@ function teamMeta(): Promise<Meta> {
 
 /** Creates an issue assigned to me, in Todo (or Backlog). Unknown project/label names are dropped. */
 export async function createIssue(d: IssueDraft): Promise<{ id: string; uuid: string; title: string; url?: string }> {
+  if (viaMcp()) return mcp.createIssue(d);
   const m = await teamMeta();
   const team = m.teams.find((t) => t.key === d.team);
   if (!team) throw new Error(`Couldn't create issue: unknown team ${d.team}`);

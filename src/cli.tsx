@@ -62,7 +62,11 @@ async function logCommand(args: string[]) {
 }
 
 if (process.argv[2] === "log") await logCommand(process.argv.slice(3));
-else if (await claimInstance()) {
+else if (process.argv[2] === "login") await (await import("./linear-mcp.ts")).login();
+else if (process.argv[2] === "logout") {
+  await (await import("./linear-mcp.ts")).logout();
+  console.log("Signed out of Linear.");
+} else if (await claimInstance()) {
   const config = loadConfig();
   const { waitUntilExit } = render(<App config={config} />, { alternateScreen: true, exitOnCtrlC: false });
   await waitUntilExit();

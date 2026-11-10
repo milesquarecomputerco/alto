@@ -20,8 +20,11 @@ A command center for Rex, with Linear as the source of truth. It lists your issu
 npm install
 ln -s "$PWD/bin/alto" ~/.local/bin/alto
 
-# Linear → Settings → Security & access → Personal API keys
+# Connect Linear, one of:
+# a) Personal API key (Linear → Settings → Security & access → Personal API keys)
 mkdir -p ~/.config/alto && echo 'LINEAR_API_KEY=lin_api_…' > ~/.config/alto/.env && chmod 600 ~/.config/alto/.env
+# b) No API keys allowed (e.g. a work workspace): sign in through Linear's MCP server
+alto login
 
 # cmd+p, cmd+enter, ctrl+0 or hyper+1 → back to alto, from anywhere in Rex
 # cmd+t in a project's session → new tab in the project's repo
@@ -129,6 +132,15 @@ Where the numbers come from:
 - **Tokens and agent time:** Claude Code's transcripts (`~/.claude/projects`). The folder maps to a project, and the branch (or worktree folder) maps to an issue. Agent time adds up the gaps between transcript events, leaving out pauses over 5 minutes. Parallel sessions add up, so a day can show more agent time than wall time.
 - **Issues and PRs:** Linear and GitHub, as in Today.
 - Per-transcript totals are cached in `~/.local/state/alto/usage-cache.json`, so only live sessions get re-read. They stay there after Claude prunes old transcripts.
+
+## Linear sign-in
+
+With `LINEAR_API_KEY` set, alto uses Linear's GraphQL API. Without it, it goes through Linear's MCP server (`mcp.linear.app`): `alto login` opens a browser sign-in, and the tokens are kept in the macOS Keychain (`alto-linear-mcp`). `alto logout` removes them. The MCP path is about 2x slower and loses a few things the MCP doesn't expose:
+
+- Linear's manual order within a priority (issues sort by last update instead)
+- Status colors (alto's defaults are used)
+- PR links on issues (the PR count, `O`)
+- Sub-issue progress counts only sub-issues assigned to you that are open or closed in the last 30 days
 
 ## Config
 

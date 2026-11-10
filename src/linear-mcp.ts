@@ -1,0 +1,305 @@
+// Linear through its MCP server, for workspaces that block personal API keys.
+// alto signs in like any MCP client (OAuth with dynamic client registration), so nothing is set up in Linear.
+import { randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
+import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
+import { execa, execaSync } from "execa";
+import type { IssueCandidate, IssueDraft, IssueEvent, Issue } from "./linear.ts";
+
+const SERVER = new URL("https://mcp.linear.app/mcp");
+const PORT = 8787;
+const REDIRECT = `http://localhost:${PORT}/callback`;
+const KEYCHAIN = ["-a", "alto", "-s", "alto-linear-mcp"];
+
+// ── Credentials (macOS Keychain) ─────────────────────────────────────────────
+
+type Stored = { client?: OAuthClientInformationMixed; tokens?: OAuthTokens; verifier?: string };
+
+let stored: Stored | undefined;
+function load(): Stored {
+  if (stored) return stored;
+  const { stdout, exitCode } = execaSync("security", ["find-generic-password", ...KEYCHAIN, "-w"], { reject: false });
+  try {
+    stored = exitCode === 0 ? (JSON.parse(Buffer.from(stdout.trim(), "base64").toString()) as Stored) : {};
+  } catch {
+    stored = {};
+  }
+  return stored;
+}
+
+function save(patch: Partial<Stored>) {
+  stored = { ...load(), ...patch };
+  // Base64 keeps quoting simple; `security -i` reads the command from stdin so the tokens never show in `ps`.
+  const blob = Buffer.from(JSON.stringify(stored)).toString("base64");
+  execaSync("security", ["-i"], { input: `add-generic-password -U ${KEYCHAIN.join(" ")} -w ${blob}\n` });
+}
+
+export function hasLogin() {
+  return !!load().tokens;
+}
+
+export async function logout() {
+  stored = {};
+  await execa("security", ["delete-generic-password", ...KEYCHAIN], { reject: false });
+}
+
+class Provider implements OAuthClientProvider {
+  private expectedState = randomBytes(16).toString("hex");
+  /** Set by `alto login`; elsewhere a needed browser sign-in is an error. */
+  constructor(private onAuthorize?: (url: URL) => void) {}
+
+  get redirectUrl() {
+    return REDIRECT;
+  }
+  get clientMetadata(): OAuthClientMetadata {
+    return {
+      client_name: "alto",
+      redirect_uris: [REDIRECT],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+    };
+  }
+  state() {
+    return this.expectedState;
+  }
+  checkState(state: string | null) {
+    return state === this.expectedState;
+  }
+  clientInformation() {
+    return load().client;
+  }
+  saveClientInformation(client: OAuthClientInformationMixed) {
+    save({ client });
+  }
+  tokens() {
+    return load().tokens;
+  }
+  saveTokens(tokens: OAuthTokens) {
+    save({ tokens });
+  }
+  saveCodeVerifier(verifier: string) {
+    save({ verifier });
+  }
+  codeVerifier() {
+    const v = load().verifier;
+    if (!v) throw new Error("No PKCE verifier saved");
+    return v;
+  }
+  redirectToAuthorization(url: URL) {
+    if (!this.onAuthorize) throw new Error("Linear sign-in expired. Run `alto login`");
+    this.onAuthorize(url);
+  }
+  invalidateCredentials(scope: "all" | "client" | "tokens" | "verifier") {
+    if (scope === "all") save({ client: undefined, tokens: undefined, verifier: undefined });
+    else if (scope === "client") save({ client: undefined });
+    else if (scope === "tokens") save({ tokens: undefined });
+    else save({ verifier: undefined });
+  }
+}
+
+/** `alto login`: browser sign-in, then one call to confirm it works. */
+export async function login() {
+  let resolveCode!: (code: string) => void;
+  let rejectCode!: (e: Error) => void;
+  const code = new Promise<string>((res, rej) => ((resolveCode = res), (rejectCode = rej)));
+  const provider = new Provider((url) => {
+    console.log(`Opening Linear to sign in. If nothing opens, visit:\n${url}\n`);
+    void execa("open", [url.toString()], { reject: false });
+  });
+
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? "/", REDIRECT);
+    if (url.pathname !== "/callback") return void res.writeHead(404).end();
+    const got = url.searchParams.get("code");
+    const ok = got && provider.checkState(url.searchParams.get("state"));
+    res.writeHead(ok ? 200 : 400, { "content-type": "text/plain" }).end(ok ? "alto is connected to Linear. You can close this tab." : "Sign-in failed. Check the terminal.");
+    if (ok) resolveCode(got);
+    else rejectCode(new Error(url.searchParams.get("error_description") ?? url.searchParams.get("error") ?? "Sign-in failed: bad callback"));
+  });
+  await new Promise<void>((res, rej) => server.once("error", rej).listen(PORT, "127.0.0.1", res));
+
+  try {
+    const first = new StreamableHTTPClientTransport(SERVER, { authProvider: provider });
+    try {
+      await new Client({ name: "alto", version: "0.1.0" }).connect(first);
+    } catch (e) {
+      if (!(e instanceof UnauthorizedError)) throw e;
+      await first.finishAuth(await code);
+    }
+    client = undefined;
+    const { issues } = await call<{ issues: unknown[] }>("list_issues", { assignee: "me", limit: 1 });
+    console.log(`Connected to Linear${issues.length ? "" : " (no issues assigned to you yet)"}.`);
+  } finally {
+    server.close();
+  }
+}
+
+// ── Calls ────────────────────────────────────────────────────────────────────
+
+let client: Promise<Client> | undefined;
+function connect(): Promise<Client> {
+  if (!hasLogin()) return Promise.reject(new Error("Connect Linear: run `alto login`, or add LINEAR_API_KEY=… to ~/.config/alto/.env"));
+  client ??= (async () => {
+    const c = new Client({ name: "alto", version: "0.1.0" });
+    await c.connect(new StreamableHTTPClientTransport(SERVER, { authProvider: new Provider() }));
+    return c;
+  })().catch((e) => {
+    client = undefined;
+    throw e;
+  });
+  return client;
+}
+
+/** Linear's MCP tools reply with one JSON text block. */
+async function call<T>(tool: string, args: Record<string, unknown>): Promise<T> {
+  const c = await connect();
+  const res = await c.callTool({ name: tool, arguments: args }).catch((e: Error) => {
+    client = undefined; // a dropped session reconnects on the next call
+    throw e;
+  });
+  const text = (res.content as { type: string; text?: string }[]).find((b) => b.type === "text")?.text ?? "";
+  if (res.isError) throw new Error(`Linear: ${text.split("\n")[0]}`);
+  return JSON.parse(text) as T;
+}
+
+type Raw = {
+  id: string; uuid: string; title: string; url: string; gitBranchName: string;
+  createdAt: string; updatedAt: string; completedAt: string | null; canceledAt: string | null;
+  priority: { value: number } | null; status: string; statusType: string;
+  project: string | null; labels: string[]; parentId: string | null;
+};
+const FIELDS = ["id", "uuid", "title", "url", "gitBranchName", "createdAt", "updatedAt", "completedAt", "canceledAt", "priority", "status", "statusType", "project", "labels", "parentId"];
+
+/** All pages of a `list_issues` query, capped so a runaway filter can't loop forever. */
+async function listAll(args: Record<string, unknown>, maxPages = 4): Promise<Raw[]> {
+  const out: Raw[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < maxPages; page++) {
+    const res = await call<{ issues: Raw[]; hasNextPage: boolean; cursor?: string }>("list_issues", { ...args, fields: FIELDS, limit: 250, ...(cursor && { cursor }) });
+    out.push(...res.issues);
+    if (!res.hasNextPage || !res.cursor) break;
+    cursor = res.cursor;
+  }
+  return out;
+}
+
+/** The MCP gives team names; alto keys on the team key, which is the identifier's prefix. */
+const teamKey = (identifier: string) => identifier.split("-")[0]!;
+const isClosed = (r: Raw) => r.statusType === "completed" || r.statusType === "canceled";
+
+function toIssue(r: Raw, children: Raw[] = [], parentProject: string | null = null): Issue {
+  const project = r.project ?? parentProject;
+  const kids = children.map((c) => toIssue(c, [], project));
+  return {
+    id: r.uuid,
+    identifier: r.id,
+    title: r.title,
+    url: r.url,
+    branchName: r.gitBranchName,
+    updatedAt: r.updatedAt,
+    completedAt: r.completedAt,
+    priority: r.priority?.value ?? 0,
+    // Not exposed by the MCP: ties within a priority keep update order instead of Linear's manual order.
+    prioritySortOrder: 0,
+    state: { name: r.status, type: r.statusType },
+    team: teamKey(r.id),
+    project,
+    labels: r.labels ?? [],
+    subIssues: { total: kids.length, done: children.filter(isClosed).length },
+    // PR attachments aren't in list_issues.
+    prs: 0,
+    prUrls: [],
+    children: kids,
+  };
+}
+
+/** Parent issues' projects, for sub-issues (which usually have none). Cached: a parent rarely changes project. */
+const parentProjects = new Map<string, string | null>();
+async function withParentProjects(rows: Raw[]): Promise<Map<string, string | null>> {
+  const missing = [...new Set(rows.filter((r) => !r.project && r.parentId).map((r) => r.parentId!))].filter((id) => !parentProjects.has(id));
+  await Promise.all(
+    missing.map((id) =>
+      call<{ project: string | null }>("get_issue", { id, fields: ["project"] }).then(
+        (p) => parentProjects.set(id, p.project),
+        () => parentProjects.set(id, null),
+      ),
+    ),
+  );
+  return parentProjects;
+}
+
+export async function fetchIssues(): Promise<Issue[]> {
+  // One state per call. Recently closed issues fill in sub-issue progress (older closed ones aren't counted).
+  const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const groups = await Promise.all([
+    ...["started", "unstarted", "backlog"].map((state) => listAll({ assignee: "me", state })),
+    ...["completed", "canceled"].map((state) => listAll({ assignee: "me", state, updatedAt: since }, 1)),
+  ]);
+  const open = groups.slice(0, 3).flat();
+  const all = groups.flat();
+  const tops = open.filter((r) => !r.parentId).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  // Sub-issues assigned to someone else aren't listed; the MCP has no "children of" for a batch of parents.
+  return tops.map((t) => toIssue(t, all.filter((r) => r.parentId === t.uuid || r.parentId === t.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt))));
+}
+
+export async function fetchDoneSince(since: Date): Promise<Issue[]> {
+  const rows = await listAll({ assignee: "me", completedAt: since.toISOString() });
+  const parents = await withParentProjects(rows);
+  return rows.map((r) => toIssue(r, [], r.parentId ? (parents.get(r.parentId) ?? null) : null));
+}
+
+export async function fetchIssueActivity(start: Date, end: Date): Promise<IssueEvent[]> {
+  const [created, completed, canceled] = await Promise.all([
+    listAll({ creator: "me", createdAt: start.toISOString() }),
+    listAll({ assignee: "me", completedAt: start.toISOString() }),
+    // No canceledAt filter; anything canceled since `start` was also updated since then.
+    listAll({ assignee: "me", state: "canceled", updatedAt: start.toISOString() }),
+  ]);
+  const parents = await withParentProjects([...created, ...completed, ...canceled]);
+  const inRange = (iso: string | null) => !!iso && new Date(iso) >= start && new Date(iso) < end;
+  const base = (r: Raw) => ({ identifier: r.id, title: r.title, team: teamKey(r.id), project: r.project ?? (r.parentId ? (parents.get(r.parentId) ?? null) : null) });
+  return [
+    ...created.filter((r) => inRange(r.createdAt)).map((r): IssueEvent => ({ ...base(r), at: r.createdAt, event: "created" })),
+    ...completed.filter((r) => inRange(r.completedAt)).map((r): IssueEvent => ({ ...base(r), at: r.completedAt!, event: "completed" })),
+    ...canceled.filter((r) => inRange(r.canceledAt)).map((r): IssueEvent => ({ ...base(r), at: r.canceledAt!, event: "canceled" })),
+  ];
+}
+
+export async function markInProgress(issue: Issue) {
+  if (issue.state.type === "started") return;
+  await call("save_issue", { id: issue.identifier, state: "started" });
+}
+
+export async function fetchStateTypes(identifiers: string[]): Promise<Map<string, string>> {
+  const rows = await Promise.all(
+    identifiers.map((id) => call<{ id: string; statusType: string }>("get_issue", { id, fields: ["statusType"] }).catch(() => null)),
+  );
+  return new Map(rows.filter((r) => !!r).map((r) => [r.id, r.statusType]));
+}
+
+export async function searchOpenIssues(term: string): Promise<IssueCandidate[]> {
+  // Search ranks closed issues alongside open ones, and `state` takes one value, so ask per open state.
+  const groups = await Promise.all(
+    ["started", "unstarted", "backlog"].map((state) => call<{ issues: Raw[] }>("list_issues", { query: term, state, limit: 8, fields: FIELDS })),
+  );
+  return groups
+    .flatMap((g) => g.issues)
+    .slice(0, 8)
+    .map((r) => ({ identifier: r.id, title: r.title, url: r.url, team: teamKey(r.id), project: r.project }));
+}
+
+export async function createIssue(d: IssueDraft): Promise<{ id: string; uuid: string; title: string; url?: string }> {
+  const base = { team: d.team, title: d.title, description: d.description || undefined, assignee: "me", state: d.backlog ? "backlog" : "unstarted", parentId: d.parentId };
+  const extras = { ...(d.project && { project: d.project }), ...(d.label && { labels: [d.label] }) };
+  // The API path drops unknown project/label names; match that by retrying without them.
+  const r = await call<Raw>("save_issue", { ...base, ...extras }).catch((e) => {
+    if (!Object.keys(extras).length) throw e;
+    return call<Raw>("save_issue", base);
+  });
+  return { id: r.id, uuid: r.uuid, title: r.title, url: r.url };
+}
