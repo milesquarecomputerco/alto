@@ -19,7 +19,12 @@ export type Launch = {
   worktreeRemovedAt?: string;
 };
 
-type State = { launches: Record<string, Launch>; instance?: { blockId: string; sessionId: string; pid: number } };
+type State = {
+  launches: Record<string, Launch>;
+  /** Paused issue ID → when it was paused. Its pane is closed and it sits in the Paused section until resumed. */
+  paused?: Record<string, string>;
+  instance?: { blockId: string; sessionId: string; pid: number };
+};
 
 const FILE = join(STATE_DIR, "state.json");
 
@@ -48,5 +53,18 @@ export function markClosed(issue: string) {
   const l = s.launches[issue];
   if (!l) return;
   l.closedAt = new Date().toISOString();
+  writeState(s);
+}
+
+export const pausedIssues = () => new Set(Object.keys(readState().paused ?? {}));
+
+export function setPaused(ids: string[], paused: boolean) {
+  const s = readState();
+  const map = { ...s.paused };
+  for (const id of ids) {
+    if (paused) map[id] ??= new Date().toISOString();
+    else delete map[id];
+  }
+  s.paused = map;
   writeState(s);
 }

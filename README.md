@@ -58,6 +58,8 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `O` | Open the issue's PR (newest) | |
 | `P` | Move the issue to another project in its team (or none) | |
 | `M` | Merge the issue's PR (newest), after a y/n | |
+| `z` | Pause: close its agent and move it to Paused (again to unpause) | Pause the pane's issue; on a paused issue, unpause |
+| `Z` | Show or hide the Paused section | Show or hide the Paused section |
 | `/` | Filter | |
 | `n` | Quick capture: write a note in a panel (type `@` to pick the project; it starts at the project filter, and backspace at the start of the note clears it), Claude files it as a Linear issue in the background. `tab` also starts work on it, like `b` | |
 | `g` | Go-to palette: sessions, tabs, issues | |
@@ -85,6 +87,12 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 3. Opens a tab in the project's Rex session and runs `claude 'Work on <ID>…'`.
 
 The pane is labeled with the issue ID, and its status column follows Claude's own status reports.
+
+## Paused issues
+
+`z` parks an issue you aren't working on right now. alto closes its agent's pane (asking first if the agent is working or waiting on you) and moves the issue to a collapsed **Paused** section at the bottom of Issues, Backlog and Sessions. `Z` shows the section. `enter` on a paused issue unpauses it and resumes its Claude conversation; `z` just unpauses it. The worktree stays as it was.
+
+Pauses are kept in alto's `state.json`, not in Linear, so the issue's status doesn't change. A paused issue that goes Done or Canceled is dropped from Paused.
 
 ## Finished issues
 

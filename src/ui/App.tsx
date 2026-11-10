@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { execa } from "execa";
 import { type Config, projectFor } from "../config.ts";
 import { fetchDoneSince, fetchIssues, fetchTeamProjects, isFinished, type Issue, type Project, setIssueProject } from "../linear.ts";
-import { closeFinishedAgents } from "../autoclose.ts";
+import { closeAgentPane, closeFinishedAgents } from "../autoclose.ts";
 import { cleanupWorktrees, removeStaleWorktree, type StaleWorktree } from "../cleanup.ts";
 import { fetchPRs, mergePR, repoProjects } from "../github.ts";
 import { scanUsage } from "../usage.ts";
@@ -14,13 +14,13 @@ import { type Brief, briefFacts, loadBrief, writeBrief } from "../brief.ts";
 import { BriefView, briefLines } from "./BriefView.tsx";
 import { fetchSeo } from "../seo.ts";
 import { catchUp, type Counts, countFacts, countsLine, factsFor, factsHash, factsText, type LogEntry, loadLog, paceFor, type Period, type PeriodKind, periodOf, shiftPeriod, writeLog } from "../log.ts";
-import { launch, resume, type LaunchMode } from "../launch.ts";
+import { claudeSessionFor, launch, resume, type LaunchMode } from "../launch.ts";
 import * as rex from "../rex.ts";
-import { readState } from "../state.ts";
-import { backlogRows, IssueFooter, IssuesList, issueRows } from "./IssuesList.tsx";
+import { pausedIssues, readState, setPaused } from "../state.ts";
+import { backlogRows, IssueFooter, IssuesList, issueRows, pausedRows } from "./IssuesList.tsx";
 import { filterItems, Palette, type PaletteItem } from "./Palette.tsx";
 import { blockName, primaryBlock, windowName } from "../names.ts";
-import { type IssueOf, linearRows, SESSIONS_BY, SessionsTree, type SessionsBy, staleRows, statusRows, treeRows } from "./SessionsTree.tsx";
+import { type IssueOf, linearRows, pausedTreeRows, SESSIONS_BY, SessionsTree, type SessionsBy, staleRows, statusRows, treeRows } from "./SessionsTree.tsx";
 import { accent, type AgentInfo } from "./theme.tsx";
 import { Header } from "./Header.tsx";
 import { KeysOverlay, keysMaxScroll } from "./KeysOverlay.tsx";
@@ -80,6 +80,10 @@ export function App({ config }: { config: Config }) {
   const [captureStart, setCaptureStart] = useState(config.captureAutoStart);
   /** Issue IDs whose sub-issues are shown. */
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  /** Paused issue IDs (state.json): their panes are closed and they sit in a Paused section until resumed. */
+  const [paused, setPausedIds] = useState<Set<string>>(() => pausedIssues());
+  /** Paused sections start collapsed; Z shows them. */
+  const [showPaused, setShowPaused] = useState(false);
   /** Issue identifiers marked with x; enter/S launches all of them. */
   const [marked, setMarked] = useState<Set<string>>(new Set());
   const [paletteCursor, setPaletteCursor] = useState(0);
@@ -151,6 +155,10 @@ export function App({ config }: { config: Config }) {
     try {
       fresh = await fetchIssues();
       setIssues(fresh);
+      // A paused issue that left the open list (done, canceled) has nothing to come back to.
+      const open = new Set(fresh.flatMap((i) => [i.identifier, ...i.children.map((c) => c.identifier)]));
+      const gone = [...pausedIssues()].filter((id) => !open.has(id));
+      if (gone.length) (setPaused(gone, false), setPausedIds(pausedIssues()));
       if (config.autoCloseDone) {
         const closed = await closeFinishedAgents(agentsRef.current, treeRef.current, fresh).catch(() => []);
         if (closed.length) say(`Closed ${closed.join(", ")}: done in Linear (enter on it in Today to resume)`, "green");
@@ -308,7 +316,13 @@ export function App({ config }: { config: Config }) {
       (i) => (!project || projectOf(i) === project) && (!f || [i, ...i.children].some((x) => `${x.identifier} ${x.title} ${projectOf(i)}`.toLowerCase().includes(f))),
     );
   }, [tabIssues, filter, project, projectOf]);
-  const iRows = useMemo(() => (tab === "backlog" ? backlogRows : issueRows)(visibleIssues, expanded), [visibleIssues, tab, expanded]);
+  const iRows = useMemo(
+    () => [
+      ...(tab === "backlog" ? backlogRows : issueRows)(visibleIssues.filter((i) => !paused.has(i.identifier)), expanded),
+      ...pausedRows(visibleIssues.flatMap((i) => [i, ...i.children]).filter((i) => paused.has(i.identifier)), showPaused, expanded),
+    ],
+    [visibleIssues, tab, expanded, paused, showPaused],
+  );
   const stats = useMemo(
     () => (statsData?.range === statsRange ? buildStats(config, statsRange, statsData.input, issues, projectOf) : null),
     [statsData, statsRange, config, issues, projectOf],
@@ -404,8 +418,9 @@ export function App({ config }: { config: Config }) {
     const panes = sessionsBy === "linear" ? linearRows(sessions, issueOf, claudeOnly) : (sessionsBy === "status" ? statusRows : treeRows)(sessions, claudeOnly);
     // Stale worktrees aren't panes: hidden when showing only Claude panes.
     const worktrees = claudeOnly ? [] : staleRows(sessionFilter ? stale.filter((w) => w.project === sessionFilter) : stale);
-    return [...panes, ...worktrees];
-  }, [tree, sessionsBy, sessionFilter, issueOf, claudeOnly, stale]);
+    const pausedList = issues.flatMap((i) => [i, ...i.children]).filter((i) => paused.has(i.identifier) && (!sessionFilter || projectOf(i) === sessionFilter));
+    return [...panes, ...pausedTreeRows(pausedList, projectOf, showPaused), ...worktrees];
+  }, [tree, sessionsBy, sessionFilter, issueOf, claudeOnly, stale, issues, paused, projectOf, showPaused]);
 
   // Keep cursors in range and off group headers as data changes.
   useEffect(() => {
@@ -460,16 +475,53 @@ export function App({ config }: { config: Config }) {
   const jump = (sessionId: string, windowId?: string, blockId?: string, label = "Jumping") =>
     run(label, () => rex.jumpTo(sessionId, windowId, blockId));
 
+  const updatePaused = (ids: string[], on: boolean) => {
+    setPaused(ids, on);
+    setPausedIds(pausedIssues());
+  };
+
+  /** Finished issues, and paused ones with a recorded Claude session, reopen their old conversation instead of starting over. */
+  const resumable = (issue: Issue) => {
+    if (isFinished(issue.state.type)) return true;
+    const prev = paused.has(issue.identifier) && readState().launches[issue.identifier];
+    return !!prev && !!claudeSessionFor(prev);
+  };
+
+  /**
+   * Closes the issue's agent pane and moves it to the Paused section; on a paused issue, moves it back.
+   * Closing a working or waiting agent asks first. Its conversation is kept: enter resumes it.
+   */
+  const togglePause = (issue: Issue) => {
+    const id = issue.identifier;
+    if (paused.has(id)) return (updatePaused([id], false), say(`Unpaused ${id}`, "green"));
+    const agent = agents.get(id);
+    const pause = async () => {
+      if (agent?.block) await closeAgentPane(agent, treeRef.current);
+      updatePaused([id], true);
+    };
+    const state = agent?.block?.status?.state;
+    if (state === "working" || state === "blocked") {
+      setConfirm({ message: `${id}'s agent is ${state === "working" ? "working" : "waiting on you"}. Close it and pause?`, label: `Pausing ${id}`, run: pause });
+      return setMode("confirm");
+    }
+    return void run(`Pausing ${id}`, pause);
+  };
+
   /** `focus: false` launches in the background and stays on alto. */
   const openIssue = (issue: Issue, mode: LaunchMode, focus = true) => {
     const agent = agents.get(issue.identifier);
+    const resuming = resumable(issue);
+    // Unpaused only once the launch actually runs (run skips it while another is in flight).
+    const unpause = () => paused.has(issue.identifier) && updatePaused([issue.identifier], false);
     if (agent?.sessionId) {
       if (!focus) return say(`${issue.identifier} is already running`, "yellow");
+      unpause();
       return jump(agent.sessionId, agent.windowId, agent.block?.blockId, `Focusing ${issue.identifier}`);
     }
-    // A finished issue reopens its old conversation rather than starting over (and moving it back to In Progress).
-    if (isFinished(issue.state.type)) return run(`Resuming ${issue.identifier}`, async () => (await resume(issue, config, mode, focus)).warning);
+    // Resuming doesn't move the issue back to In Progress.
+    if (resuming) return run(`Resuming ${issue.identifier}`, async () => (unpause(), (await resume(issue, config, mode, focus)).warning));
     return run(`Launching ${issue.identifier}`, async () => {
+      unpause();
       const { warning } = await launch(issue, config, mode, focus);
       // Launch moved it to In Progress; refetch now rather than on the next 60s poll.
       void refreshIssues();
@@ -489,14 +541,16 @@ export function App({ config }: { config: Config }) {
     const running = list.filter((i) => agents.has(i.identifier)).map((i) => i.identifier);
     const todo = list.filter((i) => !agents.has(i.identifier));
     if (!todo.length) return say(`Already running: ${running.join(", ")}`, "yellow");
+    const resumes = new Set(todo.filter(resumable).map((i) => i.identifier));
     return run(`Launching ${todo.length} issue${todo.length > 1 ? "s" : ""}`, async () => {
+      updatePaused(list.map((i) => i.identifier), false);
       const failed: string[] = [];
       const warnings: string[] = [];
       for (const [n, issue] of todo.entries()) {
         say(`Launching ${n + 1}/${todo.length}: ${issue.identifier}…`, "cyan");
         const focus = !background && n === todo.length - 1;
         try {
-          const r = isFinished(issue.state.type) ? await resume(issue, config, mode, focus) : await launch(issue, config, mode, focus);
+          const r = resumes.has(issue.identifier) ? await resume(issue, config, mode, focus) : await launch(issue, config, mode, focus);
           if (r.warning) warnings.push(r.warning);
         } catch (e) {
           failed.push(`${issue.identifier} (${(e as Error).message})`);
@@ -770,6 +824,8 @@ export function App({ config }: { config: Config }) {
       return;
     }
 
+    if (input === "Z" && (tab === "issues" || tab === "backlog" || tab === "sessions")) return setShowPaused((v) => !v);
+
     if (tab !== "sessions") {
       if (down) return moveIssue(1);
       if (up) return moveIssue(-1);
@@ -788,6 +844,7 @@ export function App({ config }: { config: Config }) {
       if (input === " " || input === "e") return toggleExpanded();
       if (input === "o") return void execa("open", [selectedIssue.url]);
       if (input === "P") return void pickProject(selectedIssue);
+      if (input === "z") return togglePause(selectedIssue);
       if (input === "O") {
         const pr = selectedIssue.prUrls[0];
         return pr ? void execa("open", [pr]) : say(`${selectedIssue.identifier} has no linked PR`, "yellow");
@@ -829,6 +886,13 @@ export function App({ config }: { config: Config }) {
       return setTreeCursor(0);
     }
     if (!row || row.kind === "group") return;
+    if (row.kind === "paused") {
+      if (key.return) return void openIssue(row.issue, "tab");
+      if (input === "S") return void openIssue(row.issue, "split");
+      if (input === "z") return togglePause(row.issue);
+      if (input === "o") return void execa("open", [row.issue.url]);
+      return;
+    }
     if (row.kind === "worktree") {
       if (input !== "x") return;
       const w = row.worktree;
@@ -843,6 +907,14 @@ export function App({ config }: { config: Config }) {
         },
       });
       return setMode("confirm");
+    }
+    if (input === "z" && row.kind !== "session") {
+      // A split tab's row stands for the whole tab; pause one of its panes instead.
+      const block = row.kind === "block" ? row.block : row.window.blocks.length === 1 ? row.window.blocks[0] : undefined;
+      const pane = issueOf(block);
+      if (!pane) return say(block ? "Only issue agents can be paused" : "Pick a pane in this tab to pause", "yellow");
+      if (!pane.issue) return say(`${pane.identifier} isn't in your open issues`, "yellow");
+      return togglePause(pane.issue);
     }
     if (key.return) {
       if (row.kind === "session") return void jump(row.session.sessionId, undefined, undefined, `Jumping to ${row.session.label}`);
@@ -922,12 +994,12 @@ export function App({ config }: { config: Config }) {
                 ? `${todaySummary(dRows)} · enter launch/focus or open PR · o open · ←→ brief`
                 : "Loading…"
             : tab === "sessions"
-            ? `${sessionFilter ?? `${tree.length} sessions`} · ←→ session · s group by status/linear/session · c Claude only · enter jump · x close/remove`
+            ? `${sessionFilter ?? `${tree.length} sessions`} · ←→ session · s group by status/linear/session · c Claude only · enter jump · x close/remove · z pause · Z paused`
             : loading
               ? "Loading Linear…"
               : marked.size
               ? `${marked.size} marked · enter launch all · S split all · b launch all in background · x unmark · esc clear`
-              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · ←→ project · space sub-issues · enter launch/focus · S split · b background · x mark · o open · O open PR · P project · / filter`
+              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · ←→ project · space sub-issues · enter launch/focus · S split · b background · x mark · z pause · Z paused · o open · O open PR · P project · / filter`
         }
       />
       <Box flexDirection="column" height={listHeight} marginTop={1}>
@@ -996,6 +1068,8 @@ export function App({ config }: { config: Config }) {
           })()
         ) : tab !== "sessions" ? (
           <IssueFooter issue={selectedIssue} agent={selectedIssue && agents.get(selectedIssue.identifier)} project={selectedIssue && projectOf(selectedIssue)} />
+        ) : treeRow?.kind === "paused" ? (
+          <IssueFooter issue={treeRow.issue} project={treeRow.project} />
         ) : treeRow?.kind === "worktree" ? (
           <Text color="gray">
             {treeRow.worktree.path}

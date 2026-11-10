@@ -53,8 +53,11 @@ export function AgentBadge({ agent }: { agent?: AgentInfo }) {
   return <Text color={g?.color ?? "gray"}>{g ? `${g.char} ${g.label}` : "○ open"}</Text>;
 }
 
+/** Icon for the Paused section in Issues and Sessions. */
+export const PAUSED_GLYPH: Glyph = { char: "‖", color: "gray" };
+
 /** Section title; `gap` adds a blank line above (skipped at the top of the list). */
-export function GroupHeader({ name, count, glyph, color = "gray", gap }: { name: string; count: number; glyph?: Glyph; color?: string; gap: boolean }) {
+export function GroupHeader({ name, count, glyph, color = "gray", hint, gap }: { name: string; count: number; glyph?: Glyph; color?: string; hint?: string; gap: boolean }) {
   return (
     <Box marginTop={gap ? 1 : 0}>
       <Text>{"  "}</Text>
@@ -63,6 +66,7 @@ export function GroupHeader({ name, count, glyph, color = "gray", gap }: { name:
         {name}
       </Text>
       <Text dimColor> {count}</Text>
+      {hint && <Text dimColor>  · {hint}</Text>}
     </Box>
   );
 }

@@ -24,12 +24,18 @@ export async function closeFinishedAgents(agents: Map<string, AgentInfo>, tree: 
     if (block.status?.state === "working" || block.status?.state === "blocked") continue;
     if (block.blockId === rex.currentBlock()) continue;
 
-    const window = tree.find((s) => s.sessionId === agent.sessionId)?.windows.find((w) => w.windowId === agent.windowId);
-    // Close the whole tab when the agent is its only pane; otherwise keep its neighbors (e.g. a dev server).
-    if (window && window.blocks.length === 1) await rex.closeWindow(agent.sessionId, window.windowId);
-    else await rex.closeBlock(agent.sessionId, block.blockId);
+    await closeAgentPane(agent, tree);
     markClosed(id);
     closed.push(id);
   }
   return closed;
+}
+
+/** Closes an agent's tab when it's the tab's only pane; otherwise just the pane, keeping neighbors (e.g. a dev server). */
+export async function closeAgentPane(agent: AgentInfo, tree: rex.RexSession[]) {
+  const { sessionId, block } = agent;
+  if (!sessionId || !block) return;
+  const window = tree.find((s) => s.sessionId === sessionId)?.windows.find((w) => w.windowId === agent.windowId);
+  if (window && window.blocks.length === 1) await rex.closeWindow(sessionId, window.windowId);
+  else await rex.closeBlock(sessionId, block.blockId);
 }

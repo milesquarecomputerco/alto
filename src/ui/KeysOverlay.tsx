@@ -39,6 +39,8 @@ export const KEY_SECTIONS: Section[] = [
       ["O", "open PR"],
       ["P", "move to another project"],
       ["M", "merge PR"],
+      ["z", "pause: close agent, move to Paused"],
+      ["Z", "show or hide Paused"],
       ["/", "filter"],
       ["← → / h l", "filter by project"],
     ],
@@ -49,6 +51,8 @@ export const KEY_SECTIONS: Section[] = [
     keys: [
       ["enter", "jump to session, tab, pane"],
       ["x", "close tab/pane, remove worktree"],
+      ["z", "pause or unpause the pane's issue"],
+      ["Z", "show or hide Paused"],
       ["s", "group by status/Linear/session"],
       ["c", "Claude Code panes only"],
       ["← → / h l", "filter by session"],

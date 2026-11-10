@@ -1,9 +1,10 @@
 import { Box, Text } from "ink";
 import type { Issue } from "../linear.ts";
-import { accent, AgentBadge, type AgentInfo, BADGE_W, fitWidth, fmtDate, type Glyph, GroupHeader, selectedBg, stateGlyph, truncate, visibleRange } from "./theme.tsx";
+import { accent, AgentBadge, type AgentInfo, BADGE_W, fitWidth, fmtDate, type Glyph, GroupHeader, PAUSED_GLYPH, selectedBg, stateGlyph, truncate, visibleRange } from "./theme.tsx";
 
 export type IssueRow =
-  | { kind: "group"; name: string; count: number; glyph?: Glyph }
+  /** `hint` follows the count, e.g. how to open the collapsed Paused section. */
+  | { kind: "group"; name: string; count: number; glyph?: Glyph; hint?: string }
   /** `parent` is set on sub-issue rows shown under an expanded issue. */
   | { kind: "issue"; issue: Issue; parent?: Issue };
 
@@ -34,6 +35,13 @@ export function issueRows(issues: Issue[], expanded: Set<string>): IssueRow[] {
     (a, b) => stateRank(a.state) - stateRank(b.state) || linearOrder(a, b),
   );
   return grouped(sorted, (i) => i.state.name, expanded, (i) => stateGlyph(i.state));
+}
+
+/** Paused issues as one section below the rest, collapsed unless `open`. */
+export function pausedRows(issues: Issue[], open: boolean, expanded: Set<string>): IssueRow[] {
+  if (!issues.length) return [];
+  const rows = open ? grouped([...issues].sort(linearOrder), () => "Paused", expanded).slice(1) : [];
+  return [{ kind: "group", name: "Paused", count: issues.length, glyph: PAUSED_GLYPH, hint: open ? "Z hide" : "Z show" }, ...rows];
 }
 
 /** Backlog grouped by priority, so what's next is at the top. */
@@ -89,7 +97,7 @@ export function IssuesList({ rows, cursor, height, width, agents, projectOf, sho
       {rows.slice(offset, end).map((row, i) => {
         const selected = offset + i === cursor;
         if (row.kind === "group")
-          return <GroupHeader key={`g-${row.name}`} name={row.name} count={row.count} glyph={icons ? row.glyph : undefined} gap={i > 0} />;
+          return <GroupHeader key={`g-${row.name}`} name={row.name} count={row.count} glyph={icons ? row.glyph : undefined} hint={row.hint} gap={i > 0} />;
         const { issue, parent } = row;
         const done = issue.state.type === "completed" || issue.state.type === "canceled";
         if (parent)

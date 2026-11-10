@@ -3,16 +3,18 @@ import type { StaleWorktree } from "../cleanup.ts";
 import type { Issue } from "../linear.ts";
 import { blockName, isClaude, primaryBlock, windowName } from "../names.ts";
 import type { RexBlock, RexSession, RexWindow } from "../rex.ts";
-import { stateRank } from "./IssuesList.tsx";
-import { AgentBadge, agentGlyph, BADGE_W, type Glyph, GroupHeader, selectedBg, stateGlyph, truncate, visibleRange } from "./theme.tsx";
+import { linearOrder, stateRank } from "./IssuesList.tsx";
+import { AgentBadge, agentGlyph, BADGE_W, type Glyph, GroupHeader, PAUSED_GLYPH, selectedBg, stateGlyph, truncate, visibleRange } from "./theme.tsx";
 
 /** `flat` rows belong to the grouped views: no tab number, session shown in its own column. */
 export type TreeRow =
-  | { kind: "group"; name: string; count: number; glyph?: Glyph }
+  | { kind: "group"; name: string; count: number; glyph?: Glyph; hint?: string }
   | { kind: "session"; session: RexSession; tabs: number }
   | { kind: "window"; session: RexSession; window: RexWindow; index: number; flat?: boolean }
   | { kind: "block"; session: RexSession; window: RexWindow; block: RexBlock; flat?: boolean }
-  | { kind: "worktree"; worktree: StaleWorktree };
+  | { kind: "worktree"; worktree: StaleWorktree }
+  /** A paused issue: no pane, listed so it can be resumed (enter) or unpaused (z). */
+  | { kind: "paused"; issue: Issue; project: string };
 
 export type SessionsBy = "status" | "linear" | "session";
 export const SESSIONS_BY: SessionsBy[] = ["status", "linear", "session"];
@@ -114,6 +116,13 @@ export function staleRows(stale: StaleWorktree[]): TreeRow[] {
   return [{ kind: "group", name: "Stale worktrees", count: rows.length, glyph: NO_GLYPH }, ...rows];
 }
 
+/** Paused issues as a section below the panes, collapsed unless `open`. */
+export function pausedTreeRows(issues: Issue[], projectOf: (i: Issue) => string, open: boolean): TreeRow[] {
+  if (!issues.length) return [];
+  const rows = open ? [...issues].sort(linearOrder).map((issue) => ({ kind: "paused" as const, issue, project: projectOf(issue) })) : [];
+  return [{ kind: "group", name: "Paused", count: issues.length, glyph: PAUSED_GLYPH, hint: open ? "Z hide" : "Z show" }, ...rows];
+}
+
 const LINEAR_W = 24;
 const SESSION_W = 20;
 const IDLE_W = 13;
@@ -152,7 +161,31 @@ export function SessionsTree({ rows, cursor, height, width, showSession, issueOf
         const selected = offset + i === cursor;
         const pre = selected ? "› " : "  ";
         if (row.kind === "group")
-          return <GroupHeader key={`g-${row.name}`} name={row.name} count={row.count} glyph={icons ? row.glyph : undefined} gap={i > 0} />;
+          return <GroupHeader key={`g-${row.name}`} name={row.name} count={row.count} glyph={icons ? row.glyph : undefined} hint={row.hint} gap={i > 0} />;
+        if (row.kind === "paused") {
+          const { issue } = row;
+          return (
+            <Box key={`p-${issue.id}`} width={width} backgroundColor={selected ? selectedBg : undefined}>
+              <Text bold={selected}>
+                {pre}
+                {"  "}
+                {truncate(issue.title, width - EDGE_W - 2 - (showSession ? SESSION_W : 0) - LINEAR_W - BADGE_W)}
+              </Text>
+              <Box flexGrow={1} />
+              {showSession && (
+                <Box width={SESSION_W}>
+                  <Text color="gray">{truncate(row.project, SESSION_W - 1)}</Text>
+                </Box>
+              )}
+              <Box width={LINEAR_W}>
+                <LinearCell pane={{ identifier: issue.identifier, issue }} />
+              </Box>
+              <Box width={BADGE_W}>
+                <Text color={PAUSED_GLYPH.color}>{PAUSED_GLYPH.char} paused</Text>
+              </Box>
+            </Box>
+          );
+        }
         if (row.kind === "worktree") {
           const w = row.worktree;
           return (
