@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execa } from "execa";
 import { type Config, expandHome, projectFor } from "./config.ts";
-import { type Issue, markInProgress } from "./linear.ts";
+import { type Issue, isFinished, markInProgress } from "./linear.ts";
 import { prompt } from "./prompts.ts";
 import * as rex from "./rex.ts";
 import { readState, saveLaunch, type Launch } from "./state.ts";
@@ -178,7 +178,9 @@ export async function resume(issue: Issue, config: Config, mode: LaunchMode, foc
 
   const command = withSetup(project.setup, rebuilt, `claude --resume ${claudeSession}${task ? ` ${shellQuote(task)}` : ""}`);
   const { target, warning } = await openAgentPane(issue, project.session, repo, prev.worktree, mode, command, focus);
-  const record: Launch = { ...prev, url: issue.url, ...target, claudeSession, closedAt: undefined, worktreeRemovedAt: undefined };
+  // Opened on a done issue: autoclose would shut it on the next poll.
+  const keepOpen = isFinished(issue.state.type) || undefined;
+  const record: Launch = { ...prev, url: issue.url, ...target, claudeSession, closedAt: undefined, worktreeRemovedAt: undefined, keepOpen };
   saveLaunch(record);
   return { launch: record, warning };
 }

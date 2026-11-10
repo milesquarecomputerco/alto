@@ -17,6 +17,8 @@ export type Launch = {
   closedAt?: string;
   /** Set when alto removed the issue's worktree after it finished; resume recreates it */
   worktreeRemovedAt?: string;
+  /** Opened on an already finished issue, so autoclose leaves it open. Cleared if the issue reopens. */
+  keepOpen?: boolean;
 };
 
 type State = {
@@ -53,6 +55,14 @@ export function markClosed(issue: string) {
   const l = s.launches[issue];
   if (!l) return;
   l.closedAt = new Date().toISOString();
+  writeState(s);
+}
+
+export function clearKeepOpen(issues: string[]) {
+  const s = readState();
+  const hits = issues.filter((id) => s.launches[id]?.keepOpen);
+  if (!hits.length) return;
+  for (const id of hits) delete s.launches[id]!.keepOpen;
   writeState(s);
 }
 

@@ -2,18 +2,21 @@ import type { Config } from "./config.ts";
 import { teardownWorktree } from "./devservers.ts";
 import { fetchStateTypes, isFinished, type Issue } from "./linear.ts";
 import * as rex from "./rex.ts";
-import { markClosed, readState } from "./state.ts";
+import { clearKeepOpen, markClosed, readState } from "./state.ts";
 import type { AgentInfo } from "./ui/theme.tsx";
 
 /**
  * Closes agent panes whose issue is Done or Canceled. Returns the issue IDs it closed.
  *
  * Only agents whose issue dropped out of the active list are looked up, so this costs nothing while
- * every agent's issue is still open. Agents still working or waiting on you are left alone until they settle.
+ * every agent's issue is still open. Agents still working or waiting on you are left alone until they settle, and
+ * agents opened on an already finished issue stay open until it reopens and finishes again.
  */
 export async function closeFinishedAgents(config: Config, agents: Map<string, AgentInfo>, tree: rex.RexSession[], active: Issue[]): Promise<string[]> {
   const activeIds = new Set(active.flatMap((i) => [i.identifier, ...i.children.map((c) => c.identifier)]));
-  const candidates = [...agents.keys()].filter((id) => !activeIds.has(id));
+  clearKeepOpen([...agents.keys()].filter((id) => activeIds.has(id)));
+  const launches = readState().launches;
+  const candidates = [...agents.keys()].filter((id) => !activeIds.has(id) && !launches[id]?.keepOpen);
   if (!candidates.length) return [];
 
   const states = await fetchStateTypes(candidates);
