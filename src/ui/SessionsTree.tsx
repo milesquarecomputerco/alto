@@ -27,7 +27,7 @@ const NO_GLYPH: Glyph = { char: "·", color: "gray" };
 
 const STATUS_GROUPS = [
   { state: "blocked", name: "Needs input" },
-  { state: "done", name: "Needs review" }, // agent finished responding
+  { state: "done", name: "Replied" }, // agent finished responding
   { state: "working", name: "Working" },
   { state: "error", name: "Error" },
   { state: "idle", name: "Idle" },

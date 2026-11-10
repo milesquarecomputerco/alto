@@ -35,12 +35,12 @@ export function stateGlyph(state: { type: string; name: string; color?: string }
 const AGENT_GLYPHS: Record<string, Glyph & { label: string }> = {
   working: { char: "●", color: "yellow", label: "working" },
   blocked: { char: "◆", color: "magenta", label: "needs input" },
-  done: { char: "✓", color: "green", label: "needs review" },
+  done: { char: "◉", color: "green", label: "replied" }, // not "done"/"review": those are Linear statuses
   error: { char: "✗", color: "red", label: "error" },
   idle: { char: "○", color: "gray", label: "idle" },
 };
 
-/** Fits the widest badge ("✓ needs review") plus a 1-char gap so labels never wrap. */
+/** Fits the widest badge ("◆ needs input") plus a 1-char gap so labels never wrap. */
 export const BADGE_W = Math.max(...Object.values(AGENT_GLYPHS).map((g) => g.char.length + 1 + g.label.length)) + 1;
 
 /** Icon for an agent status; unknown or missing → open/other. */
