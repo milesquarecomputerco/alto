@@ -4,7 +4,7 @@ What a Claude Code session launched from a Linear issue should give you beyond t
 
 ## Shortcuts: Rex key bindings (built)
 
-`rex/alto.lua` binds five keys that act on the focused agent pane. alto labels each agent pane with its issue ID and records its worktree and issue URL in `state.json`, so the Lua action can find everything from the pane alone.
+`rex/alto.lua` binds six keys that act on the focused agent pane. alto labels each agent pane with its issue ID and records its worktree and issue URL in `state.json`, so the Lua action can find everything from the pane alone.
 
 | Key | Action |
 |---|---|
@@ -13,6 +13,7 @@ What a Claude Code session launched from a Linear issue should give you beyond t
 | `cmd+shift+e` | Open the worktree with `editor` from the config (Finder if unset) |
 | `cmd+shift+g` | lazygit in a split to the right of the agent; `q` closes it |
 | `cmd+shift+option+g` | lazygit in a floating layer over the tab; `q` closes it |
+| `cmd+shift+m` | Merge the branch's PR in a popup, after a y/N. Squash if the repo allows it, else merge, else rebase. Deletes the remote branch |
 
 They're also in Rex's command palette under **Alto**. In any other pane they log a warning and do nothing.
 
@@ -31,7 +32,7 @@ Gotchas found while building it:
 
 ## Status line
 
-`bin/alto-statusline` prints `SIDE-35 · ⌘⇧ i issue · r PR · e editor · g lazygit` for an alto agent, nothing otherwise. `~/.claude/statusline-command.sh` (global) adds it as a dim third line.
+`bin/alto-statusline` prints `SIDE-35 · ⌘⇧ i issue · r PR · e editor · g lazygit · m merge` for an alto agent, nothing otherwise. `~/.claude/statusline-command.sh` (global) adds it as a dim third line.
 
 - It matches the launch whose `blockId` is `$REX_BLOCK`. Rex sets that in every pane and Claude Code passes its env to the status line command, so the hint shows exactly where the Rex keys work. Falls back to the launch's `claudeSession` matching the status line's `session_id`.
 - Plain `sh` + `jq`: the status line reruns often, and starting `tsx` each time is too slow.

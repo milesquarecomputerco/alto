@@ -38,6 +38,7 @@ export const KEY_SECTIONS: Section[] = [
       ["o", "open in Linear"],
       ["O", "open PR"],
       ["P", "move to another project"],
+      ["M", "merge PR"],
       ["/", "filter"],
       ["← → / h l", "filter by project"],
     ],
@@ -102,6 +103,7 @@ export const KEY_SECTIONS: Section[] = [
       ["cmd+shift+e", "open worktree in editor"],
       ["cmd+shift+g", "lazygit in a split"],
       ["cmd+shift+option+g", "lazygit popup"],
+      ["cmd+shift+m", "merge PR"],
     ],
   },
 ];

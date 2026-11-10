@@ -15,4 +15,4 @@ issue=$(jq -r --arg block "${REX_BLOCK:-}" --arg session "${1:-}" '
   | first | .issue // empty' "$state" 2>/dev/null)
 [ -n "$issue" ] || exit 0
 
-printf '%s · ⌘⇧ i issue · r PR · e editor · g lazygit' "$issue"
+printf '%s · ⌘⇧ i issue · r PR · e editor · g lazygit · m merge' "$issue"

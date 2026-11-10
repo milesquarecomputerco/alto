@@ -243,6 +243,48 @@ rex.action{
   end),
 }
 
+-- Shows the branch's PR and merges it after a y/N. Squash when the repo allows it, else merge, else rebase.
+-- Deletes the remote branch itself: `gh pr merge --delete-branch` checks out main, which fails in a worktree.
+-- The local branch and worktree are left to alto's cleanup.
+local MERGE_SCRIPT = [[
+cd "$1" || exit 1
+done_() { printf '\n%s\n\npress enter to close' "$1"; read -r _; exit 0; }
+pr=$(gh pr view --json number,title,state,url,mergeStateStatus -q '"#\(.number) \(.title)\n\(.url)\n\(.state) · \(.mergeStateStatus)"' 2>&1) || done_ "No PR for this branch. $pr"
+printf '%s\n\n' "$pr"
+case "$pr" in *"OPEN ·"*) ;; *) done_ "PR isn't open." ;; esac
+method=$(gh repo view --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed \
+  -q 'if .squashMergeAllowed then "squash" elif .mergeCommitAllowed then "merge" else "rebase" end')
+printf 'Merge (%s)? [y/N] ' "$method"; read -r answer
+case "$answer" in y|Y) ;; *) done_ "Not merged." ;; esac
+gh pr merge "--$method" || done_ "Merge failed."
+branch=$(git branch --show-current)
+[ "$(gh repo view --json deleteBranchOnMerge -q .deleteBranchOnMerge)" = true ] \
+  || gh api -X DELETE "repos/{owner}/{repo}/git/refs/heads/$branch" >/dev/null 2>&1 \
+  || echo "Couldn't delete the remote branch."
+done_ "Merged."
+]]
+
+rex.action{
+  name = "alto_issue_merge",
+  title = "Alto: Merge Issue's PR",
+  category = "Alto",
+  keywords = "alto merge pull request pr github",
+  run = with_launch("alto_issue_merge", function(l, _, ctx, window_id)
+    local _, err = rex.call("session.new_layer", {
+      session_id = ctx.session_id,
+      window_id = window_id,
+      bounds = { 0.2, 0.3, 0.6, 0.4 },
+      focus = true,
+      layout = { block = { flavor = "com.superlogical.terminal.shell", label = "merge", options = {
+        cwd = l.worktree,
+        command = { "/bin/sh", "-c", BREW_PATH .. MERGE_SCRIPT, "sh", l.worktree },
+      } } },
+    })
+    if err then rex.log("warn", "alto_issue_merge: " .. tostring(err)) end
+  end),
+}
+
+rex.bind("cmd+shift+m", "alto_issue_merge")
 rex.bind("cmd+shift+i", "alto_issue_open")
 rex.bind("cmd+shift+r", "alto_issue_pr")
 rex.bind("cmd+shift+e", "alto_issue_worktree")

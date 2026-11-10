@@ -33,7 +33,7 @@ echo 'require("alto")' >> ~/.config/rex/init.lua
 rex config reload
 ```
 
-Optional: show the issue ID and these keys in an agent's Claude Code status line (`SIDE-35 · ⌘⇧ i issue · r PR · e editor · g lazygit`). Link the helper, then call it from your status line script with the session ID from its stdin:
+Optional: show the issue ID and these keys in an agent's Claude Code status line (`SIDE-35 · ⌘⇧ i issue · r PR · e editor · g lazygit · m merge`). Link the helper, then call it from your status line script with the session ID from its stdin:
 
 ```sh
 ln -s "$PWD/bin/alto-statusline" ~/.local/bin/alto-statusline
@@ -57,6 +57,7 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `o` | Open in Linear | |
 | `O` | Open the issue's PR (newest) | |
 | `P` | Move the issue to another project in its team (or none) | |
+| `M` | Merge the issue's PR (newest), after a y/n | |
 | `/` | Filter | |
 | `n` | Quick capture: write a note in a panel (type `@` to pick the project; it starts at the project filter, and backspace at the start of the note clears it), Claude files it as a Linear issue in the background. `tab` also starts work on it, like `b` | |
 | `g` | Go-to palette: sessions, tabs, issues | |
@@ -72,6 +73,7 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `cmd+p` / `cmd+enter` / `ctrl+0` / `hyper+1` | (in Rex) back to alto | |
 | `cmd+t` | (in Rex) new tab in the session's project repo; a normal new tab in other sessions | |
 | `cmd+shift+i` / `r` / `e` / `g` | (in an agent pane) open its issue, its PR, its worktree in your editor, or lazygit in a split beside it | |
+| `cmd+shift+m` | (in an agent pane) merge its PR, after showing it and asking y/N | |
 | `cmd+shift+option+g` | (in an agent pane) lazygit in a popup | |
 
 ## Launching
@@ -140,7 +142,7 @@ With `LINEAR_API_KEY` set, alto uses Linear's GraphQL API. Without it, it goes t
 
 - Linear's manual order within a priority (issues sort by last update instead)
 - Status colors (alto's defaults are used)
-- PR links on issues (the PR count, `O`)
+- PR links on issues (the PR count, `O`, `M`)
 - Sub-issue progress counts only sub-issues assigned to you that are open or closed in the last 30 days
 
 ## Config

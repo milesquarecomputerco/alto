@@ -5,7 +5,7 @@ import { type Config, projectFor } from "../config.ts";
 import { fetchDoneSince, fetchIssues, fetchTeamProjects, isFinished, type Issue, type Project, setIssueProject } from "../linear.ts";
 import { closeFinishedAgents } from "../autoclose.ts";
 import { cleanupWorktrees, removeStaleWorktree, type StaleWorktree } from "../cleanup.ts";
-import { fetchPRs, repoProjects } from "../github.ts";
+import { fetchPRs, mergePR, repoProjects } from "../github.ts";
 import { scanUsage } from "../usage.ts";
 import { buildStats, type Metric, RANGES, rangeStart, type StatsInput, type StatsRange } from "../stats.ts";
 import { METRICS, type StatsGroup, StatsFooter, statsRows, StatsView } from "./StatsView.tsx";
@@ -791,6 +791,21 @@ export function App({ config }: { config: Config }) {
       if (input === "O") {
         const pr = selectedIssue.prUrls[0];
         return pr ? void execa("open", [pr]) : say(`${selectedIssue.identifier} has no linked PR`, "yellow");
+      }
+      if (input === "M") {
+        const pr = selectedIssue.prUrls[0];
+        if (!pr) return say(`${selectedIssue.identifier} has no linked PR`, "yellow");
+        const id = selectedIssue.identifier;
+        setConfirm({
+          message: `Merge ${id}'s PR #${pr.split("/").pop()}?`,
+          label: `Merging ${id}'s PR`,
+          run: async () => {
+            const warning = await mergePR(pr);
+            void refreshIssues();
+            return warning;
+          },
+        });
+        return setMode("confirm");
       }
       return;
     }

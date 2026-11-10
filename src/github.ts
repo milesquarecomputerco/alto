@@ -115,3 +115,26 @@ export async function fetchPRActivity(config: Config, start: Date, end: Date): P
     merged: data.merged.nodes.map(toPR).filter((p) => inRange(p.mergedAt)),
   };
 }
+
+/**
+ * Merges a PR by URL: squash if the repo allows it, else merge, else rebase. Returns a warning when it didn't merge cleanly.
+ * Deletes the remote branch itself (unless the repo does on merge); `--delete-branch` would also touch the local branch,
+ * which is checked out in the issue's worktree. alto's cleanup removes that later.
+ */
+export async function mergePR(url: string): Promise<string | void> {
+  const [, repo, number] = url.match(/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/) ?? [];
+  if (!repo || !number) return `Not a GitHub PR URL: ${url}`;
+  const view = async (args: string[]) => JSON.parse((await execa("gh", args, { timeout: 15_000 })).stdout);
+  const [pr, settings] = await Promise.all([
+    view(["pr", "view", url, "--json", "state,headRefName"]) as Promise<{ state: string; headRefName: string }>,
+    view(["repo", "view", repo, "--json", "squashMergeAllowed,mergeCommitAllowed,deleteBranchOnMerge"]) as Promise<{
+      squashMergeAllowed: boolean; mergeCommitAllowed: boolean; deleteBranchOnMerge: boolean;
+    }>,
+  ]);
+  if (pr.state !== "OPEN") return `PR #${number} is ${pr.state.toLowerCase()}`;
+  const method = settings.squashMergeAllowed ? "--squash" : settings.mergeCommitAllowed ? "--merge" : "--rebase";
+  await execa("gh", ["pr", "merge", url, method], { timeout: 60_000 });
+  if (settings.deleteBranchOnMerge) return;
+  const del = await execa("gh", ["api", "-X", "DELETE", `repos/${repo}/git/refs/heads/${pr.headRefName}`], { reject: false });
+  if (del.exitCode) return `Merged #${number}; couldn't delete branch ${pr.headRefName}`;
+}
