@@ -47,7 +47,20 @@ export function Header<T extends string>({ tabs, tab, width, right, chips, chip,
         <Text> </Text>
       )}
       {/* One line: wrapping pushes the list down past its fixed height. Full keys are under ?. */}
-      <Text dimColor wrap="truncate-end">{hint}</Text>
+      <Text dimColor wrap="truncate-end">{fitHint(hint, width)}</Text>
     </Box>
   );
+}
+
+const MORE = "? more";
+
+/** Keep whole " · " segments that fit on one line; point the rest at the ? overlay. */
+export function fitHint(hint: string, width: number): string {
+  if (hint.length <= width) return hint;
+  const kept: string[] = [];
+  for (const seg of hint.split(" · ")) {
+    if ([...kept, seg, MORE].join(" · ").length > width) break;
+    kept.push(seg);
+  }
+  return [...kept, MORE].join(" · ");
 }
