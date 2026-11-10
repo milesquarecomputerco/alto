@@ -100,9 +100,11 @@ function Gutter({ selected, marked }: { selected: boolean; marked: boolean }) {
 export function IssuesList({ rows, cursor, height, width, agents, projectOf, showProject, expanded, icons, marked }: Props) {
   const { start: offset, end } = visibleRange(rows, cursor, height, (r) => r.kind === "group");
   // Sized from all rows, not just the visible window, so the column doesn't shift while scrolling.
+  // Includes sub-issues so expanding one doesn't shift the columns; IDs like LIN-92868 overflow a fixed 8.
+  const idW = fitWidth(rows.flatMap((r) => (r.kind === "issue" ? [r.issue.identifier, ...r.issue.children.map((c) => c.identifier)] : [])), 8, 12);
   const projectW = showProject ? fitWidth(rows.flatMap((r) => (r.kind === "issue" && !r.parent ? [projectOf(r.issue)] : [])), 8, 22) : 0;
   // Capped so metadata sits next to the title; only the date hugs the right edge.
-  const titleW = Math.min(64, Math.max(20, width - 2 - EXPANDER_W - 8 - projectW - META_W - BADGE_W - DATE_W - 1));
+  const titleW = Math.min(64, Math.max(20, width - 2 - EXPANDER_W - idW - projectW - META_W - BADGE_W - DATE_W - 1));
   if (!rows.length) return <Text dimColor>  Nothing here</Text>;
   return (
     <Box flexDirection="column" height={height}>
@@ -118,7 +120,7 @@ export function IssuesList({ rows, cursor, height, width, agents, projectOf, sho
               <Gutter selected={selected} marked={marked.has(issue.identifier)} />
               <Text>{" ".repeat(EXPANDER_W)}</Text>
               <StateGlyph state={issue.state} />
-              <Text color="gray">{issue.identifier.padEnd(8)}</Text>
+              <Text color="gray">{issue.identifier.padEnd(idW)}</Text>
               <Text bold={selected} dimColor={done && !selected}>
                 {truncate(issue.title, titleW - 3).padEnd(titleW - 2)}
               </Text>
@@ -138,7 +140,7 @@ export function IssuesList({ rows, cursor, height, width, agents, projectOf, sho
           <Box key={issue.id} width={width} backgroundColor={selected ? selectedBg : undefined}>
             <Gutter selected={selected} marked={marked.has(issue.identifier)} />
             <Text dimColor>{issue.children.length ? (expanded.has(issue.id) ? "▾ " : "▸ ") : "  "}</Text>
-            <Text color="gray">{issue.identifier.padEnd(8)}</Text>
+            <Text color="gray">{issue.identifier.padEnd(idW)}</Text>
             <Text bold={selected}>{truncate(issue.title, titleW - 1).padEnd(titleW)}</Text>
             {showProject && <Text color="gray">{truncate(projectOf(issue), projectW - 1).padEnd(projectW)}</Text>}
             <Text dimColor>{truncate(meta, META_W - 1).padEnd(META_W)}</Text>

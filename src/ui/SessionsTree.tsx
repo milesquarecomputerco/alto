@@ -137,8 +137,8 @@ function LinearCell({ pane }: { pane?: PaneIssue }) {
   if (!pane) return <Text> </Text>;
   return (
     <Text>
-      <Text color="gray">{pane.identifier.padEnd(9)}</Text>
-      <Text dimColor>{truncate(pane.issue?.state.name ?? "?", LINEAR_W - 10)}</Text>
+      <Text color="gray">{pane.identifier.padEnd(10)}</Text>
+      <Text dimColor>{truncate(pane.issue?.state.name ?? "?", LINEAR_W - 11)}</Text>
     </Text>
   );
 }

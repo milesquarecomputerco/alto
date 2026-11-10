@@ -46,7 +46,8 @@ export function Header<T extends string>({ tabs, tab, width, right, chips, chip,
       ) : (
         <Text> </Text>
       )}
-      <Text dimColor>{hint}</Text>
+      {/* One line: wrapping pushes the list down past its fixed height. Full keys are under ?. */}
+      <Text dimColor wrap="truncate-end">{hint}</Text>
     </Box>
   );
 }

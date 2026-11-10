@@ -998,7 +998,7 @@ export function App({ config }: { config: Config }) {
         hint={
           tab === "stats"
             ? stats
-              ? "←→ range · m metric · s issue/project · c chart · enter launch/focus · o open in Linear"
+              ? "←→ range · m metric · s group · c chart · enter launch · o open"
               : "Reading Claude transcripts…"
             : tab === "log"
             ? [
@@ -1019,15 +1019,15 @@ export function App({ config }: { config: Config }) {
                   ? `written ${brief.writtenAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })} · j/k scroll · R rewrite · ←→ list`
                   : "Gathering Linear + GitHub…"
               : today
-                ? `${todaySummary(dRows)} · enter launch/focus or open PR · o open · ←→ brief`
+                ? `${todaySummary(dRows)} · enter launch · o open · ←→ brief`
                 : "Loading…"
             : tab === "sessions"
-            ? `${sessionFilter ?? `${tree.length} sessions`} · ←→ session · s group by status/linear/session · c Claude only · enter jump · x close/remove · z pause · Z paused`
+            ? `${sessionFilter ?? `${tree.length} sessions`} · enter jump · ←→ session · s group · c Claude only · x close · z pause · ? keys`
             : loading
               ? "Loading Linear…"
               : marked.size
-              ? `${marked.size} marked · enter launch all · S split all · b launch all in background · x unmark · esc clear`
-              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · ←→ project · space sub-issues · f sub-issues only · enter launch/focus · S split · b background · x mark · z pause · Z paused · o open · O open PR · P project · / filter`
+              ? `${marked.size} marked · enter launch all · S split all · b background all · x unmark · esc clear`
+              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · enter launch · / filter · ←→ project · space expand · f subs only · S split · b background · x mark · z pause · o open · O PR · P move · ? keys`
         }
       />
       <Box flexDirection="column" height={listHeight} marginTop={1}>
