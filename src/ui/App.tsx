@@ -24,6 +24,7 @@ import { type IssueOf, linearRows, SESSIONS_BY, SessionsTree, type SessionsBy, s
 import { accent, type AgentInfo } from "./theme.tsx";
 import { Header } from "./Header.tsx";
 import { KeysOverlay, keysMaxScroll } from "./KeysOverlay.tsx";
+import { CaptureModal, type Draft, editDraft, emptyDraft } from "./CaptureModal.tsx";
 import { briefCutoff, type TodayData, type TodayRow, todayRows, todaySummary, TodayView } from "./TodayView.tsx";
 
 type Tab = "issues" | "backlog" | "sessions" | "today" | "log" | "stats";
@@ -69,7 +70,9 @@ export function App({ config }: { config: Config }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("");
   const [project, setProject] = useState<string | null>(null);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState<Draft>(emptyDraft);
+  /** Project session the note is filed under; null lets Claude infer it. Starts at the project filter. */
+  const [captureTarget, setCaptureTarget] = useState<string | null>(null);
   const [capturing, setCapturing] = useState(0);
   /** Quick capture launches the new issues in the background once created; `tab` flips it per note. */
   const [captureStart, setCaptureStart] = useState(config.captureAutoStart);
@@ -236,11 +239,11 @@ export function App({ config }: { config: Config }) {
   // Display name per issue: the Rex session label from config ("Jazz Guide"), else Linear project or team.
   // Runs in the background: you can keep working, and several can be in flight.
   const capture = useCallback(
-    async (text: string, start: boolean) => {
+    async (text: string, target: string | null, start: boolean) => {
       setCapturing((n) => n + 1);
       say(`Creating issue: "${text}"…`, "cyan");
       try {
-        const rs = await captureIssues(text, config, project);
+        const rs = await captureIssues(text, config, target);
         const created = rs.filter((r) => !r.duplicate);
         const dupes = rs.filter((r) => r.duplicate);
         // One issue: its title. Several: just the IDs, to fit the status line.
@@ -280,8 +283,9 @@ export function App({ config }: { config: Config }) {
         setCapturing((n) => n - 1);
       }
     },
-    [config, project, say, refreshIssues, refreshTree],
+    [config, say, refreshIssues, refreshTree],
   );
+  const captureTargets = useMemo(() => [null, ...config.projects.map((p) => p.session)], [config]);
 
   const projectOf = useCallback((i: Issue) => projectFor(config, i.team, i.project)?.session ?? i.project ?? i.team, [config]);
   const tabIssues = useMemo(
@@ -586,17 +590,22 @@ export function App({ config }: { config: Config }) {
     }
 
     if (mode === "capture") {
-      if (key.escape) return (setNote(""), setMode("normal"));
+      if (key.escape) return (setNote(emptyDraft), setMode("normal"));
       if (key.tab) return setCaptureStart((s) => !s);
       if (key.return) {
-        const text = note.trim();
-        setNote("");
+        const text = note.text.trim();
+        setNote(emptyDraft);
         setMode("normal");
-        if (text) void capture(text, captureStart);
+        if (text) void capture(text, captureTarget, captureStart);
         return;
       }
-      if (key.backspace || key.delete) return setNote((q) => q.slice(0, -1));
-      if (input && !key.ctrl && !key.meta) setNote((q) => q + input);
+      if (key.upArrow || key.downArrow) {
+        const n = captureTargets.length;
+        const i = captureTargets.indexOf(captureTarget);
+        return setCaptureTarget(captureTargets[(i + (key.upArrow ? n - 1 : 1)) % n] ?? null);
+      }
+      const next = editDraft(note, input, key);
+      if (next) setNote(next);
       return;
     }
 
@@ -624,7 +633,11 @@ export function App({ config }: { config: Config }) {
     // normal mode
     if (input === "q") return exit();
     if (input === "?") return (setKeysScroll(0), setMode("keys"));
-    if (input === "n") return (setCaptureStart(config.captureAutoStart), setMode("capture"));
+    if (input === "n") {
+      setCaptureStart(config.captureAutoStart);
+      setCaptureTarget(project && captureTargets.includes(project) ? project : null);
+      return setMode("capture");
+    }
     if (["1", "2", "3", "4", "5", "6"].includes(input)) return switchTab(TABS[Number(input) - 1]!);
     if (key.tab) return switchTab(TABS[(TABS.indexOf(tab) + (key.shift ? TABS.length - 1 : 1)) % TABS.length]!);
     if (input === "g") {
@@ -859,7 +872,9 @@ export function App({ config }: { config: Config }) {
         }
       />
       <Box flexDirection="column" height={listHeight} marginTop={1}>
-        {mode === "keys" ? (
+        {mode === "capture" ? (
+          <CaptureModal draft={note} target={captureTarget} targets={captureTargets} start={captureStart} width={Math.min(width, 100)} />
+        ) : mode === "keys" ? (
           <KeysOverlay tab={tab} width={width} height={listHeight} offset={keysScroll} />
         ) : mode === "palette" ? (
           <Palette query={query} items={paletteMatches} cursor={paletteCursor} width={Math.min(width, 100)} />
@@ -941,14 +956,7 @@ export function App({ config }: { config: Config }) {
         )}
       </Box>
       <Box>
-        {mode === "capture" ? (
-          <Text>
-            <Text color={accent}>+ new issue{project ? ` (${project})` : ""} › </Text>
-            {note}
-            <Text inverse> </Text>
-            <Text dimColor>  enter {captureStart ? "create + start in background" : "create"} · tab {captureStart ? "don't start" : "also start"} · esc cancel</Text>
-          </Text>
-        ) : mode === "filter" ? (
+        {mode === "filter" ? (
           <Text>
             <Text color={accent}>/</Text>
             {filter}
