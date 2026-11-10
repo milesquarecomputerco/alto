@@ -181,6 +181,25 @@ export async function markInProgress(issue: Issue) {
   if (target) await linear().updateIssue(issue.id, { stateId: target.id });
 }
 
+export type Project = { id: string; name: string };
+
+/** The team's projects that aren't completed or canceled, in Linear's order. */
+export async function fetchTeamProjects(team: string): Promise<Project[]> {
+  type Raw = { team: { projects: { nodes: Project[] } } };
+  const res = await linear().client.rawRequest<Raw, { team: string }>(
+    /* GraphQL */ `query AltoProjects($team: String!) {
+      team(id: $team) { projects(filter: { status: { type: { nin: ["completed", "canceled"] } } }) { nodes { id name } } }
+    }`,
+    { team },
+  );
+  return res.data!.team.projects.nodes;
+}
+
+/** Moves the issue to a project; null removes it from its project. */
+export async function setIssueProject(issueId: string, projectId: string | null) {
+  await linear().updateIssue(issueId, { projectId });
+}
+
 /** Current state type (e.g. "completed") for each identifier. Unknown IDs are left out. */
 export async function fetchStateTypes(identifiers: string[]): Promise<Map<string, string>> {
   if (viaMcp()) return mcp.fetchStateTypes(identifiers);

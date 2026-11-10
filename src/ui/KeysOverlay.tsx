@@ -37,6 +37,7 @@ export const KEY_SECTIONS: Section[] = [
       ["space / e", "show or hide sub-issues"],
       ["o", "open in Linear"],
       ["O", "open PR"],
+      ["P", "move to another project"],
       ["/", "filter"],
       ["← → / h l", "filter by project"],
     ],

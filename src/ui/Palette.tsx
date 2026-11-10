@@ -30,11 +30,11 @@ export function filterItems(items: PaletteItem[], query: string) {
     .map((x) => x.item);
 }
 
-export function Palette({ query, items, cursor, width }: { query: string; items: PaletteItem[]; cursor: number; width: number }) {
+export function Palette({ prompt = "go to", query, items, cursor, width }: { prompt?: string; query: string; items: PaletteItem[]; cursor: number; width: number }) {
   return (
     <Box flexDirection="column" borderStyle="round" borderColor={accent} paddingX={1} width={width}>
       <Text>
-        <Text color={accent}>go to › </Text>
+        <Text color={accent}>{prompt} › </Text>
         {query}
         <Text inverse> </Text>
       </Text>

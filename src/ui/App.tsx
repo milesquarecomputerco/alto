@@ -2,7 +2,7 @@ import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { execa } from "execa";
 import { type Config, projectFor } from "../config.ts";
-import { fetchDoneSince, fetchIssues, isFinished, type Issue } from "../linear.ts";
+import { fetchDoneSince, fetchIssues, fetchTeamProjects, isFinished, type Issue, type Project, setIssueProject } from "../linear.ts";
 import { closeFinishedAgents } from "../autoclose.ts";
 import { cleanupWorktrees, removeStaleWorktree, type StaleWorktree } from "../cleanup.ts";
 import { fetchPRs, repoProjects } from "../github.ts";
@@ -81,6 +81,8 @@ export function App({ config }: { config: Config }) {
   /** Issue identifiers marked with x; enter/S launches all of them. */
   const [marked, setMarked] = useState<Set<string>>(new Set());
   const [paletteCursor, setPaletteCursor] = useState(0);
+  /** Set while the palette is the P project picker for this issue; null = go-to palette. */
+  const [projectPick, setProjectPick] = useState<{ issue: Issue; projects: Project[] } | null>(null);
   /** `label` is the progress text once confirmed; `run` may return a message to flash instead of "<label> ✓". */
   const [confirm, setConfirm] = useState<{ message: string; label: string; run: () => Promise<string | void> } | null>(null);
   /** Worktrees cleanup kept (unmerged or uncommitted work), listed at the bottom of Sessions. */
@@ -515,8 +517,31 @@ export function App({ config }: { config: Config }) {
       return next;
     });
 
+  const moveToProject = (issue: Issue, p: Project | null) =>
+    void run(`Moving ${issue.identifier} to ${p?.name ?? "no project"}`, async () => {
+      await setIssueProject(issue.id, p?.id ?? null);
+      await refreshIssues();
+    });
+
+  const pickProject = async (issue: Issue) => {
+    say(`Loading ${issue.team} projects…`, "cyan");
+    try {
+      const projects = await fetchTeamProjects(issue.team);
+      setFlash(null);
+      setProjectPick({ issue, projects });
+      setQuery("");
+      setPaletteCursor(0);
+      setMode("palette");
+    } catch (e) {
+      say((e as Error).message, "red");
+    }
+  };
+
   const paletteItems = useMemo<PaletteItem[]>(
-    () => [
+    () => projectPick ? [
+      ...projectPick.projects.map((p) => ({ key: p.id, label: p.name, detail: p.name === projectPick.issue.project ? "current" : "", run: () => moveToProject(projectPick.issue, p) })),
+      { key: "none", label: "No project", detail: projectPick.issue.project ? "" : "current", run: () => moveToProject(projectPick.issue, null) },
+    ] : [
       ...tree.map((s) => ({ key: s.sessionId, label: s.label, detail: "session", run: () => jump(s.sessionId) })),
       ...tree.flatMap((s) =>
         s.windows.map((w) => ({ key: w.windowId, label: windowName(w), detail: `tab · ${s.label}`, run: () => jump(s.sessionId, w.windowId) })),
@@ -524,7 +549,7 @@ export function App({ config }: { config: Config }) {
       ...issues.flatMap((i) => [i, ...i.children]).map((i) => ({ key: i.id, label: `${i.identifier} ${i.title}`, detail: i.state.name, run: () => void openIssue(i, "tab") })),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tree, issues, agents],
+    [tree, issues, agents, projectPick],
   );
   const paletteMatches = useMemo(() => filterItems(paletteItems, query), [paletteItems, query]);
 
@@ -613,10 +638,12 @@ export function App({ config }: { config: Config }) {
       const setText = mode === "palette" ? setQuery : setFilter;
       if (key.escape) {
         if (mode === "filter") setFilter("");
+        setProjectPick(null);
         return setMode("normal");
       }
       if (key.return) {
         if (mode === "palette") paletteMatches[paletteCursor]?.run();
+        setProjectPick(null);
         return setMode("normal");
       }
       if (mode === "palette" && (key.downArrow || (key.ctrl && input === "n")))
@@ -641,6 +668,7 @@ export function App({ config }: { config: Config }) {
     if (["1", "2", "3", "4", "5", "6"].includes(input)) return switchTab(TABS[Number(input) - 1]!);
     if (key.tab) return switchTab(TABS[(TABS.indexOf(tab) + (key.shift ? TABS.length - 1 : 1)) % TABS.length]!);
     if (input === "g") {
+      setProjectPick(null);
       setQuery("");
       setPaletteCursor(0);
       return setMode("palette");
@@ -744,6 +772,7 @@ export function App({ config }: { config: Config }) {
       if (input === "b") return void openIssue(selectedIssue, "tab", false);
       if (input === " " || input === "e") return toggleExpanded();
       if (input === "o") return void execa("open", [selectedIssue.url]);
+      if (input === "P") return void pickProject(selectedIssue);
       if (input === "O") {
         const pr = selectedIssue.prUrls[0];
         return pr ? void execa("open", [pr]) : say(`${selectedIssue.identifier} has no linked PR`, "yellow");
@@ -868,7 +897,7 @@ export function App({ config }: { config: Config }) {
               ? "Loading Linear…"
               : marked.size
               ? `${marked.size} marked · enter launch all · S split all · b launch all in background · x unmark · esc clear`
-              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · ←→ project · space sub-issues · enter launch/focus · S split · b background · x mark · o open · O open PR · / filter`
+              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · ←→ project · space sub-issues · enter launch/focus · S split · b background · x mark · o open · O open PR · P project · / filter`
         }
       />
       <Box flexDirection="column" height={listHeight} marginTop={1}>
@@ -877,7 +906,7 @@ export function App({ config }: { config: Config }) {
         ) : mode === "keys" ? (
           <KeysOverlay tab={tab} width={width} height={listHeight} offset={keysScroll} />
         ) : mode === "palette" ? (
-          <Palette query={query} items={paletteMatches} cursor={paletteCursor} width={Math.min(width, 100)} />
+          <Palette prompt={projectPick ? `move ${projectPick.issue.identifier} to project` : undefined} query={query} items={paletteMatches} cursor={paletteCursor} width={Math.min(width, 100)} />
         ) : tab === "stats" ? (
           <StatsView
             stats={stats}
