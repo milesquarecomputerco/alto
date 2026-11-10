@@ -35,7 +35,7 @@ export function stateGlyph(state: { type: string; name: string; color?: string }
 const AGENT_GLYPHS: Record<string, Glyph & { label: string }> = {
   working: { char: "●", color: "yellow", label: "working" },
   blocked: { char: "◆", color: "magenta", label: "needs input" },
-  done: { char: "◉", color: "green", label: "replied" }, // not "done"/"review": those are Linear statuses
+  done: { char: "◉", color: accent, label: "replied" }, // not "done"/"review": those are Linear statuses; not green: reads as In Review
   error: { char: "✗", color: "red", label: "error" },
   idle: { char: "○", color: "gray", label: "idle" },
 };
