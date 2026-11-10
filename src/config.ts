@@ -13,6 +13,12 @@ export type ProjectConfig = {
   session: string;
   /** false → agents work in the main checkout instead of a per-issue worktree */
   worktrees?: boolean;
+  /** Shell command run in a new worktree before the agent starts, e.g. "./bootstrap-worktree.sh"; reused worktrees skip it */
+  setup?: string;
+  /** Shell command run in a worktree before alto removes it or closes its finished agent, e.g. "linctl dev stop" */
+  teardown?: string;
+  /** The repo runs dev stacks with `linctl dev`; Sessions shows each pane's local app URL and `o` opens it */
+  linctl?: boolean;
   /** Search Console property (e.g. "sc-domain:example.com"); adds search traffic to the Today brief */
   gscProperty?: string;
 };

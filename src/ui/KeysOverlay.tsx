@@ -50,6 +50,7 @@ export const KEY_SECTIONS: Section[] = [
     tab: "sessions",
     keys: [
       ["enter", "jump to session, tab, pane"],
+      ["o", "open local app (linctl), else issue"],
       ["x", "close tab/pane, remove worktree"],
       ["z", "pause or unpause the pane's issue"],
       ["Z", "show or hide Paused"],

@@ -1,5 +1,6 @@
 import { Box, Text } from "ink";
 import type { StaleWorktree } from "../cleanup.ts";
+import type { DevServer } from "../devservers.ts";
 import type { Issue } from "../linear.ts";
 import { blockName, isClaude, primaryBlock, windowName } from "../names.ts";
 import type { RexBlock, RexSession, RexWindow } from "../rex.ts";
@@ -126,6 +127,8 @@ export function pausedTreeRows(issues: Issue[], projectOf: (i: Issue) => string,
 const LINEAR_W = 24;
 const SESSION_W = 20;
 const IDLE_W = 13;
+/** "● :19200": a pane's local app port, green once every service answers. */
+const DEV_W = 9;
 /** Cursor gutter plus the 1-char gap kept before the right-hand columns. */
 const EDGE_W = 3;
 
@@ -150,9 +153,12 @@ type Props = {
   issueOf: IssueOf;
   /** Status icon before each group title; off for a more minimal view. */
   icons: boolean;
+  /** A pane's local dev stack; unset hides the column (no stacks running). */
+  devOf?: (b?: RexBlock) => DevServer | undefined;
 };
 
-export function SessionsTree({ rows, cursor, height, width, showSession, issueOf, icons }: Props) {
+export function SessionsTree({ rows, cursor, height, width, showSession, issueOf, icons, devOf }: Props) {
+  const devW = devOf ? DEV_W : 0;
   const { start: offset, end } = visibleRange(rows, cursor, height, (r) => r.kind === "group" || r.kind === "session");
   if (!rows.length) return <Text dimColor>  Nothing here</Text>;
   return (
@@ -193,7 +199,7 @@ export function SessionsTree({ rows, cursor, height, width, showSession, issueOf
               <Text bold={selected}>
                 {pre}
                 {"  "}
-                {truncate(w.name, width - EDGE_W - 2 - (showSession ? SESSION_W : 0) - LINEAR_W - IDLE_W)}
+                {truncate(w.name, width - EDGE_W - 2 - (showSession ? SESSION_W : 0) - devW - LINEAR_W - IDLE_W)}
               </Text>
               <Box flexGrow={1} />
               {showSession && (
@@ -201,6 +207,7 @@ export function SessionsTree({ rows, cursor, height, width, showSession, issueOf
                   <Text color="gray">{truncate(w.project, SESSION_W - 1)}</Text>
                 </Box>
               )}
+              {devOf && <Box width={DEV_W} />}
               <Box width={LINEAR_W}>
                 <Text color="yellow">{truncate(w.reason, LINEAR_W - 1)}</Text>
               </Box>
@@ -228,7 +235,8 @@ export function SessionsTree({ rows, cursor, height, width, showSession, issueOf
         const pane = isWindow && !row.flat && row.window.blocks.length > 1 ? undefined : issueOf(block);
         const indent = row.flat || isWindow ? 2 : 6;
         const dot = isWindow && !row.flat && row.window.active;
-        const nameW = width - EDGE_W - indent - (dot ? 2 : 0) - (row.flat && showSession ? SESSION_W : 0) - LINEAR_W - BADGE_W;
+        const nameW = width - EDGE_W - indent - (dot ? 2 : 0) - (row.flat && showSession ? SESSION_W : 0) - devW - LINEAR_W - BADGE_W;
+        const dev = devOf?.(block);
         return (
           <Box key={key} width={width} backgroundColor={selected ? selectedBg : undefined}>
             <Text bold={selected}>
@@ -241,6 +249,11 @@ export function SessionsTree({ rows, cursor, height, width, showSession, issueOf
             {row.flat && showSession && (
               <Box width={SESSION_W}>
                 <Text color="gray">{truncate(row.session.label, SESSION_W - 1)}</Text>
+              </Box>
+            )}
+            {devOf && (
+              <Box width={DEV_W}>
+                {dev && <Text color={dev.ready ? "green" : "yellow"}>● :{dev.port}</Text>}
               </Box>
             )}
             <Box width={LINEAR_W}>

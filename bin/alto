@@ -6,4 +6,9 @@ while [ -L "$self" ]; do
   case "$target" in /*) self="$target" ;; *) self="$(dirname "$self")/$target" ;; esac
 done
 root=$(cd "$(dirname "$self")/.." && pwd)
+# With mise and no global node, the shim picks node from the current repo's pin, and
+# alto runs from tabs in any repo. Ask mise for alto's own Node instead.
+if command -v mise >/dev/null 2>&1; then
+  exec mise exec node@24 -- "$root/node_modules/.bin/tsx" --tsconfig "$root/tsconfig.json" "$root/src/cli.tsx" "$@"
+fi
 exec "$root/node_modules/.bin/tsx" --tsconfig "$root/tsconfig.json" "$root/src/cli.tsx" "$@"

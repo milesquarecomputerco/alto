@@ -1,6 +1,8 @@
+import type { Config } from "./config.ts";
+import { teardownWorktree } from "./devservers.ts";
 import { fetchStateTypes, isFinished, type Issue } from "./linear.ts";
 import * as rex from "./rex.ts";
-import { markClosed } from "./state.ts";
+import { markClosed, readState } from "./state.ts";
 import type { AgentInfo } from "./ui/theme.tsx";
 
 /**
@@ -9,7 +11,7 @@ import type { AgentInfo } from "./ui/theme.tsx";
  * Only agents whose issue dropped out of the active list are looked up, so this costs nothing while
  * every agent's issue is still open. Agents still working or waiting on you are left alone until they settle.
  */
-export async function closeFinishedAgents(agents: Map<string, AgentInfo>, tree: rex.RexSession[], active: Issue[]): Promise<string[]> {
+export async function closeFinishedAgents(config: Config, agents: Map<string, AgentInfo>, tree: rex.RexSession[], active: Issue[]): Promise<string[]> {
   const activeIds = new Set(active.flatMap((i) => [i.identifier, ...i.children.map((c) => c.identifier)]));
   const candidates = [...agents.keys()].filter((id) => !activeIds.has(id));
   if (!candidates.length) return [];
@@ -26,6 +28,8 @@ export async function closeFinishedAgents(agents: Map<string, AgentInfo>, tree: 
 
     await closeAgentPane(agent, tree);
     markClosed(id);
+    // Stop the worktree's dev servers now rather than at cleanup, which waits for the work to merge. Not awaited: it can take 30s.
+    void teardownWorktree(config, readState().launches[id]?.worktree);
     closed.push(id);
   }
   return closed;

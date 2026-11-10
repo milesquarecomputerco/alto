@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { execa } from "execa";
 import { type Config, expandHome, projectFor } from "./config.ts";
 import { type Issue, markInProgress } from "./linear.ts";
@@ -33,24 +34,34 @@ async function excludeWorktreesDir(repo: string) {
   appendFileSync(file, `${sep}${WORKTREES_PATTERN}\n`);
 }
 
-const refExists = (repo: string, ref: string) => git(repo, ["rev-parse", "--verify", "--quiet", ref]).then(() => true, () => false);
+/**
+ * Fetches only the branches a worktree needs. A bare `git fetch origin` pulls every branch, which in a large
+ * monorepo (linear-app tracks 13k+) can take far longer than the checkout. Separate calls: a branch that doesn't
+ * exist on origin yet would fail the whole fetch. With the default refspec, git also updates origin/<branch>.
+ */
+async function fetchBranches(repo: string, branches: string[]) {
+  await Promise.all(branches.map((b) => git(repo, ["fetch", "origin", "--quiet", b]).catch(() => {})));
+}
+
+const branchOf = (remoteRef: string) => remoteRef.replace(/^origin\//, "");
+
+const worktreePath = (repo: string, issue: Issue) => join(repo, ".claude", "worktrees", issue.identifier.toLowerCase());
+
+const WORKTREE_SCRIPT = fileURLToPath(new URL("../bin/alto-worktree", import.meta.url));
 
 /**
- * Reuses .claude/worktrees/<id> if present, otherwise creates it on the issue's branch: the local one, else
- * origin's (pushed from another machine or a cloud session), else a new one off origin's default branch.
+ * The shell command that creates the issue's worktree (bin/alto-worktree: fetch, pick the branch, check out). It runs
+ * in the agent's pane rather than here, so the tab opens at once; the fetch alone is a network round trip.
  */
-async function ensureWorktree(repo: string, issue: Issue): Promise<string> {
-  const path = join(repo, ".claude", "worktrees", issue.identifier.toLowerCase());
-  // Best-effort: a failure here shouldn't block the launch.
-  await excludeWorktreesDir(repo).catch(() => {});
-  if (existsSync(path)) return path;
-  await git(repo, ["fetch", "origin", "--quiet"]).catch(() => {});
-  const branch = issue.branchName;
-  if (await refExists(repo, `refs/heads/${branch}`)) await git(repo, ["worktree", "add", path, branch]);
-  else if (await refExists(repo, `refs/remotes/origin/${branch}`)) await git(repo, ["worktree", "add", "--track", "-b", branch, path, `origin/${branch}`]);
-  else await git(repo, ["worktree", "add", "-b", branch, path, await defaultBranch(repo)]);
-  return path;
+async function worktreeAddCommand(repo: string, path: string, issue: Issue): Promise<string> {
+  return [WORKTREE_SCRIPT, repo, path, issue.branchName, await defaultBranch(repo)].map(shellQuote).join(" ");
 }
+
+/**
+ * Runs the project's setup before `command` in a fresh worktree. `;` inside the group so the agent still starts,
+ * with the error on screen, if setup fails; the braces keep it behind any `&&` before it (a failed checkout).
+ */
+const withSetup = (setup: string | undefined, fresh: boolean, command: string) => (setup && fresh ? `{ ${setup}; ${command}; }` : command);
 
 export const tabLabel = (issue: Issue) => {
   const label = `${issue.identifier} ${issue.title}`;
@@ -59,10 +70,15 @@ export const tabLabel = (issue: Issue) => {
 
 type Target = { sessionId: string; windowId: string; blockId: string };
 
-/** Opens a pane for the issue in its project's Rex session, types `command` into it, and brings it to the front unless `focus` is false. */
-async function openAgentPane(issue: Issue, sessionLabel: string, repo: string, cwd: string, mode: LaunchMode, command: string, focus = true) {
+/**
+ * Opens a pane for the issue in its project's Rex session, types `command` into it, and brings it to the front unless
+ * `focus` is false. `before` runs ahead of the `cd` into `cwd` (creating the worktree); the pane then opens in the repo.
+ */
+async function openAgentPane(issue: Issue, sessionLabel: string, repo: string, cwd: string, mode: LaunchMode, command: string, focus = true, before?: string) {
   const label = tabLabel(issue);
   const { sessionId, created } = await rex.ensureSession(sessionLabel, repo);
+  // The worktree doesn't exist yet when `before` creates it, so open the pane in the repo and cd once it does.
+  const openIn = existsSync(cwd) ? cwd : repo;
   let target: Target;
   if (created) {
     // A brand-new session already has one empty shell; use it instead of adding a tab or split beside it.
@@ -70,13 +86,13 @@ async function openAgentPane(issue: Issue, sessionLabel: string, repo: string, c
     if (mode === "tab") await rex.renameWindow(sessionId, target.windowId, label).catch(() => {});
   } else if (mode === "split") {
     const anchor = await rex.firstPane(sessionId);
-    target = await rex.splitBeside(sessionId, anchor.blockId, label, cwd, focus);
+    target = await rex.splitBeside(sessionId, anchor.blockId, label, openIn, focus);
   } else {
-    target = { sessionId, ...(await rex.newTab(sessionId, label, cwd, focus)) };
+    target = { sessionId, ...(await rex.newTab(sessionId, label, openIn, focus)) };
   }
   await rex.renameBlock(target.sessionId, target.blockId, issue.identifier).catch(() => {});
   // cd first: a reused fresh-session shell starts in the repo root, not the worktree.
-  await rex.runInBlock(target.sessionId, target.blockId, `cd ${shellQuote(cwd)} && ${command}`);
+  await rex.runInBlock(target.sessionId, target.blockId, `${before ? `${before} && ` : ""}cd ${shellQuote(cwd)} && ${command}`);
 
   let warning: string | undefined;
   if (focus) await rex.jumpTo(target.sessionId, target.windowId, target.blockId).catch((e: Error) => (warning = e.message));
@@ -95,8 +111,11 @@ function resolveProject(issue: Issue, config: Config) {
 export async function launch(issue: Issue, config: Config, mode: LaunchMode, focus = true): Promise<{ launch: Launch; warning?: string }> {
   const { project, repo } = resolveProject(issue, config);
   const useWorktree = project.worktrees !== false;
-  const cwd = useWorktree ? await ensureWorktree(repo, issue) : repo;
-  await markInProgress(issue);
+  const cwd = useWorktree ? worktreePath(repo, issue) : repo;
+  const fresh = useWorktree && !existsSync(cwd);
+  // Best-effort: a failure here shouldn't block the launch.
+  if (useWorktree) await excludeWorktreesDir(repo).catch(() => {});
+  const create = fresh ? await worktreeAddCommand(repo, cwd, issue) : undefined;
 
   const text = prompt(useWorktree ? "launch" : "launch-checkout", { id: issue.identifier, branch: issue.branchName });
   let command = config.agentCommand.replace("{prompt}", () => shellQuote(text));
@@ -104,10 +123,15 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode, foc
   const claudeSession = /^claude\b/.test(command) ? randomUUID() : undefined;
   if (claudeSession) command = command.replace(/^claude\b/, `claude --session-id ${claudeSession}`);
 
-  const { target, warning } = await openAgentPane(issue, project.session, repo, cwd, mode, command, focus);
+  const { target, warning } = await openAgentPane(issue, project.session, repo, cwd, mode, withSetup(project.setup, fresh, command), focus, create);
   const record: Launch = { issue: issue.identifier, url: issue.url, ...target, worktree: cwd, launchedAt: new Date().toISOString(), claudeSession };
   saveLaunch(record);
-  return { launch: record, warning };
+  // After the tab is open: a Linear write is a network round trip, and the agent doesn't need it to start.
+  const moved = await markInProgress(issue).then(
+    () => undefined,
+    (e: Error) => `Couldn't move ${issue.identifier} to In Progress: ${e.message}`,
+  );
+  return { launch: record, warning: [warning, moved].filter(Boolean).join("; ") || undefined };
 }
 
 /** Claude names a project folder after its cwd with every non-alphanumeric character replaced by "-". */
@@ -132,9 +156,10 @@ export function claudeSessionFor(l: Launch): string | undefined {
 /** Rebuilds a removed worktree at its old path, detached at origin's default branch (where merged work lives). */
 export async function restoreWorktree(repo: string, path: string) {
   if (!path.includes("/.claude/worktrees/")) throw new Error(`${path} no longer exists`);
-  await git(repo, ["fetch", "origin", "--quiet"]).catch(() => {});
+  const base = await defaultBranch(repo);
+  await fetchBranches(repo, [branchOf(base)]);
   await git(repo, ["worktree", "prune"]).catch(() => {});
-  await git(repo, ["worktree", "add", "--detach", path, await defaultBranch(repo)]);
+  await git(repo, ["worktree", "add", "--detach", path, base]);
 }
 
 /** Reopens a finished issue's Claude conversation in a new pane. Doesn't touch the issue's Linear state. */
@@ -145,9 +170,11 @@ export async function resume(issue: Issue, config: Config, mode: LaunchMode, foc
   const { project, repo } = resolveProject(issue, config);
   // Claude looks up --resume IDs by cwd, so the session needs its original folder. If cleanup removed the
   // worktree, rebuild it at the same path from the default branch, where the merged work now lives.
-  if (!existsSync(prev.worktree)) await restoreWorktree(repo, prev.worktree);
+  const rebuilt = !existsSync(prev.worktree);
+  if (rebuilt) await restoreWorktree(repo, prev.worktree);
 
-  const { target, warning } = await openAgentPane(issue, project.session, repo, prev.worktree, mode, `claude --resume ${claudeSession}`, focus);
+  const command = withSetup(project.setup, rebuilt, `claude --resume ${claudeSession}`);
+  const { target, warning } = await openAgentPane(issue, project.session, repo, prev.worktree, mode, command, focus);
   const record: Launch = { ...prev, url: issue.url, ...target, claudeSession, closedAt: undefined, worktreeRemovedAt: undefined };
   saveLaunch(record);
   return { launch: record, warning };

@@ -1,0 +1,21 @@
+#!/bin/sh
+# Creates an issue's worktree. alto runs it in the agent's pane, so a slow fetch or a big checkout shows progress
+# there instead of delaying the tab. Uses the issue's local branch, else origin's (pushed from another machine or a
+# cloud session), else a new branch off the default branch.
+#
+# Usage: alto-worktree <repo> <worktree path> <branch> <base, e.g. origin/master>
+set -e
+repo=$1 path=$2 branch=$3 base=$4
+
+# Only the two branches it needs: a bare `git fetch` pulls every branch (linear-app tracks 13k+).
+# Separate calls, since a branch that isn't on origin yet would fail a combined fetch.
+git -C "$repo" fetch --quiet origin "${base#origin/}" || echo "alto: couldn't fetch ${base#origin/}; using the local copy" >&2
+git -C "$repo" fetch --quiet origin "$branch" 2>/dev/null || true
+
+if git -C "$repo" rev-parse --verify --quiet "refs/heads/$branch" >/dev/null; then
+  exec git -C "$repo" worktree add "$path" "$branch"
+elif git -C "$repo" rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null; then
+  exec git -C "$repo" worktree add --track -b "$branch" "$path" "origin/$branch"
+else
+  exec git -C "$repo" worktree add -b "$branch" "$path" "$base"
+fi

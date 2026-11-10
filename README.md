@@ -82,9 +82,13 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 
 `enter` on an issue:
 
-1. Creates `<repo>/.claude/worktrees/<id>` on the issue's branch and adds `.claude/worktrees/` to the repo's `.git/info/exclude` (skipped for projects with `worktrees: false`).
-2. Moves the issue to In Progress.
-3. Opens a tab in the project's Rex session and runs `claude 'Work on <ID>…'`.
+1. Fetches the default branch and the issue's branch (not every branch: large repos track thousands), moves the issue to In Progress, and adds `.claude/worktrees/` to the repo's `.git/info/exclude`.
+2. Opens a tab in the project's Rex session right away. The checkout of `<repo>/.claude/worktrees/<id>` on the issue's branch runs in that tab, so a big repo's checkout shows progress instead of delaying the tab (skipped for projects with `worktrees: false`, and for a worktree that already exists).
+3. Runs `claude 'Work on <ID>…'` in the worktree. If the checkout fails, Claude doesn't start. When it just created the worktree and the project has a `setup` command (e.g. `"setup": "./bootstrap-worktree.sh"`), that runs first; Claude starts even if it fails, so the error stays on screen.
+
+A project's `teardown` command (e.g. `"teardown": "linctl dev stop"`) runs in a worktree when alto auto-closes its finished agent and again before it removes the worktree, so dev servers don't outlive the work. It only runs inside `.claude/worktrees/`, never in the main checkout.
+
+For repos that run dev stacks with `linctl dev` (linear-app), set `"linctl": true` on the project. Sessions then shows each pane's local app port (`● :19200`, green once every service answers), and `o` on a pane opens it; without one, `o` opens the pane's issue.
 
 The pane is labeled with the issue ID, and its status column follows Claude's own status reports.
 

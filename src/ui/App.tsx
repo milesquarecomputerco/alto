@@ -4,6 +4,7 @@ import { execa } from "execa";
 import { type Config, projectFor } from "../config.ts";
 import { fetchDoneSince, fetchIssues, fetchTeamProjects, isFinished, type Issue, type Project, setIssueProject } from "../linear.ts";
 import { closeAgentPane, closeFinishedAgents } from "../autoclose.ts";
+import { type DevServer, devServerFor, fetchDevServers } from "../devservers.ts";
 import { cleanupWorktrees, removeStaleWorktree, type StaleWorktree } from "../cleanup.ts";
 import { fetchPRs, mergePR, repoProjects } from "../github.ts";
 import { scanUsage } from "../usage.ts";
@@ -37,6 +38,8 @@ const REX_POLL_MS = 3_000;
 const LINEAR_POLL_MS = 60_000;
 /** Worktree cleanup runs git and gh per finished issue, so it rides every 5th Linear poll. */
 const CLEANUP_MS = 5 * 60_000;
+/** linctl probes every stack's health per call, so poll less often than Rex. */
+const DEV_POLL_MS = 15_000;
 
 /** Finds the pane running an issue's agent: by the launch record, or by a block labeled with the issue ID. */
 function agentsByIssue(tree: rex.RexSession[]): Map<string, AgentInfo> {
@@ -93,6 +96,7 @@ export function App({ config }: { config: Config }) {
   const [confirm, setConfirm] = useState<{ message: string; label: string; run: () => Promise<string | void> } | null>(null);
   /** Worktrees cleanup kept (unmerged or uncommitted work), listed at the bottom of Sessions. */
   const [stale, setStale] = useState<StaleWorktree[]>([]);
+  const [devServers, setDevServers] = useState<DevServer[]>([]);
   const [flash, setFlash] = useState<Flash | null>(null);
   const [loading, setLoading] = useState(true);
   const [today, setToday] = useState<TodayData | null>(null);
@@ -160,7 +164,7 @@ export function App({ config }: { config: Config }) {
       const gone = [...pausedIssues()].filter((id) => !open.has(id));
       if (gone.length) (setPaused(gone, false), setPausedIds(pausedIssues()));
       if (config.autoCloseDone) {
-        const closed = await closeFinishedAgents(agentsRef.current, treeRef.current, fresh).catch(() => []);
+        const closed = await closeFinishedAgents(config, agentsRef.current, treeRef.current, fresh).catch(() => []);
         if (closed.length) say(`Closed ${closed.join(", ")}: done in Linear (enter on it in Today to resume)`, "green");
       }
       // Wait for the Rex tree to load: an empty tree would hide panes still open in a worktree.
@@ -236,6 +240,15 @@ export function App({ config }: { config: Config }) {
     const t = setInterval(refreshToday, LINEAR_POLL_MS);
     return () => clearInterval(t);
   }, [tab, refreshToday]);
+
+  // Local app URLs for Sessions, only for projects with `"linctl": true`.
+  useEffect(() => {
+    if (!config.projects.some((p) => p.linctl)) return;
+    const refresh = () => void fetchDevServers(config).then(setDevServers, () => {});
+    refresh();
+    const t = setInterval(refresh, DEV_POLL_MS);
+    return () => clearInterval(t);
+  }, [config]);
 
   useEffect(() => {
     void refreshIssues();
@@ -413,6 +426,7 @@ export function App({ config }: { config: Config }) {
       return identifier ? { identifier, issue: byId.get(identifier) } : undefined;
     };
   }, [issues, today, agents]);
+  const devOf = useCallback((b?: rex.RexBlock) => devServerFor(devServers, b?.process?.cwd), [devServers]);
   const tRows = useMemo(() => {
     const sessions = sessionFilter ? tree.filter((s) => s.label === sessionFilter) : tree;
     const panes = sessionsBy === "linear" ? linearRows(sessions, issueOf, claudeOnly) : (sessionsBy === "status" ? statusRows : treeRows)(sessions, claudeOnly);
@@ -901,7 +915,7 @@ export function App({ config }: { config: Config }) {
         message: `Remove worktree ${w.name}?${loses.length ? ` ${loses.join("; ")}.` : ""}`,
         label: `Removing ${w.name}`,
         run: async () => {
-          const msg = await removeStaleWorktree(w, treeRef.current);
+          const msg = await removeStaleWorktree(config, w, treeRef.current);
           setStale((prev) => prev.filter((x) => x.path !== w.path));
           return msg;
         },
@@ -920,6 +934,13 @@ export function App({ config }: { config: Config }) {
       if (row.kind === "session") return void jump(row.session.sessionId, undefined, undefined, `Jumping to ${row.session.label}`);
       if (row.kind === "window") return void jump(row.session.sessionId, row.window.windowId);
       return void jump(row.session.sessionId, row.window.windowId, row.block.blockId);
+    }
+    if (input === "o" && row.kind !== "session") {
+      const block = row.kind === "window" ? primaryBlock(row.window) : row.block;
+      const dev = devOf(block);
+      if (dev) return void (dev.ready ? execa("open", [dev.url]) : (say(`Local app at :${dev.port} is still starting`, "yellow"), execa("open", [dev.url])));
+      const url = issueOf(block)?.issue?.url;
+      return url ? void execa("open", [url]) : say("No local app or issue for this pane", "yellow");
     }
     if (input === "x" && row.kind !== "session") {
       const isSelf = (row.kind === "block" ? [row.block] : row.window.blocks).some((b) => b.blockId === rex.currentBlock());
@@ -1040,7 +1061,7 @@ export function App({ config }: { config: Config }) {
         ) : tab !== "sessions" ? (
           <IssuesList rows={iRows} cursor={issueCursor} height={listHeight} width={width} agents={agents} projectOf={projectOf} showProject={!project} expanded={expanded} icons={config.groupIcons} marked={marked} />
         ) : (
-          <SessionsTree rows={tRows} cursor={treeCursor} height={listHeight} width={width} showSession={!sessionFilter} issueOf={issueOf} icons={config.groupIcons} />
+          <SessionsTree rows={tRows} cursor={treeCursor} height={listHeight} width={width} showSession={!sessionFilter} issueOf={issueOf} devOf={devServers.length ? devOf : undefined} icons={config.groupIcons} />
         )}
       </Box>
       <Box borderStyle="single" borderLeft={false} borderRight={false} borderBottom={false} borderColor="gray" flexDirection="column">

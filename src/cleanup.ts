@@ -2,6 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { execa } from "execa";
 import { type Config, expandHome } from "./config.ts";
+import { teardownWorktree } from "./devservers.ts";
 import { defaultBranch, git } from "./launch.ts";
 import { fetchStateTypes, isFinished } from "./linear.ts";
 import type { RexSession } from "./rex.ts";
@@ -96,7 +97,8 @@ const hasMergedPR = (worktree: string, branch: string) =>
   );
 
 /** Removes a worktree and, unless `keepBranch`, its local branch. Marks alto's launch record so resume knows to rebuild it. */
-export async function removeWorktree(w: { path: string; repo: string; branch: string }, keepBranch = false) {
+export async function removeWorktree(config: Config, w: { path: string; repo: string; branch: string }, keepBranch = false) {
+  await teardownWorktree(config, w.path);
   // The node_modules symlink is untracked, so a plain remove would refuse; callers check for real work first.
   await git(w.repo, ["worktree", "remove", "--force", w.path]);
   if (w.branch && !keepBranch) await git(w.repo, ["branch", "-D", w.branch]).catch(() => {});
@@ -155,7 +157,7 @@ export async function cleanupWorktrees(tree: RexSession[], config: Config): Prom
         stale(reason);
         continue;
       }
-      await removeWorktree(w);
+      await removeWorktree(config, w);
       result.removed.push(name);
       continue;
     }
@@ -167,7 +169,7 @@ export async function cleanupWorktrees(tree: RexSession[], config: Config): Prom
       continue;
     }
     if ((ahead === 0 && old) || (await hasMergedPR(w.path, w.branch))) {
-      await removeWorktree(w);
+      await removeWorktree(config, w);
       result.removed.push(name);
     } else if (old) stale(unmerged(ahead));
   }
@@ -175,8 +177,8 @@ export async function cleanupWorktrees(tree: RexSession[], config: Config): Prom
 }
 
 /** Manual removal from the stale list. Refuses while a pane is open in it; keeps the branch when it has unmerged commits. */
-export async function removeStaleWorktree(w: StaleWorktree, tree: RexSession[]): Promise<string> {
+export async function removeStaleWorktree(config: Config, w: StaleWorktree, tree: RexSession[]): Promise<string> {
   if (paneIn(paneCwds(tree), w.path)) throw new Error(`A pane is open in ${w.name}'s worktree`);
-  await removeWorktree(w, w.ahead > 0);
+  await removeWorktree(config, w, w.ahead > 0);
   return w.ahead > 0 && w.branch ? `Removed ${w.name}; kept branch ${w.branch}` : `Removed ${w.name}`;
 }
