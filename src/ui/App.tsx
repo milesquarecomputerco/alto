@@ -5,7 +5,7 @@ import { type Config, projectFor } from "../config.ts";
 import { fetchDoneSince, fetchIssues, fetchTeamProjects, isFinished, type Issue, type Project, setIssueProject } from "../linear.ts";
 import { closeAgentPane, closeFinishedAgents } from "../autoclose.ts";
 import { type DevServer, devServerFor, fetchDevServers } from "../devservers.ts";
-import { cleanupWorktrees, removeStaleWorktree, type StaleWorktree } from "../cleanup.ts";
+import { cleanupWorktrees, closeIssue, issueWorktree, removeStaleWorktree, type StaleWorktree } from "../cleanup.ts";
 import { fetchPRs, mergePR, repoProjects } from "../github.ts";
 import { scanUsage } from "../usage.ts";
 import { buildStats, type Metric, RANGES, rangeStart, type StatsInput, type StatsRange } from "../stats.ts";
@@ -524,6 +524,34 @@ export function App({ config }: { config: Config }) {
     return void run(`Pausing ${id}`, pause);
   };
 
+  /**
+   * Closes the issue's agent and every other pane in its worktree, then removes the worktree. Always asks first,
+   * naming what's lost. Its conversation is kept: enter resumes it in a rebuilt worktree.
+   */
+  const closeAndClean = (id: string) =>
+    void (async () => {
+      const agent = agents.get(id);
+      const w = await issueWorktree(config, id).catch(() => undefined);
+      if (!agent?.block && !w) return say(`${id} has no agent or worktree to close`, "yellow");
+      const state = agent?.block?.status?.state;
+      const notes = [
+        state === "working" && "its agent is working",
+        state === "blocked" && "its agent is waiting on you",
+        w?.dirty && `${w.dirty} uncommitted file${w.dirty > 1 ? "s" : ""} will be lost`,
+        w?.ahead && w.branch && `branch ${w.branch} is kept`,
+      ].filter(Boolean);
+      setConfirm({
+        message: `${w ? `Close ${id} and remove its worktree` : `Close ${id}'s agent`}?${notes.length ? ` ${notes.join("; ")}.` : ""}`,
+        label: `Closing ${id}`,
+        run: async () => {
+          const msg = await closeIssue(config, treeRef.current, id, agent?.block?.blockId, w);
+          setStale((prev) => prev.filter((x) => x.path !== w?.path));
+          return msg;
+        },
+      });
+      setMode("confirm");
+    })();
+
   /** `focus: false` launches in the background and stays on alto. */
   const openIssue = (issue: Issue, mode: LaunchMode, focus = true) => {
     const agent = agents.get(issue.identifier);
@@ -891,6 +919,7 @@ export function App({ config }: { config: Config }) {
       if (input === "o") return void execa("open", [selectedIssue.url]);
       if (input === "P") return void pickProject(selectedIssue);
       if (input === "z") return togglePause(selectedIssue);
+      if (input === "X") return closeAndClean(selectedIssue.identifier);
       if (input === "O") {
         const pr = selectedIssue.prUrls[0];
         return pr ? void execa("open", [pr]) : say(`${selectedIssue.identifier} has no linked PR`, "yellow");
@@ -937,11 +966,12 @@ export function App({ config }: { config: Config }) {
       if (key.return) return void openIssue(row.issue, "tab");
       if (input === "S") return void openIssue(row.issue, "split");
       if (input === "z") return togglePause(row.issue);
+      if (input === "X") return closeAndClean(row.issue.identifier);
       if (input === "o") return void execa("open", [row.issue.url]);
       return;
     }
     if (row.kind === "worktree") {
-      if (input !== "x") return;
+      if (input !== "x" && input !== "X") return;
       const w = row.worktree;
       const loses = [w.dirty && `${w.dirty} uncommitted file${w.dirty > 1 ? "s" : ""} will be lost`, w.ahead && w.branch && `branch ${w.branch} is kept`].filter(Boolean);
       setConfirm({
@@ -962,6 +992,12 @@ export function App({ config }: { config: Config }) {
       if (!pane) return say(block ? "Only issue agents can be paused" : "Pick a pane in this tab to pause", "yellow");
       if (!pane.issue) return say(`${pane.identifier} isn't in your open issues`, "yellow");
       return togglePause(pane.issue);
+    }
+    if (input === "X" && row.kind !== "session") {
+      const block = row.kind === "block" ? row.block : row.window.blocks.length === 1 ? row.window.blocks[0] : undefined;
+      const pane = issueOf(block);
+      if (!pane) return say(block ? "Only issue agents can be closed and cleaned up" : "Pick a pane in this tab", "yellow");
+      return closeAndClean(pane.identifier);
     }
     if (key.return) {
       if (row.kind === "session") return void jump(row.session.sessionId, undefined, undefined, `Jumping to ${row.session.label}`);

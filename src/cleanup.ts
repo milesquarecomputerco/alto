@@ -5,8 +5,8 @@ import { type Config, expandHome } from "./config.ts";
 import { teardownWorktree } from "./devservers.ts";
 import { defaultBranch, git } from "./launch.ts";
 import { fetchStateTypes, isFinished } from "./linear.ts";
-import type { RexSession } from "./rex.ts";
-import { type Launch, readState, writeState } from "./state.ts";
+import { closeBlock, closeWindow, currentBlock, type RexBlock, type RexSession } from "./rex.ts";
+import { type Launch, markClosed, readState, writeState } from "./state.ts";
 
 const MARKER = "/.claude/worktrees/";
 /** alto (and agents) symlink node_modules into worktrees; it's not work worth keeping. */
@@ -181,4 +181,44 @@ export async function removeStaleWorktree(config: Config, w: StaleWorktree, tree
   if (paneIn(paneCwds(tree), w.path)) throw new Error(`A pane is open in ${w.name}'s worktree`);
   await removeWorktree(config, w, w.ahead > 0);
   return w.ahead > 0 && w.branch ? `Removed ${w.name}; kept branch ${w.branch}` : `Removed ${w.name}`;
+}
+
+/** An issue's worktree, with what removing it would lose. */
+export type IssueWorktree = { path: string; repo: string; branch: string; ahead: number; dirty: number };
+
+/** The worktree under .claude/worktrees/ that belongs to `issue` (by launch record, folder or branch name), if any. */
+export async function issueWorktree(config: Config, issue: string): Promise<IssueWorktree | undefined> {
+  const launches = Object.values(readState().launches).filter((l) => !l.worktreeRemovedAt);
+  const teams = [...new Set(config.projects.map((p) => p.team))];
+  const w = (await listWorktrees(config, launches)).find((w) => issueOf(w, teams) === issue);
+  if (!w) return;
+  const dirty = (await dirtyFiles(w.path).catch(() => ["(git status failed)"])).length;
+  const ahead = await commitsAhead(w.path);
+  // Infinity (unknown) counts as unmerged, so the branch is kept.
+  return { path: w.path, repo: w.repo, branch: w.branch, ahead: Number.isFinite(ahead) ? ahead : 1, dirty };
+}
+
+/**
+ * Manual close: shuts every pane open in the issue's worktree (agent, dev server, lazygit) plus the agent's own pane,
+ * then removes the worktree, keeping the branch when it has unmerged commits. A tab whose panes all close goes with them.
+ * Never touches alto's own pane. The conversation stays resumable: resume rebuilds the worktree.
+ */
+export async function closeIssue(config: Config, tree: RexSession[], issue: string, agentBlock: string | undefined, w: IssueWorktree | undefined): Promise<string> {
+  const self = currentBlock();
+  const closing = (b: RexBlock) => b.blockId === agentBlock || (!!w && paneIn([b.process?.cwd ?? ""], w.path));
+  let panes = 0;
+  for (const s of tree)
+    for (const win of s.windows) {
+      const blocks = win.blocks.filter(closing);
+      if (!blocks.length) continue;
+      if (blocks.some((b) => b.blockId === self)) throw new Error(`alto's own pane is in ${issue}'s worktree`);
+      if (blocks.length === win.blocks.length) await closeWindow(s.sessionId, win.windowId);
+      else for (const b of blocks) await closeBlock(s.sessionId, b.blockId);
+      panes += blocks.length;
+    }
+  if (panes) markClosed(issue);
+  if (!w) return panes ? `Closed ${issue} (no worktree to remove)` : `${issue} has no open panes or worktree`;
+  await removeWorktree(config, w, w.ahead > 0);
+  const what = panes ? `Closed ${issue} and removed its worktree` : `Removed ${issue}'s worktree`;
+  return w.ahead > 0 && w.branch ? `${what}; kept branch ${w.branch}` : what;
 }
