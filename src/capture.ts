@@ -5,7 +5,8 @@ import { type Config, expandHome } from "./config.ts";
 import { createIssue, type IssueDraft, searchOpenIssues } from "./linear.ts";
 import { prompt } from "./prompts.ts";
 
-export type CaptureResult = { id: string; title: string; url?: string; duplicate: boolean };
+/** `sub`: filed as a sub-issue of another item in the same capture. */
+export type CaptureResult = { id: string; title: string; url?: string; duplicate: boolean; sub?: boolean };
 
 /** `parent` is the index of an earlier item in the same reply. */
 type Item = { duplicate: string } | (Omit<IssueDraft, "parentId"> & { parent?: number | null });
@@ -71,7 +72,7 @@ export async function captureIssues(text: string, config: Config, projectSession
     const parentId = parent != null && parent < uuids.length ? uuids[parent] : undefined;
     const issue = await createIssue({ ...d, parentId });
     uuids.push(issue.uuid);
-    results.push({ duplicate: false, id: issue.id, title: issue.title, url: issue.url });
+    results.push({ duplicate: false, id: issue.id, title: issue.title, url: issue.url, sub: !!parentId });
   }
   return results;
 }

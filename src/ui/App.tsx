@@ -71,6 +71,8 @@ export function App({ config }: { config: Config }) {
   const [project, setProject] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [capturing, setCapturing] = useState(0);
+  /** Quick capture launches the new issues in the background once created; `tab` flips it per note. */
+  const [captureStart, setCaptureStart] = useState(config.captureAutoStart);
   /** Issue IDs whose sub-issues are shown. */
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   /** Issue identifiers marked with x; enter/S launches all of them. */
@@ -135,10 +137,12 @@ export function App({ config }: { config: Config }) {
     void day.then(() => catchUp(config, ["week", "month"], warn).then(done, failed));
   }, [config, say]);
 
-  const refreshIssues = useCallback(async () => {
+  /** Returns the fetched issues, or undefined if the fetch failed. */
+  const refreshIssues = useCallback(async (): Promise<Issue[] | undefined> => {
     runCatchUp();
+    let fresh: Issue[] | undefined;
     try {
-      const fresh = await fetchIssues();
+      fresh = await fetchIssues();
       setIssues(fresh);
       if (config.autoCloseDone) {
         const closed = await closeFinishedAgents(agentsRef.current, treeRef.current, fresh).catch(() => []);
@@ -161,6 +165,7 @@ export function App({ config }: { config: Config }) {
     } finally {
       setLoading(false);
     }
+    return fresh;
   }, [say, config, runCatchUp]);
 
   const refreshTree = useCallback(async () => {
@@ -231,7 +236,7 @@ export function App({ config }: { config: Config }) {
   // Display name per issue: the Rex session label from config ("Jazz Guide"), else Linear project or team.
   // Runs in the background: you can keep working, and several can be in flight.
   const capture = useCallback(
-    async (text: string) => {
+    async (text: string, start: boolean) => {
       setCapturing((n) => n + 1);
       say(`Creating issue: "${text}"…`, "cyan");
       try {
@@ -242,14 +247,40 @@ export function App({ config }: { config: Config }) {
         const one = (r: (typeof rs)[0]) => (rs.length === 1 ? `${r.id} ${r.title}` : r.id);
         const parts = [created.length && `Created ${created.map(one).join(", ")}`, dupes.length && `Already exists: ${dupes.map(one).join(", ")}`].filter(Boolean);
         say(parts.join(" · "), created.length ? "green" : "yellow");
-        void refreshIssues();
+        const fresh = await refreshIssues();
+        // Sub-issues are covered by their parent's agent.
+        const toStart = start ? created.filter((r) => !r.sub) : [];
+        if (toStart.length && fresh) {
+          const byId = new Map(fresh.flatMap((i) => [i, ...i.children]).map((i) => [i.identifier, i]));
+          // One launch at a time: parallel ones can race to create the same Rex session.
+          while (busy.current) await new Promise((r) => setTimeout(r, 500));
+          busy.current = true;
+          const failed: string[] = [];
+          try {
+            for (const r of toStart) {
+              const issue = byId.get(r.id);
+              if (!issue) {
+                failed.push(`${r.id} (not in your issues yet)`);
+                continue;
+              }
+              say(`Starting ${r.id} in the background…`, "cyan");
+              await launch(issue, config, "tab", false).catch((e: Error) => failed.push(`${r.id} (${e.message})`));
+            }
+          } finally {
+            busy.current = false;
+          }
+          const ok = toStart.length - failed.length;
+          say([ok && `Started ${ok} in the background`, failed.length && `couldn't start ${failed.join(", ")}`].filter(Boolean).join(" · "), failed.length ? "yellow" : "green");
+          void refreshIssues();
+          void refreshTree();
+        }
       } catch (e) {
         say((e as Error).message, "red");
       } finally {
         setCapturing((n) => n - 1);
       }
     },
-    [config, project, say, refreshIssues],
+    [config, project, say, refreshIssues, refreshTree],
   );
 
   const projectOf = useCallback((i: Issue) => projectFor(config, i.team, i.project)?.session ?? i.project ?? i.team, [config]);
@@ -556,11 +587,12 @@ export function App({ config }: { config: Config }) {
 
     if (mode === "capture") {
       if (key.escape) return (setNote(""), setMode("normal"));
+      if (key.tab) return setCaptureStart((s) => !s);
       if (key.return) {
         const text = note.trim();
         setNote("");
         setMode("normal");
-        if (text) void capture(text);
+        if (text) void capture(text, captureStart);
         return;
       }
       if (key.backspace || key.delete) return setNote((q) => q.slice(0, -1));
@@ -592,7 +624,7 @@ export function App({ config }: { config: Config }) {
     // normal mode
     if (input === "q") return exit();
     if (input === "?") return (setKeysScroll(0), setMode("keys"));
-    if (input === "n") return setMode("capture");
+    if (input === "n") return (setCaptureStart(config.captureAutoStart), setMode("capture"));
     if (["1", "2", "3", "4", "5", "6"].includes(input)) return switchTab(TABS[Number(input) - 1]!);
     if (key.tab) return switchTab(TABS[(TABS.indexOf(tab) + (key.shift ? TABS.length - 1 : 1)) % TABS.length]!);
     if (input === "g") {
@@ -914,7 +946,7 @@ export function App({ config }: { config: Config }) {
             <Text color={accent}>+ new issue{project ? ` (${project})` : ""} › </Text>
             {note}
             <Text inverse> </Text>
-            <Text dimColor>  enter create · esc cancel</Text>
+            <Text dimColor>  enter {captureStart ? "create + start in background" : "create"} · tab {captureStart ? "don't start" : "also start"} · esc cancel</Text>
           </Text>
         ) : mode === "filter" ? (
           <Text>

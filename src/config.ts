@@ -33,6 +33,8 @@ export type Config = {
   staleWorktreeDays: number;
   /** Model for quick capture (`n`); a small one keeps it fast */
   captureModel: string;
+  /** Quick capture starts work on the new issues in the background (like `b`); `tab` flips it per note */
+  captureAutoStart: boolean;
   /** Guideline files inlined into the capture prompt (title style, team table…); ~ is expanded */
   guidelines: string[];
   /** Model that writes the Today brief; a stronger writer is worth the wait (it's cached daily) */
@@ -55,6 +57,7 @@ const DEFAULT_CONFIG: Config = {
   cleanWorktrees: true,
   staleWorktreeDays: 7,
   captureModel: "haiku",
+  captureAutoStart: false,
   guidelines: ["~/Projects/personal/adam-portfolio/agent-kit/guidelines/linear.md", "~/Projects/personal/adam-portfolio/agent-kit/guidelines/style.md"],
   briefModel: "sonnet",
   autoLog: true,

@@ -46,7 +46,7 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `o` | Open in Linear | |
 | `O` | Open the issue's PR (newest) | |
 | `/` | Filter | |
-| `n` | Quick capture: type a note, Claude files it as a Linear issue in the background | |
+| `n` | Quick capture: type a note, Claude files it as a Linear issue in the background. `tab` also starts work on it, like `b` | |
 | `g` | Go-to palette: sessions, tabs, issues | |
 | `p` `1-9` | Jump to the Nth Rex session | |
 | `←` `→` / `h` `l` | Filter by project (Stats: range) | Filter by session |
@@ -127,6 +127,8 @@ Where the numbers come from:
 The first run writes `~/.config/alto/config.json`, which maps Linear team/project → repo → Rex session label. State is kept in `~/.local/state/alto/`.
 
 Status groups (Issues, and Sessions grouped by agent or Linear status) show an icon before each title. Set `"groupIcons": false` for a more minimal view.
+
+`"captureAutoStart": true` makes quick capture start work on new issues by default (`tab` still flips it per note). Sub-issues it files aren't started; their parent's agent covers them.
 
 `"editor": "cursor"` sets what `cmd+shift+e` opens a worktree with (Finder if unset).
 
