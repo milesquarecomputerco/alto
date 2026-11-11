@@ -243,6 +243,14 @@ export async function searchOpenIssues(term: string): Promise<IssueCandidate[]> 
   return res.data!.searchIssues.nodes.map((n) => ({ identifier: n.identifier, title: n.title, url: n.url, team: n.team.key, project: n.project?.name ?? null }));
 }
 
+/** Linear's UUID for an issue identifier ("SIDE-12"), or undefined if there's no such issue. */
+export async function issueUuid(identifier: string): Promise<string | undefined> {
+  if (viaMcp()) return mcp.issueUuid(identifier);
+  return linear()
+    .issue(identifier)
+    .then((i) => i.id, () => undefined);
+}
+
 export type IssueDraft = { team: string; project?: string | null; title: string; description?: string; label?: string | null; backlog?: boolean; parentId?: string };
 
 type Meta = {

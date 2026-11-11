@@ -295,6 +295,10 @@ export async function searchOpenIssues(term: string): Promise<IssueCandidate[]> 
     .map((r) => ({ identifier: r.id, title: r.title, url: r.url, team: teamKey(r.id), project: r.project }));
 }
 
+export async function issueUuid(identifier: string): Promise<string | undefined> {
+  return call<{ uuid: string }>("get_issue", { id: identifier, fields: ["uuid"] }).then((r) => r.uuid, () => undefined);
+}
+
 export async function createIssue(d: IssueDraft): Promise<{ id: string; uuid: string; title: string; url?: string }> {
   const base = { team: d.team, title: d.title, description: d.description || undefined, assignee: "me", state: d.backlog ? "backlog" : "unstarted", parentId: d.parentId };
   const extras = { ...(d.project && { project: d.project }), ...(d.label && { labels: [d.label] }) };

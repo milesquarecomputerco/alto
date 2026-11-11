@@ -2,14 +2,14 @@ import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { execa } from "execa";
 import { type Config, expandHome } from "./config.ts";
-import { createIssue, type IssueDraft, searchOpenIssues } from "./linear.ts";
+import { createIssue, type IssueDraft, issueUuid, searchOpenIssues } from "./linear.ts";
 import { prompt } from "./prompts.ts";
 
-/** `sub`: filed as a sub-issue of another item in the same capture. */
+/** `sub`: filed as a sub-issue (of another item in the same capture, or of an existing issue). */
 export type CaptureResult = { id: string; title: string; url?: string; duplicate: boolean; sub?: boolean };
 
-/** `parent` is the index of an earlier item in the same reply. */
-type Item = { duplicate: string } | (Omit<IssueDraft, "parentId"> & { parent?: number | null });
+/** `parent` is the index of an earlier item in the same reply, or an existing issue's ID ("SIDE-12"). */
+type Item = { duplicate: string } | (Omit<IssueDraft, "parentId"> & { parent?: number | string | null });
 
 const PROMPT = (note: string, guidelines: string, config: Config, project: string | null, candidates: string) =>
   prompt("capture", {
@@ -57,6 +57,11 @@ export async function captureIssues(text: string, config: Config, projectSession
       if (!candidates.some((c) => c.identifier === item.duplicate)) throw new Error(`Couldn't create issue: model named unknown duplicate ${item.duplicate}`);
     } else if (!item.title || !item.team) throw new Error("Couldn't create issue: reply had no title or team");
   }
+  // Existing parents named by ID, resolved up front so an unknown one fails before anything is filed.
+  const named = [...new Set(items.flatMap((i) => ("parent" in i && typeof i.parent === "string" ? [i.parent.toUpperCase()] : [])))];
+  const existing = new Map(await Promise.all(named.map(async (id) => [id, await issueUuid(id)] as const)));
+  const unknown = named.filter((id) => !existing.get(id));
+  if (unknown.length) throw new Error(`Couldn't create issue: no parent issue ${unknown.join(", ")}`);
 
   // In order, so a parent exists before its sub-issues. Linear UUIDs of created items, by index.
   const uuids: (string | undefined)[] = [];
@@ -69,7 +74,8 @@ export async function captureIssues(text: string, config: Config, projectSession
       continue;
     }
     const { parent, ...d } = item;
-    const parentId = parent != null && parent < uuids.length ? uuids[parent] : undefined;
+    const parentId =
+      typeof parent === "string" ? existing.get(parent.toUpperCase()) : parent != null && parent < uuids.length ? uuids[parent] : undefined;
     const issue = await createIssue({ ...d, parentId });
     uuids.push(issue.uuid);
     results.push({ duplicate: false, id: issue.id, title: issue.title, url: issue.url, sub: !!parentId });
