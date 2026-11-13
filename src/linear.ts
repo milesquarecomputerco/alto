@@ -300,3 +300,21 @@ export async function createIssue(d: IssueDraft): Promise<{ id: string; uuid: st
   if (!issue) throw new Error("Couldn't create issue: Linear returned no issue");
   return { id: issue.identifier, uuid: issue.id, title: issue.title, url: issue.url };
 }
+
+/** Uploads a local file to Linear's storage; returns its asset URL for Markdown. */
+export async function uploadFile(name: string, contentType: string, body: Buffer): Promise<string> {
+  if (viaMcp()) return mcp.uploadFile(name, contentType, body);
+  type Raw = { fileUpload: { uploadFile: { uploadUrl: string; assetUrl: string; headers: { key: string; value: string }[] } | null } };
+  const r = await linear().client.rawRequest<Raw, { contentType: string; filename: string; size: number }>(
+    /* GraphQL */ `mutation AltoUpload($contentType: String!, $filename: String!, $size: Int!) {
+      fileUpload(contentType: $contentType, filename: $filename, size: $size) { uploadFile { uploadUrl assetUrl headers { key value } } }
+    }`,
+    { contentType, filename: name, size: body.length },
+  );
+  const u = r.data?.fileUpload.uploadFile;
+  if (!u) throw new Error(`Couldn't upload ${name}`);
+  const headers = { "Content-Type": contentType, "Cache-Control": "public, max-age=31536000", ...Object.fromEntries(u.headers.map((h) => [h.key, h.value])) };
+  const res = await fetch(u.uploadUrl, { method: "PUT", headers, body: new Uint8Array(body) });
+  if (!res.ok) throw new Error(`Couldn't upload ${name}: ${res.status}`);
+  return u.assetUrl;
+}

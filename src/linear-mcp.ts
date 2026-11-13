@@ -309,3 +309,13 @@ export async function createIssue(d: IssueDraft): Promise<{ id: string; uuid: st
   });
   return { id: r.id, uuid: r.uuid, title: r.title, url: r.url };
 }
+
+/** Uploads a local file to Linear's storage; returns its asset URL for Markdown. */
+export async function uploadFile(name: string, contentType: string, body: Buffer): Promise<string> {
+  type Prepared = { assetUrl: string; uploadRequest: { url: string; headers: Record<string, string> } };
+  const p = await call<Prepared>("prepare_file_upload", { filename: name, contentType, size: body.length });
+  // The signed headers go back verbatim, or the PUT is rejected.
+  const res = await fetch(p.uploadRequest.url, { method: "PUT", headers: p.uploadRequest.headers, body: new Uint8Array(body) });
+  if (!res.ok) throw new Error(`Couldn't upload ${name}: ${res.status}`);
+  return p.assetUrl;
+}

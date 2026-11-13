@@ -1,8 +1,10 @@
+import { statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { basename, extname } from "node:path";
 import { execa } from "execa";
 import { type Config, expandHome } from "./config.ts";
-import { createIssue, type IssueDraft, issueUuid, searchOpenIssues } from "./linear.ts";
+import { createIssue, type IssueDraft, issueUuid, searchOpenIssues, uploadFile } from "./linear.ts";
 import { prompt } from "./prompts.ts";
 
 /** `sub`: filed as a sub-issue (of another item in the same capture, or of an existing issue). */
@@ -43,13 +45,78 @@ async function draft(prompt: string, model: string): Promise<Item[]> {
   }
 }
 
+const TYPES: Record<string, string> = {
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".heic": "image/heic", ".svg": "image/svg+xml",
+  ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".pdf": "application/pdf",
+  ".txt": "text/plain", ".log": "text/plain", ".md": "text/markdown", ".json": "application/json", ".csv": "text/csv", ".zip": "application/zip",
+};
+const EXT = Object.keys(TYPES).map((e) => e.slice(1)).join("|");
+
+/**
+ * Local files dragged into the note. Terminals paste them as paths, escaped (`a\ b.png`), quoted, or raw with spaces,
+ * so each path start is tried against each later `.ext` until one names a file that exists.
+ */
+export function findFiles(text: string): { start: number; end: number; path: string }[] {
+  const found: { start: number; end: number; path: string }[] = [];
+  const starts = /(?<=^|\s)['"]?(?:~\/|\/)/g;
+  for (let m; (m = starts.exec(text)); ) {
+    const ends = new RegExp(`\\.(?:${EXT})['"]?(?=\\s|$|[.,;:)])`, "gi");
+    ends.lastIndex = m.index;
+    for (let e; (e = ends.exec(text)); ) {
+      const end = e.index + e[0].length;
+      const raw = text.slice(m.index, end).replace(/^['"]|['"]$/g, "").replace(/\\(.)/g, "$1");
+      const path = expandHome(raw);
+      if (statSync(path, { throwIfNoEntry: false })?.isFile()) {
+        found.push({ start: m.index, end, path });
+        starts.lastIndex = end;
+        break;
+      }
+    }
+  }
+  return found;
+}
+
+/** Uploads the note's files and swaps each path for a `[file N: name]` marker the model places in a description. */
+async function withUploads(text: string, files: ReturnType<typeof findFiles>) {
+  const links: string[] = [];
+  // One at a time: Linear's signed upload URLs expire in 60s.
+  for (const f of files) {
+    const name = basename(f.path);
+    const type = TYPES[extname(name).toLowerCase()] ?? "application/octet-stream";
+    const url = await uploadFile(name, type, await readFile(f.path));
+    links.push(`${type.startsWith("image/") ? "!" : ""}[${name}](${url})`);
+  }
+  let note = text;
+  for (const [i, f] of [...files.entries()].reverse()) note = `${note.slice(0, f.start)}[file ${i + 1}: ${basename(f.path)}]${note.slice(f.end)}`;
+  return { note, links };
+}
+
+/** Replaces `{{file N}}` with the uploaded file; any the model left out go at the end of the first issue. */
+function placeFiles(drafts: { description?: string }[], links: string[]) {
+  const used = new Set<number>();
+  for (const d of drafts) {
+    d.description = d.description?.replace(/\{\{\s*file\s*(\d+)\s*\}\}/gi, (_, n: string) => {
+      const link = links[Number(n) - 1];
+      if (!link) return "";
+      used.add(Number(n) - 1);
+      return link;
+    });
+  }
+  const rest = links.filter((_, i) => !used.has(i));
+  if (rest.length && drafts[0]) drafts[0].description = [drafts[0].description, ...rest].filter(Boolean).join("\n\n");
+}
+
 export async function captureIssues(text: string, config: Config, projectSession: string | null): Promise<CaptureResult[]> {
-  const [guidelines, candidates] = await Promise.all([
+  const files = findFiles(text);
+  // Paths make the duplicate search miss.
+  const term = files.reduceRight((t, f) => t.slice(0, f.start) + t.slice(f.end), text);
+  const [guidelines, candidates, { note, links }] = await Promise.all([
     Promise.all(config.guidelines.map((f) => readFile(expandHome(f), "utf8").catch(() => ""))).then((g) => g.filter(Boolean).join("\n\n")),
-    searchOpenIssues(text).catch(() => []),
+    searchOpenIssues(term).catch(() => []),
+    withUploads(text, files),
   ]);
   const list = candidates.map((c) => `- ${c.identifier} ${c.title} (${c.team}${c.project ? ` / ${c.project}` : ""})`).join("\n");
-  const items = await draft(PROMPT(text, guidelines, config, projectSession, list), config.captureModel);
+  const items = await draft(PROMPT(note, guidelines, config, projectSession, list), config.captureModel);
   if (!items.length) throw new Error("Couldn't create issue: empty reply");
   // Validate everything first so a bad item doesn't leave earlier ones half-filed.
   for (const item of items) {
@@ -62,6 +129,8 @@ export async function captureIssues(text: string, config: Config, projectSession
   const existing = new Map(await Promise.all(named.map(async (id) => [id, await issueUuid(id)] as const)));
   const unknown = named.filter((id) => !existing.get(id));
   if (unknown.length) throw new Error(`Couldn't create issue: no parent issue ${unknown.join(", ")}`);
+
+  placeFiles(items.filter((i) => !("duplicate" in i)) as { description?: string }[], links);
 
   // In order, so a parent exists before its sub-issues. Linear UUIDs of created items, by index.
   const uuids: (string | undefined)[] = [];

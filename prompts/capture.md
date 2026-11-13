@@ -14,6 +14,18 @@ Open issues that might already cover it:
 
 Note: {{note}}
 
+The description opens with the 1-3 line summary from my guidelines. If the note has more than that summary covers (steps, specifics, names, links, constraints, how I want it done), add a collapsed Details section after it, in Linear's toggle syntax:
+
++++ Details
+
+- …
+
++++
+
+Details keeps every instruction from the note, tightened but not summarized away; it's what the agent working on the issue reads. Skip it when the summary already says everything.
+
+Files I attached appear in the note as `[file N: name]`. Put `{{file N}}` on its own line in the issue it belongs to, after the summary and before Details. Don't mention the file otherwise.
+
 Don't ask questions; make your best guess. Reply with a JSON array only, no prose or code fences, one element per issue. Each element is one of:
 {"duplicate": "<ID of an open issue above that already covers that item>"}
 {"team": "<team key>", "project": "<Linear project name or null>", "title": "…", "description": "…", "label": "Bug" | "Feature" | "Improvement" | null, "backlog": <true only if I said someday/later>, "parent": <index of an earlier element in this array if this is its sub-issue; or "<ID>" of an existing issue (named in the note or listed above) if I asked for a sub-issue of it; else null>}

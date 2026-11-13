@@ -64,7 +64,7 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `X` | Close and clean up: close the issue's agent and every pane in its worktree, then remove the worktree (asks first) | Same, for the pane's issue |
 | `Z` | Show or hide the Paused section | Show or hide the Paused section |
 | `/` | Filter | |
-| `n` | Quick capture: write a note in a panel (type `@` to pick the project; it starts at the project filter, and backspace at the start of the note clears it), Claude files it as a Linear issue in the background. `tab` also starts work on it, like `b` | |
+| `n` | Quick capture: write a note in a panel (type `@` to pick the project; it starts at the project filter, and backspace at the start of the note clears it), Claude files it as a Linear issue in the background. Files dragged into the note are uploaded and embedded in the issue. `tab` also starts work on it, like `b` | |
 | `g` | Go-to palette: sessions, tabs, issues | |
 | `p` `1-9` | Jump to the Nth Rex session | |
 | `←` `→` / `h` `l` | Filter by project (Stats: range) | Filter by session |
