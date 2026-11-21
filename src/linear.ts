@@ -226,6 +226,10 @@ export async function fetchStateTypes(identifiers: string[]): Promise<Map<string
 
 export const isFinished = (stateType: string) => stateType === "completed" || stateType === "canceled";
 
+/** IDs of open issues and their unfinished sub-issues. The fetch lists every child of an open parent, done ones too. */
+export const openIds = (issues: Issue[]) =>
+  new Set(issues.flatMap((i) => [i.identifier, ...i.children.filter((c) => !isFinished(c.state.type)).map((c) => c.identifier)]));
+
 export type IssueCandidate = { identifier: string; title: string; url: string; team: string; project: string | null };
 
 /** Open issues matching the text, for the capture duplicate check. */

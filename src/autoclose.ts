@@ -1,6 +1,6 @@
 import type { Config } from "./config.ts";
 import { teardownWorktree } from "./devservers.ts";
-import { fetchStateTypes, isFinished, type Issue } from "./linear.ts";
+import { fetchStateTypes, isFinished, type Issue, openIds } from "./linear.ts";
 import * as rex from "./rex.ts";
 import { clearKeepOpen, markClosed, readState } from "./state.ts";
 import type { AgentInfo } from "./ui/theme.tsx";
@@ -13,7 +13,7 @@ import type { AgentInfo } from "./ui/theme.tsx";
  * agents opened on an already finished issue stay open until it reopens and finishes again.
  */
 export async function closeFinishedAgents(config: Config, agents: Map<string, AgentInfo>, tree: rex.RexSession[], active: Issue[]): Promise<string[]> {
-  const activeIds = new Set(active.flatMap((i) => [i.identifier, ...i.children.map((c) => c.identifier)]));
+  const activeIds = openIds(active);
   clearKeepOpen([...agents.keys()].filter((id) => activeIds.has(id)));
   const launches = readState().launches;
   const candidates = [...agents.keys()].filter((id) => !activeIds.has(id) && !launches[id]?.keepOpen);

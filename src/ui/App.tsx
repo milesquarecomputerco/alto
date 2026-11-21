@@ -3,7 +3,7 @@ import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { execa } from "execa";
 import { type Config, projectFor } from "../config.ts";
-import { fetchDoneSince, fetchIssues, fetchTeamProjects, isFinished, type Issue, type Project, setIssueProject } from "../linear.ts";
+import { fetchDoneSince, fetchIssues, fetchTeamProjects, isFinished, type Issue, openIds, type Project, setIssueProject } from "../linear.ts";
 import { closeAgentPane, closeFinishedAgents } from "../autoclose.ts";
 import { type DevServer, devServerFor, fetchDevServers } from "../devservers.ts";
 import { cleanupWorktrees, closeIssue, issueWorktree, removeStaleWorktree, removeWorktrees, type StaleWorktree } from "../cleanup.ts";
@@ -163,7 +163,7 @@ export function App({ config }: { config: Config }) {
       fresh = await fetchIssues();
       setIssues(fresh);
       // A paused issue that left the open list (done, canceled) has nothing to come back to.
-      const open = new Set(fresh.flatMap((i) => [i.identifier, ...i.children.map((c) => c.identifier)]));
+      const open = openIds(fresh);
       const gone = [...pausedIssues()].filter((id) => !open.has(id));
       if (gone.length) (setPaused(gone, false), setPausedIds(pausedIssues()));
       if (config.autoCloseDone) {
