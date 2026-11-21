@@ -34,7 +34,7 @@ function linear() {
 }
 
 /** An API key uses GraphQL (full fields); without one, alto goes through the Linear MCP (`alto login`). */
-const viaMcp = () => !process.env.LINEAR_API_KEY;
+export const viaMcp = () => !process.env.LINEAR_API_KEY;
 
 const ISSUE_FIELDS = /* GraphQL */ `
   fragment AltoIssueFields on Issue {

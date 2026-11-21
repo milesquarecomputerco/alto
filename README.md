@@ -160,7 +160,7 @@ With `LINEAR_API_KEY` set, alto uses Linear's GraphQL API. Without it, it goes t
 
 - Linear's manual order within a priority (issues sort by last update instead)
 - Status colors (alto's defaults are used)
-- PR links on issues (the PR count, `O`, `M`)
+- PR links on issues come from `gh` instead: your open PRs, and ones merged in the last 90 days, matched by the issue ID in the branch or title
 - Sub-issue progress counts only sub-issues assigned to you that are open or closed in the last 30 days
 
 ## Config

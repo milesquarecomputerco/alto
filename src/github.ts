@@ -1,5 +1,6 @@
 import { execa } from "execa";
 import { type Config, expandHome } from "./config.ts";
+import type { Issue } from "./linear.ts";
 
 export type PR = {
   number: number;
@@ -117,6 +118,20 @@ export async function fetchPRActivity(config: Config, start: Date, end: Date): P
     opened: data.created.nodes.map(toPR).filter((p) => inRange(p.createdAt)),
     merged: data.merged.nodes.map(toPR).filter((p) => inRange(p.mergedAt)),
   };
+}
+
+/**
+ * Fills PR counts and links (newest first) from GitHub, for issues fetched without Linear's PR attachments (the MCP path).
+ * Matches by the issue ID in the PR's branch or title.
+ */
+export function withPRs(issues: Issue[], prs: PR[]): Issue[] {
+  const byIssue = new Map<string, PR[]>();
+  for (const p of prs) if (p.issue) byIssue.set(p.issue, [...(byIssue.get(p.issue) ?? []), p]);
+  const fill = (i: Issue): Issue => {
+    const mine = (byIssue.get(i.identifier) ?? []).toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return { ...i, prs: mine.length, prUrls: mine.map((p) => p.url), children: i.children.map(fill) };
+  };
+  return issues.map(fill);
 }
 
 /**

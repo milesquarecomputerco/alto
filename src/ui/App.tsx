@@ -3,11 +3,11 @@ import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { execa } from "execa";
 import { type Config, projectFor } from "../config.ts";
-import { fetchDoneSince, fetchIssues, fetchTeamProjects, isFinished, type Issue, openIds, type Project, setIssueProject } from "../linear.ts";
+import { fetchDoneSince, fetchIssues, fetchTeamProjects, isFinished, type Issue, openIds, type Project, setIssueProject, viaMcp } from "../linear.ts";
 import { closeAgentPane, closeFinishedAgents } from "../autoclose.ts";
 import { type DevServer, devServerFor, fetchDevServers } from "../devservers.ts";
 import { cleanupWorktrees, closeIssue, issueWorktree, removeStaleWorktree, removeWorktrees, type StaleWorktree } from "../cleanup.ts";
-import { fetchPRs, mergePR, repoProjects } from "../github.ts";
+import { fetchPRs, mergePR, type PR, repoProjects, withPRs } from "../github.ts";
 import { scanUsage } from "../usage.ts";
 import { buildStats, type Metric, RANGES, rangeStart, type StatsInput, type StatsRange } from "../stats.ts";
 import { METRICS, type StatsGroup, StatsFooter, statsRows, StatsView } from "./StatsView.tsx";
@@ -39,6 +39,8 @@ const REX_POLL_MS = 3_000;
 const LINEAR_POLL_MS = 60_000;
 /** Worktree cleanup runs git and gh per finished issue, so it rides every 5th Linear poll. */
 const CLEANUP_MS = 5 * 60_000;
+/** MCP path: how far back merged PRs still count toward an issue's PRs. */
+const PR_LOOKBACK_MS = 90 * 86_400_000;
 /** linctl probes every stack's health per call, so poll less often than Rex. */
 const DEV_POLL_MS = 15_000;
 
@@ -139,6 +141,7 @@ export function App({ config }: { config: Config }) {
   const agentsRef = useRef<Map<string, AgentInfo>>(new Map());
   const treeRef = useRef<rex.RexSession[]>([]);
   const lastCleanup = useRef(0);
+  const lastPRs = useRef<PR[]>([]);
   /** "ID: reason" for worktrees kept last time, so the same notice isn't repeated every run. */
   const keptNotices = useRef(new Set<string>());
 
@@ -160,7 +163,13 @@ export function App({ config }: { config: Config }) {
     runCatchUp();
     let fresh: Issue[] | undefined;
     try {
-      fresh = await fetchIssues();
+      // The MCP has no PR attachments: match my PRs from gh instead. A gh failure keeps the last good list.
+      const [issues, prs] = await Promise.all([
+        fetchIssues(),
+        viaMcp() ? fetchPRs(config, new Date(Date.now() - PR_LOOKBACK_MS)).then((r) => [...r.open, ...r.merged], () => lastPRs.current) : undefined,
+      ]);
+      if (prs) lastPRs.current = prs;
+      fresh = prs ? withPRs(issues, prs) : issues;
       setIssues(fresh);
       // A paused issue that left the open list (done, canceled) has nothing to come back to.
       const open = openIds(fresh);
