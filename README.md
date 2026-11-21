@@ -58,6 +58,7 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `o` | Open in Linear | |
 | `O` | Open the issue's PR (newest) | |
 | `P` | Move the issue to another project in its team (or none) | |
+| `s` | Change the issue's status (any of its team's, Backlog to Canceled) | Group by agent status → Linear status → session |
 | `M` | Merge the issue's PR (newest), after a y/n; refuses one with merge conflicts | |
 | `C` | Fix merge conflicts: tell the issue's agent to merge `main` in, resolve conflicts and push (launches or resumes one if none is open) | |
 | `z` | Pause: close its agent and move it to Paused (again to unpause) | Pause the pane's issue; on a paused issue, unpause |
@@ -71,7 +72,6 @@ Run `alto` inside a Rex tab. Running it a second time jumps to the one that's al
 | `←` `→` / `h` `l` | Filter by project (Stats: range) | Filter by session |
 | `[` `]` | | (Log) previous / next day, week or month |
 | `D` | | (Log, Day) Sign off: rewrite the day as an editorial overview |
-| `s` | | Group by agent status → Linear status → session |
 | `c` | | Show only panes running Claude Code |
 | `1`-`6` / `tab` | Switch view: Issues, Backlog, Sessions, Today, Log, Stats | |
 | `r` / `q` | Refresh / quit | |

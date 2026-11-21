@@ -8,7 +8,7 @@ import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { execa, execaSync } from "execa";
-import type { IssueCandidate, IssueDraft, IssueEvent, Issue } from "./linear.ts";
+import { sortStates, type IssueCandidate, type IssueDraft, type IssueEvent, type Issue, type IssueState } from "./linear.ts";
 
 const SERVER = new URL("https://mcp.linear.app/mcp");
 const PORT = 8787;
@@ -275,6 +275,15 @@ export async function fetchIssueActivity(start: Date, end: Date): Promise<IssueE
 export async function markInProgress(issue: Issue) {
   if (issue.state.type === "started") return;
   await call("save_issue", { id: issue.identifier, state: "started" });
+}
+
+/** list_issue_statuses has no position, so statuses of one type keep the MCP's order. */
+export async function fetchTeamStates(team: string): Promise<IssueState[]> {
+  return sortStates(await call<IssueState[]>("list_issue_statuses", { team }));
+}
+
+export async function setIssueState(issue: Issue, state: IssueState) {
+  await call("save_issue", { id: issue.identifier, state: state.id });
 }
 
 export async function fetchStateTypes(identifiers: string[]): Promise<Map<string, string>> {

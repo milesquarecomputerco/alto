@@ -205,6 +205,29 @@ export async function setIssueProject(issueId: string, projectId: string | null)
   await linear().updateIssue(issueId, { projectId });
 }
 
+export type IssueState = { id: string; name: string; type: string };
+
+/** Workflow order: Backlog → Todo → In Progress → Done → Canceled. */
+const STATE_ORDER = ["triage", "backlog", "unstarted", "started", "completed", "canceled"];
+export const sortStates = <S extends { type: string }>(states: S[]) =>
+  states.filter((s) => STATE_ORDER.includes(s.type)).sort((a, b) => STATE_ORDER.indexOf(a.type) - STATE_ORDER.indexOf(b.type));
+
+/** The team's statuses in workflow order. Duplicate is left out: it needs an issue to point at. */
+export async function fetchTeamStates(team: string): Promise<IssueState[]> {
+  if (viaMcp()) return mcp.fetchTeamStates(team);
+  type Raw = { team: { states: { nodes: (IssueState & { position: number })[] } } };
+  const res = await linear().client.rawRequest<Raw, { team: string }>(
+    /* GraphQL */ `query AltoStates($team: String!) { team(id: $team) { states { nodes { id name type position } } } }`,
+    { team },
+  );
+  return sortStates([...res.data!.team.states.nodes].sort((a, b) => a.position - b.position));
+}
+
+export async function setIssueState(issue: Issue, state: IssueState) {
+  if (viaMcp()) return mcp.setIssueState(issue, state);
+  await linear().updateIssue(issue.id, { stateId: state.id });
+}
+
 /** Current state type (e.g. "completed") for each identifier. Unknown IDs are left out. */
 export async function fetchStateTypes(identifiers: string[]): Promise<Map<string, string>> {
   if (viaMcp()) return mcp.fetchStateTypes(identifiers);

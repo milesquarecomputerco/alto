@@ -3,7 +3,7 @@ import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { execa } from "execa";
 import { type Config, projectFor } from "../config.ts";
-import { fetchDoneSince, fetchIssues, fetchTeamProjects, isFinished, type Issue, openIds, type Project, setIssueProject, viaMcp } from "../linear.ts";
+import { fetchDoneSince, fetchIssues, fetchTeamProjects, fetchTeamStates, isFinished, type Issue, type IssueState, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
 import { closeAgentPane, closeFinishedAgents } from "../autoclose.ts";
 import { type DevServer, devServerFor, fetchDevServers } from "../devservers.ts";
 import { cleanupWorktrees, closeIssue, issueWorktree, removeStaleWorktree, removeWorktrees, type StaleWorktree } from "../cleanup.ts";
@@ -95,8 +95,8 @@ export function App({ config }: { config: Config }) {
   /** Issue identifiers marked with x; enter/S launches all of them. */
   const [marked, setMarked] = useState<Set<string>>(new Set());
   const [paletteCursor, setPaletteCursor] = useState(0);
-  /** Set while the palette is the P project picker for this issue; null = go-to palette. */
-  const [projectPick, setProjectPick] = useState<{ issue: Issue; projects: Project[] } | null>(null);
+  /** Set while the palette is a picker (P project, s status); null = go-to palette. */
+  const [pick, setPick] = useState<{ prompt: string; items: PaletteItem[] } | null>(null);
   /** `label` is the progress text once confirmed; `run` may return a message to flash instead of "<label> ✓". */
   const [confirm, setConfirm] = useState<{ message: string; label: string; run: () => Promise<string | void> } | null>(null);
   /** Worktrees cleanup kept (unmerged or uncommitted work), listed at the bottom of Sessions. */
@@ -697,12 +697,19 @@ export function App({ config }: { config: Config }) {
       await refreshIssues();
     });
 
-  const pickProject = async (issue: Issue) => {
-    say(`Loading ${issue.team} projects…`, "cyan");
+  const moveToState = (issue: Issue, s: IssueState) =>
+    void run(`Moving ${issue.identifier} to ${s.name}`, async () => {
+      await setIssueState(issue, s);
+      await refreshIssues();
+    });
+
+  /** Opens the palette as a picker once `load` resolves; `what` names it in the loading message. */
+  const openPicker = async (what: string, prompt: string, load: () => Promise<PaletteItem[]>) => {
+    say(`Loading ${what}…`, "cyan");
     try {
-      const projects = await fetchTeamProjects(issue.team);
+      const items = await load();
       setFlash(null);
-      setProjectPick({ issue, projects });
+      setPick({ prompt, items });
       setQuery("");
       setPaletteCursor(0);
       setMode("palette");
@@ -711,11 +718,24 @@ export function App({ config }: { config: Config }) {
     }
   };
 
+  const pickProject = (issue: Issue) =>
+    openPicker(`${issue.team} projects`, `move ${issue.identifier} to project`, async () => [
+      ...(await fetchTeamProjects(issue.team)).map((p) => ({ key: p.id, label: p.name, detail: p.name === issue.project ? "current" : "", run: () => moveToProject(issue, p) })),
+      { key: "none", label: "No project", detail: issue.project ? "" : "current", run: () => moveToProject(issue, null) },
+    ]);
+
+  const pickStatus = (issue: Issue) =>
+    openPicker(`${issue.team} statuses`, `set ${issue.identifier} status`, async () =>
+      (await fetchTeamStates(issue.team)).map((s) => ({
+        key: s.id,
+        label: s.name,
+        detail: s.name === issue.state.name ? "current" : "",
+        run: () => (s.name === issue.state.name ? undefined : moveToState(issue, s)),
+      })),
+    );
+
   const paletteItems = useMemo<PaletteItem[]>(
-    () => projectPick ? [
-      ...projectPick.projects.map((p) => ({ key: p.id, label: p.name, detail: p.name === projectPick.issue.project ? "current" : "", run: () => moveToProject(projectPick.issue, p) })),
-      { key: "none", label: "No project", detail: projectPick.issue.project ? "" : "current", run: () => moveToProject(projectPick.issue, null) },
-    ] : [
+    () => pick ? pick.items : [
       ...tree.map((s) => ({ key: s.sessionId, label: s.label, detail: "session", run: () => jump(s.sessionId) })),
       ...tree.flatMap((s) =>
         s.windows.map((w) => ({ key: w.windowId, label: windowName(w), detail: `tab · ${s.label}`, run: () => jump(s.sessionId, w.windowId) })),
@@ -723,7 +743,7 @@ export function App({ config }: { config: Config }) {
       ...issues.flatMap((i) => [i, ...i.children]).map((i) => ({ key: i.id, label: `${i.identifier} ${i.title}`, detail: i.state.name, run: () => void openIssue(i, "tab") })),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tree, issues, agents, projectPick],
+    [tree, issues, agents, pick],
   );
   const paletteMatches = useMemo(() => filterItems(paletteItems, query), [paletteItems, query]);
 
@@ -824,12 +844,12 @@ export function App({ config }: { config: Config }) {
       const setText = mode === "palette" ? setQuery : setFilter;
       if (key.escape) {
         if (mode === "filter") setFilter("");
-        setProjectPick(null);
+        setPick(null);
         return setMode("normal");
       }
       if (key.return) {
         if (mode === "palette") paletteMatches[paletteCursor]?.run();
-        setProjectPick(null);
+        setPick(null);
         return setMode("normal");
       }
       if (mode === "palette" && (key.downArrow || (key.ctrl && input === "n")))
@@ -855,7 +875,7 @@ export function App({ config }: { config: Config }) {
     if (["1", "2", "3", "4", "5", "6"].includes(input)) return switchTab(TABS[Number(input) - 1]!);
     if (key.tab) return switchTab(TABS[(TABS.indexOf(tab) + (key.shift ? TABS.length - 1 : 1)) % TABS.length]!);
     if (input === "g") {
-      setProjectPick(null);
+      setPick(null);
       setQuery("");
       setPaletteCursor(0);
       return setMode("palette");
@@ -964,6 +984,7 @@ export function App({ config }: { config: Config }) {
       if (input === " " || input === "e") return toggleExpanded();
       if (input === "o") return void execa("open", [selectedIssue.url]);
       if (input === "P") return void pickProject(selectedIssue);
+      if (input === "s") return void pickStatus(selectedIssue);
       if (input === "z") return togglePause(selectedIssue);
       if (input === "X") return closeAndClean(selectedIssue.identifier);
       if (input === "O") {
@@ -1147,7 +1168,7 @@ export function App({ config }: { config: Config }) {
         ) : mode === "keys" ? (
           <KeysOverlay tab={tab} width={width} height={listHeight} offset={keysScroll} />
         ) : mode === "palette" ? (
-          <Palette prompt={projectPick ? `move ${projectPick.issue.identifier} to project` : undefined} query={query} items={paletteMatches} cursor={paletteCursor} width={Math.min(width, 100)} />
+          <Palette prompt={pick?.prompt} query={query} items={paletteMatches} cursor={paletteCursor} width={Math.min(width, 100)} />
         ) : tab === "stats" ? (
           <StatsView
             stats={stats}
