@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { execa } from "execa";
@@ -5,7 +6,7 @@ import { type Config, projectFor } from "../config.ts";
 import { fetchDoneSince, fetchIssues, fetchTeamProjects, isFinished, type Issue, type Project, setIssueProject } from "../linear.ts";
 import { closeAgentPane, closeFinishedAgents } from "../autoclose.ts";
 import { type DevServer, devServerFor, fetchDevServers } from "../devservers.ts";
-import { cleanupWorktrees, closeIssue, issueWorktree, removeStaleWorktree, type StaleWorktree } from "../cleanup.ts";
+import { cleanupWorktrees, closeIssue, issueWorktree, removeStaleWorktree, removeWorktrees, type StaleWorktree } from "../cleanup.ts";
 import { fetchPRs, mergePR, repoProjects } from "../github.ts";
 import { scanUsage } from "../usage.ts";
 import { buildStats, type Metric, RANGES, rangeStart, type StatsInput, type StatsRange } from "../stats.ts";
@@ -552,6 +553,42 @@ export function App({ config }: { config: Config }) {
       setMode("confirm");
     })();
 
+  /**
+   * W: scans worktrees now (a dry run, so nothing goes before the y/n), then offers to remove every one cleanup would
+   * remove plus every stale one, in the session filter's project if set. Names what's lost; unmerged branches are kept.
+   */
+  const cleanStale = () =>
+    void (async () => {
+      if (busy.current) return;
+      // An empty tree would hide panes still open in a worktree.
+      if (!treeRef.current.length) return say("Waiting for Rex to load", "yellow");
+      say("Checking worktrees…", "cyan");
+      const result = await cleanupWorktrees(treeRef.current, config, { dryRun: true }).catch((e: Error) => (say(e.message, "red"), null));
+      if (!result) return;
+      setStale(result.stale);
+      const inScope = (w: StaleWorktree) => !sessionFilter || w.project === sessionFilter;
+      const list = [...result.removable, ...result.stale].filter(inScope);
+      if (!list.length) return say(`No stale worktrees${sessionFilter ? ` in ${sessionFilter}` : ""}`, "green");
+      const dirty = list.filter((w) => w.dirty);
+      const kept = list.filter((w) => w.ahead > 0 && w.branch).length;
+      const notes = [
+        dirty.length && `uncommitted files in ${dirty.map((w) => w.name).join(", ")} will be lost`,
+        kept && `${kept === 1 ? "1 branch" : `${kept} branches`} with unmerged commits ${kept === 1 ? "is" : "are"} kept`,
+      ].filter(Boolean);
+      setFlash(null);
+      setConfirm({
+        message: `Remove ${list.length} worktree${list.length > 1 ? "s" : ""} (${list.map((w) => w.name).join(", ")})?${notes.length ? ` ${notes.join("; ")}.` : ""}`,
+        label: `Removing ${list.length} worktree${list.length > 1 ? "s" : ""}`,
+        run: async () => {
+          const msg = await removeWorktrees(config, list, treeRef.current);
+          // Skipped ones (a pane opened since the scan) stay listed.
+          setStale((prev) => prev.filter((x) => existsSync(x.path)));
+          return msg;
+        },
+      });
+      setMode("confirm");
+    })();
+
   /** `focus: false` launches in the background and stays on alto. */
   const openIssue = (issue: Issue, mode: LaunchMode, focus = true) => {
     const agent = agents.get(issue.identifier);
@@ -955,6 +992,7 @@ export function App({ config }: { config: Config }) {
     if (up) return moveTree(-1);
     if (input === "s") return setSessionsBy((b) => SESSIONS_BY[(SESSIONS_BY.indexOf(b) + 1) % SESSIONS_BY.length]!);
     if (input === "c") return setClaudeOnly((c) => !c);
+    if (input === "W") return cleanStale();
     if (key.leftArrow || key.rightArrow || input === "h" || input === "l") {
       const options = [null, ...sessionLabels];
       const i = Math.max(0, options.indexOf(sessionFilter));

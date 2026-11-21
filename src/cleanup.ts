@@ -29,7 +29,13 @@ export type StaleWorktree = {
   idleDays: number;
 };
 
-export type CleanupResult = { removed: string[]; kept: { issue: string; reason: string }[]; stale: StaleWorktree[] };
+export type CleanupResult = {
+  removed: string[];
+  kept: { issue: string; reason: string }[];
+  stale: StaleWorktree[];
+  /** Dry run only: worktrees cleanup would have removed (work merged, or idle with nothing to lose). */
+  removable: StaleWorktree[];
+};
 
 type Worktree = { path: string; repo: string; branch: string; project: string; launch?: Launch };
 
@@ -122,10 +128,10 @@ export const paneCwds = (tree: RexSession[]) => tree.flatMap((s) => s.windows.fl
  * - With no issue: removed once its PR merged, or with no commits ahead after `staleWorktreeDays` idle; else stale after that long.
  * Resume recreates removed worktrees, so finished issues stay resumable.
  */
-export async function cleanupWorktrees(tree: RexSession[], config: Config): Promise<CleanupResult> {
+export async function cleanupWorktrees(tree: RexSession[], config: Config, { dryRun = false } = {}): Promise<CleanupResult> {
   const launches = Object.values(readState().launches).filter((l) => !l.worktreeRemovedAt);
   const worktrees = await listWorktrees(config, launches);
-  const result: CleanupResult = { removed: [], kept: [], stale: [] };
+  const result: CleanupResult = { removed: [], kept: [], stale: [], removable: [] };
   if (!worktrees.length) return result;
 
   const teams = [...new Set(config.projects.map((p) => p.team))];
@@ -146,7 +152,14 @@ export async function cleanupWorktrees(tree: RexSession[], config: Config): Prom
     const ahead = await commitsAhead(w.path);
     const idle = await idleDays(w.path);
     // Infinity (unknown) counts as unmerged, so manual removal keeps the branch.
-    const stale = (reason: string) => result.stale.push({ ...w, name, reason, ahead: Number.isFinite(ahead) ? ahead : 1, dirty, idleDays: Math.floor(idle) });
+    const entry = (reason: string): StaleWorktree => ({ ...w, name, reason, ahead: Number.isFinite(ahead) ? ahead : 1, dirty, idleDays: Math.floor(idle) });
+    const stale = (reason: string) => result.stale.push(entry(reason));
+    const remove = async (reason: string) => {
+      // Its work is merged (squash-merges still count as ahead), so like a real run it takes the branch too.
+      if (dryRun) return void result.removable.push({ ...entry(reason), ahead: 0 });
+      await removeWorktree(config, w);
+      result.removed.push(name);
+    };
 
     if (state) {
       // Finished issue: the original rule. Reported in the status line and the stale list.
@@ -157,8 +170,7 @@ export async function cleanupWorktrees(tree: RexSession[], config: Config): Prom
         stale(reason);
         continue;
       }
-      await removeWorktree(config, w);
-      result.removed.push(name);
+      await remove("merged");
       continue;
     }
 
@@ -168,10 +180,9 @@ export async function cleanupWorktrees(tree: RexSession[], config: Config): Prom
       if (old) stale(plural(dirty, "uncommitted file"));
       continue;
     }
-    if ((ahead === 0 && old) || (await hasMergedPR(w.path, w.branch))) {
-      await removeWorktree(config, w);
-      result.removed.push(name);
-    } else if (old) stale(unmerged(ahead));
+    if (ahead === 0 && old) await remove("idle, nothing unmerged");
+    else if (await hasMergedPR(w.path, w.branch)) await remove("merged");
+    else if (old) stale(unmerged(ahead));
   }
   return result;
 }
@@ -181,6 +192,24 @@ export async function removeStaleWorktree(config: Config, w: StaleWorktree, tree
   if (paneIn(paneCwds(tree), w.path)) throw new Error(`A pane is open in ${w.name}'s worktree`);
   await removeWorktree(config, w, w.ahead > 0);
   return w.ahead > 0 && w.branch ? `Removed ${w.name}; kept branch ${w.branch}` : `Removed ${w.name}`;
+}
+
+/** Bulk removal after one confirmation. Skips (and reports) any that fail, e.g. a pane opened in one since the scan. */
+export async function removeWorktrees(config: Config, list: StaleWorktree[], tree: RexSession[]): Promise<string> {
+  const removed: StaleWorktree[] = [];
+  const failed: string[] = [];
+  for (const w of list)
+    await removeStaleWorktree(config, w, tree).then(
+      () => removed.push(w),
+      (e: Error) => failed.push(`${w.name}: ${e.message}`),
+    );
+  const kept = removed.filter((w) => w.ahead > 0 && w.branch).length;
+  return [
+    removed.length && `Removed ${plural(removed.length, "worktree")}${kept ? `; kept ${kept === 1 ? "1 branch" : `${kept} branches`} with unmerged commits` : ""}`,
+    failed.length && `skipped ${failed.join("; ")}`,
+  ]
+    .filter(Boolean)
+    .join("; ");
 }
 
 /** An issue's worktree, with what removing it would lose. */

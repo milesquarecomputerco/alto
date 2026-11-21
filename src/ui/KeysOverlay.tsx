@@ -57,6 +57,7 @@ export const KEY_SECTIONS: Section[] = [
       ["x", "close tab/pane, remove worktree"],
       ["z", "pause or unpause the pane's issue"],
       ["X", "close the pane's issue, remove worktree"],
+      ["W", "remove all stale worktrees (asks first)"],
       ["Z", "show or hide Paused"],
       ["s", "group by status/Linear/session"],
       ["c", "Claude Code panes only"],
