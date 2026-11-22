@@ -23,7 +23,7 @@ import { backlogRows, IssueFooter, IssuesList, issueRows, pausedRows, subIssuesO
 import { filterItems, Palette, type PaletteItem } from "./Palette.tsx";
 import { blockName, isClaude, primaryBlock, windowName } from "../names.ts";
 import { type IssueOf, linearRows, pausedTreeRows, SESSIONS_BY, SessionsTree, type SessionsBy, staleRows, statusRows, treeRows } from "./SessionsTree.tsx";
-import { accent, type AgentInfo } from "./theme.tsx";
+import { accent, type AgentInfo, COMPACT_W } from "./theme.tsx";
 import { Header } from "./Header.tsx";
 import { KeysOverlay, keysMaxScroll } from "./KeysOverlay.tsx";
 import { CaptureModal, type Draft, dropMention, editDraft, emptyDraft, mentionAt } from "./CaptureModal.tsx";
@@ -1097,8 +1097,13 @@ export function App({ config }: { config: Config }) {
     }
   });
 
+  // Phone-width terminals (Rex over Tailscale, ~45 cols) get a compact layout: a one-line header,
+  // and Issues/Sessions rows of just ID, title and agent icon. Other views keep the 60-col floor.
+  const compact = columns - 2 < COMPACT_W;
   const width = Math.max(60, columns - 2);
-  const listHeight = Math.max(5, termRows - 12);
+  const listWidth = compact ? Math.max(20, columns - 2) : width;
+  // The full header is 4 lines (tabs, rule, chips, hint); compact is 1.
+  const listHeight = Math.max(5, termRows - 12 + (compact ? 3 : 0));
   const working = [...agents.values()].filter((a) => a.block?.status?.state === "working").length;
   const blocked = [...agents.values()].filter((a) => a.block?.status?.state === "blocked").length;
   const treeRow = tRows[treeCursor];
@@ -1109,12 +1114,13 @@ export function App({ config }: { config: Config }) {
         tabs={TABS.map((t) => ({ id: t, label: t[0]!.toUpperCase() + t.slice(1) }))}
         tab={tab}
         width={width}
+        compact={compact}
         right={
           <>
-            {working > 0 && <Text color="yellow">● {working} working  </Text>}
-            {blocked > 0 && <Text color="magenta">◆ {blocked} need input  </Text>}
-            {capturing > 0 && <Text color="cyan">+ {capturing} creating  </Text>}
-            <Text bold>alto</Text>
+            {working > 0 && <Text color="yellow">● {working}{compact ? " " : " working  "}</Text>}
+            {blocked > 0 && <Text color="magenta">◆ {blocked}{compact ? " " : " need input  "}</Text>}
+            {capturing > 0 && <Text color="cyan">+ {capturing}{compact ? " " : " creating  "}</Text>}
+            {!compact && <Text bold>alto</Text>}
           </>
         }
         chips={tab === "stats" ? RANGES.map((r) => r.label) : tab === "log" ? ["Day", "Week", "Month"] : tab === "today" ? ["Brief", "List"] : tab === "sessions" ? ["All", ...sessionLabels] : ["All", ...projects]}
@@ -1204,12 +1210,13 @@ export function App({ config }: { config: Config }) {
         ) : tab === "today" ? (
           <TodayView rows={dRows} cursor={todayCursor} height={listHeight} width={width} agents={agents} projectOf={projectOf} />
         ) : tab !== "sessions" ? (
-          <IssuesList rows={iRows} cursor={issueCursor} height={listHeight} width={width} agents={agents} projectOf={projectOf} showProject={!project} expanded={expanded} icons={config.groupIcons} marked={marked} />
+          <IssuesList rows={iRows} cursor={issueCursor} height={listHeight} width={listWidth} agents={agents} projectOf={projectOf} showProject={!project} expanded={expanded} icons={config.groupIcons} marked={marked} compact={compact} />
         ) : (
-          <SessionsTree rows={tRows} cursor={treeCursor} height={listHeight} width={width} showSession={!sessionFilter} issueOf={issueOf} devOf={devServers.length ? devOf : undefined} icons={config.groupIcons} />
+          <SessionsTree rows={tRows} cursor={treeCursor} height={listHeight} width={listWidth} showSession={!sessionFilter} issueOf={issueOf} devOf={devServers.length ? devOf : undefined} icons={config.groupIcons} compact={compact} />
         )}
       </Box>
-      <Box borderStyle="single" borderLeft={false} borderRight={false} borderBottom={false} borderColor="gray" flexDirection="column">
+      {/* Compact: capped at 3 lines (+ border), since footer text wraps at phone width. */}
+      <Box borderStyle="single" borderLeft={false} borderRight={false} borderBottom={false} borderColor="gray" flexDirection="column" height={compact ? 4 : undefined} overflow="hidden">
         {tab === "stats" ? (
           <StatsFooter row={sRows[statsCursor]} />
         ) : tab === "log" ? (
@@ -1233,9 +1240,9 @@ export function App({ config }: { config: Config }) {
             return <Text dimColor>Nothing selected</Text>;
           })()
         ) : tab !== "sessions" ? (
-          <IssueFooter issue={selectedIssue} agent={selectedIssue && agents.get(selectedIssue.identifier)} project={selectedIssue && projectOf(selectedIssue)} />
+          <IssueFooter issue={selectedIssue} agent={selectedIssue && agents.get(selectedIssue.identifier)} project={selectedIssue && projectOf(selectedIssue)} compact={compact} />
         ) : treeRow?.kind === "paused" ? (
-          <IssueFooter issue={treeRow.issue} project={treeRow.project} />
+          <IssueFooter issue={treeRow.issue} project={treeRow.project} compact={compact} />
         ) : treeRow?.kind === "worktree" ? (
           <Text color="gray">
             {treeRow.worktree.path}
@@ -1266,7 +1273,7 @@ export function App({ config }: { config: Config }) {
         ) : flash ? (
           <Text color={flash.color}>{flash.text}</Text>
         ) : (
-          <Text dimColor>? keys · g go to · p+1-9 session · 1-6 / tab switch view · n new issue · r refresh · q quit · cmd+p back to alto</Text>
+          <Text dimColor wrap="truncate-end">? keys · g go to · p+1-9 session · 1-6 / tab switch view · n new issue · r refresh · q quit · cmd+p back to alto</Text>
         )}
       </Box>
     </Box>

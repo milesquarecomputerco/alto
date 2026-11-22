@@ -53,7 +53,7 @@ Rex's server can join your tailnet as its own device (`rex`), so the Mac doesn't
 2. In the [Tailscale admin](https://login.tailscale.com/admin/dns), turn on MagicDNS and HTTPS Certificates. If you turned them on after step 1, run `rex server tailscale off && rex server tailscale on`
 3. On the phone, sign in to the Tailscale app with the same account, then in Rex tap **Pair via QR Code** and scan `rex server tailscale pair`
 
-It stays on until the Rex server restarts. Run `rex server tailscale on` again after that; the node keeps its sign-in. alto's layout isn't built for a phone's width yet.
+It stays on until the Rex server restarts. Run `rex server tailscale on` again after that; the node keeps its sign-in. Below 72 columns alto switches to a compact layout: a one-line header, and Issues and Sessions rows show just the ID or pane name, title and agent icon. The footer under the list has the rest.
 
 ## Keys
 

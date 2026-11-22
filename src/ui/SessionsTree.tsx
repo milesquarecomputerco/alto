@@ -5,7 +5,7 @@ import type { Issue } from "../linear.ts";
 import { blockName, isClaude, primaryBlock, windowName } from "../names.ts";
 import type { RexBlock, RexSession, RexWindow } from "../rex.ts";
 import { linearOrder, stateRank } from "./IssuesList.tsx";
-import { AgentBadge, agentGlyph, BADGE_W, type Glyph, GroupHeader, PAUSED_GLYPH, selectedBg, stateGlyph, truncate, visibleRange } from "./theme.tsx";
+import { AgentBadge, AgentGlyph, agentGlyph, BADGE_W, type Glyph, GroupHeader, PAUSED_GLYPH, selectedBg, stateGlyph, truncate, visibleRange } from "./theme.tsx";
 
 /** `flat` rows belong to the grouped views: no tab number, session shown in its own column. */
 export type TreeRow =
@@ -155,9 +155,11 @@ type Props = {
   icons: boolean;
   /** A pane's local dev stack; unset hides the column (no stacks running). */
   devOf?: (b?: RexBlock) => DevServer | undefined;
+  /** Narrow terminal: name and agent icon only; the footer has the rest. */
+  compact?: boolean;
 };
 
-export function SessionsTree({ rows, cursor, height, width, showSession, issueOf, icons, devOf }: Props) {
+export function SessionsTree({ rows, cursor, height, width, showSession, issueOf, icons, devOf, compact }: Props) {
   const devW = devOf ? DEV_W : 0;
   const { start: offset, end } = visibleRange(rows, cursor, height, (r) => r.kind === "group" || r.kind === "session");
   if (!rows.length) return <Text dimColor>  Nothing here</Text>;
@@ -170,6 +172,18 @@ export function SessionsTree({ rows, cursor, height, width, showSession, issueOf
           return <GroupHeader key={`g-${row.name}`} name={row.name} count={row.count} glyph={icons ? row.glyph : undefined} hint={row.hint} gap={i > 0} />;
         if (row.kind === "paused") {
           const { issue } = row;
+          if (compact)
+            return (
+              <Box key={`p-${issue.id}`} width={width} backgroundColor={selected ? selectedBg : undefined}>
+                <Text bold={selected}>
+                  {pre}
+                  {"  "}
+                  {truncate(issue.title, width - EDGE_W - 4)}
+                </Text>
+                <Box flexGrow={1} />
+                <Text color={PAUSED_GLYPH.color}>{PAUSED_GLYPH.char}</Text>
+              </Box>
+            );
           return (
             <Box key={`p-${issue.id}`} width={width} backgroundColor={selected ? selectedBg : undefined}>
               <Text bold={selected}>
@@ -194,6 +208,16 @@ export function SessionsTree({ rows, cursor, height, width, showSession, issueOf
         }
         if (row.kind === "worktree") {
           const w = row.worktree;
+          if (compact)
+            return (
+              <Box key={w.path} width={width} backgroundColor={selected ? selectedBg : undefined}>
+                <Text bold={selected}>
+                  {pre}
+                  {"  "}
+                  {truncate(w.name, width - EDGE_W - 2)}
+                </Text>
+              </Box>
+            );
           return (
             <Box key={w.path} width={width} backgroundColor={selected ? selectedBg : undefined}>
               <Text bold={selected}>
@@ -237,6 +261,19 @@ export function SessionsTree({ rows, cursor, height, width, showSession, issueOf
         const dot = isWindow && !row.flat && row.window.active;
         const nameW = width - EDGE_W - indent - (dot ? 2 : 0) - (row.flat && showSession ? SESSION_W : 0) - devW - LINEAR_W - BADGE_W;
         const dev = devOf?.(block);
+        if (compact)
+          return (
+            <Box key={key} width={width} backgroundColor={selected ? selectedBg : undefined}>
+              <Text bold={selected}>
+                {pre}
+                {" ".repeat(indent)}
+                {truncate(name, width - EDGE_W - indent - (dot ? 2 : 0) - 2)}
+                {dot ? <Text color="cyan"> ●</Text> : ""}
+              </Text>
+              <Box flexGrow={1} />
+              <AgentGlyph agent={{ block }} />
+            </Box>
+          );
         return (
           <Box key={key} width={width} backgroundColor={selected ? selectedBg : undefined}>
             <Text bold={selected}>

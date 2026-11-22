@@ -1,6 +1,6 @@
 import { Box, Text } from "ink";
 import type { Issue } from "../linear.ts";
-import { accent, AgentBadge, type AgentInfo, BADGE_W, fitWidth, fmtDate, type Glyph, GroupHeader, PAUSED_GLYPH, selectedBg, stateGlyph, truncate, visibleRange } from "./theme.tsx";
+import { accent, AgentBadge, AgentGlyph, type AgentInfo, BADGE_W, fitWidth, fmtDate, type Glyph, GroupHeader, PAUSED_GLYPH, selectedBg, stateGlyph, truncate, visibleRange } from "./theme.tsx";
 
 export type IssueRow =
   /** `hint` follows the count, e.g. how to open the collapsed Paused section. */
@@ -75,6 +75,8 @@ type Props = {
   icons: boolean;
   /** Issue identifiers marked for a batch launch. */
   marked: Set<string>;
+  /** Narrow terminal: ID, title and agent icon only; the footer has the rest. */
+  compact?: boolean;
 };
 
 /** Sub-issue status glyph. */
@@ -97,7 +99,7 @@ function Gutter({ selected, marked }: { selected: boolean; marked: boolean }) {
   );
 }
 
-export function IssuesList({ rows, cursor, height, width, agents, projectOf, showProject, expanded, icons, marked }: Props) {
+export function IssuesList({ rows, cursor, height, width, agents, projectOf, showProject, expanded, icons, marked, compact }: Props) {
   const { start: offset, end } = visibleRange(rows, cursor, height, (r) => r.kind === "group");
   // Sized from all rows, not just the visible window, so the column doesn't shift while scrolling.
   // Includes sub-issues so expanding one doesn't shift the columns; IDs like LIN-92868 overflow a fixed 8.
@@ -105,6 +107,8 @@ export function IssuesList({ rows, cursor, height, width, agents, projectOf, sho
   const projectW = showProject ? fitWidth(rows.flatMap((r) => (r.kind === "issue" && !r.parent ? [projectOf(r.issue)] : [])), 8, 22) : 0;
   // Capped so metadata sits next to the title; only the date hugs the right edge.
   const titleW = Math.min(64, Math.max(20, width - 2 - EXPANDER_W - idW - projectW - META_W - BADGE_W - DATE_W - 1));
+  // Gutter, ID, title, then the agent icon pinned to the right edge.
+  const compactTitleW = Math.max(8, width - 2 - idW - 2);
   if (!rows.length) return <Text dimColor>  Nothing here</Text>;
   return (
     <Box flexDirection="column" height={height}>
@@ -114,6 +118,20 @@ export function IssuesList({ rows, cursor, height, width, agents, projectOf, sho
           return <GroupHeader key={`g-${row.name}`} name={row.name} count={row.count} glyph={icons ? row.glyph : undefined} hint={row.hint} gap={i > 0} />;
         const { issue, parent } = row;
         const done = issue.state.type === "completed" || issue.state.type === "canceled";
+        if (compact)
+          return (
+            <Box key={parent ? `${parent.id}-${issue.id}` : issue.id} width={width} backgroundColor={selected ? selectedBg : undefined}>
+              <Gutter selected={selected} marked={marked.has(issue.identifier)} />
+              {/* Sub-issues lead with their status icon, so they read as nested. */}
+              {parent ? <StateGlyph state={issue.state} /> : null}
+              <Text color="gray">{issue.identifier.padEnd(idW)}</Text>
+              <Text bold={selected} dimColor={done && !selected}>
+                {truncate(issue.title, compactTitleW - 1 - (parent ? 2 : 0))}
+              </Text>
+              <Box flexGrow={1} />
+              <AgentGlyph agent={agents.get(issue.identifier)} />
+            </Box>
+          );
         if (parent)
           return (
             <Box key={`${parent.id}-${issue.id}`} width={width} backgroundColor={selected ? selectedBg : undefined}>
@@ -156,16 +174,21 @@ export function IssuesList({ rows, cursor, height, width, agents, projectOf, sho
   );
 }
 
-export function IssueFooter({ issue, agent, project }: { issue?: Issue; agent?: AgentInfo; project?: string }) {
+export function IssueFooter({ issue, agent, project, compact }: { issue?: Issue; agent?: AgentInfo; project?: string; compact?: boolean }) {
   if (!issue) return <Text dimColor>No issue selected</Text>;
   const status = agent?.block?.status;
+  // Compact rows drop sub-issue progress, PRs and label, so the footer shows them (ahead of the project, which
+  // gets truncated first) in place of the branch.
+  const meta = [issue.subIssues.total ? `${issue.subIssues.done}/${issue.subIssues.total}` : "", issue.prs ? `${issue.prs} PR${issue.prs > 1 ? "s" : ""}` : "", issue.labels[0] ?? ""];
+  const parts = compact ? [issue.identifier, issue.state.name, ...meta, project] : [issue.identifier, issue.state.name, project, issue.branchName];
+  // One line each: a wrapped line pushes the screen past the terminal's height.
   return (
     <Box flexDirection="column">
-      <Text bold>{issue.title}</Text>
-      <Text color="gray">
-        {issue.identifier} · {issue.state.name} · {project} · {issue.branchName}
+      <Text bold wrap="truncate-end">{issue.title}</Text>
+      <Text color="gray" wrap="truncate-end">
+        {parts.filter(Boolean).join(" · ")}
       </Text>
-      <Text color="gray">
+      <Text color="gray" wrap="truncate-end">
         {agent?.block
           ? `agent: ${status?.state ?? "open"}${status?.msg ? ` — ${status.msg}` : ""}`
           : issue.prUrls[0]

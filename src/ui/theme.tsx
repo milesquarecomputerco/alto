@@ -53,6 +53,16 @@ export function AgentBadge({ agent }: { agent?: AgentInfo }) {
   return <Text color={g?.color ?? "gray"}>{g ? `${g.char} ${g.label}` : "○ open"}</Text>;
 }
 
+/** Just the agent's icon, for compact rows. */
+export function AgentGlyph({ agent }: { agent?: AgentInfo }) {
+  if (!agent?.block) return <Text> </Text>;
+  const g = agentGlyph(agent.block.status?.state);
+  return <Text color={g.color}>{g.char}</Text>;
+}
+
+/** Below this content width, lists drop to ID, title and agent icon, and the header to one line. */
+export const COMPACT_W = 70;
+
 /** Icon for the Paused section in Issues and Sessions. */
 export const PAUSED_GLYPH: Glyph = { char: "‖", color: "gray" };
 

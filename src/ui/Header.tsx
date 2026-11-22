@@ -13,10 +13,25 @@ type Props<T extends string> = {
   /** Shown at the right end of the chip row, e.g. the current grouping. */
   chipsRight?: ReactNode;
   hint: string;
+  /** Narrow terminal: one line with the current tab, its chip and `right`; the rest is under ?. */
+  compact?: boolean;
 };
 
 /** Numbered tabs, a rule, then a sub-row of project chips and a dim hint line. */
-export function Header<T extends string>({ tabs, tab, width, right, chips, chip, chipsRight, hint }: Props<T>) {
+export function Header<T extends string>({ tabs, tab, width, right, chips, chip, chipsRight, hint, compact }: Props<T>) {
+  if (compact) {
+    const i = tabs.findIndex((t) => t.id === tab);
+    return (
+      <Box>
+        <Text color={accent} bold wrap="truncate-end">
+          <Text dimColor>{i + 1}</Text> {tabs[i]?.label}
+          {chips && chip ? <Text color="gray" bold={false}> · {chip}</Text> : null}
+        </Text>
+        <Box flexGrow={1} />
+        {right}
+      </Box>
+    );
+  }
   return (
     <Box flexDirection="column">
       <Box>
