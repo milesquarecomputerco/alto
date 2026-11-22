@@ -19,6 +19,8 @@ export type Launch = {
   worktreeRemovedAt?: string;
   /** Opened on an already finished issue, so autoclose leaves it open. Cleared if the issue reopens. */
   keepOpen?: boolean;
+  /** Linear status, refreshed on each poll for alto-statusline. `color` is Linear's hex, when known. */
+  status?: { name: string; color?: string };
 };
 
 type State = {
@@ -64,6 +66,21 @@ export function clearKeepOpen(issues: string[]) {
   if (!hits.length) return;
   for (const id of hits) delete s.launches[id]!.keepOpen;
   writeState(s);
+}
+
+/** Records each open launch's Linear status; drops it when the issue left the fetched list. Writes only on change. */
+export function syncStatuses(statuses: Map<string, { name: string; color?: string }>) {
+  const s = readState();
+  let changed = false;
+  for (const l of Object.values(s.launches)) {
+    if (l.closedAt) continue;
+    const next = statuses.get(l.issue);
+    if (l.status?.name === next?.name && l.status?.color === next?.color) continue;
+    if (next) l.status = next;
+    else delete l.status;
+    changed = true;
+  }
+  if (changed) writeState(s);
 }
 
 export const pausedIssues = () => new Set(Object.keys(readState().paused ?? {}));

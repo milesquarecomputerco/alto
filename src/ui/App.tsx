@@ -18,7 +18,7 @@ import { fetchSeo } from "../seo.ts";
 import { catchUp, type Counts, countFacts, countsLine, factsFor, factsHash, factsText, type LogEntry, loadLog, paceFor, type Period, type PeriodKind, periodOf, shiftPeriod, writeLog } from "../log.ts";
 import { claudeSessionFor, fixConflictsPrompt, launch, resume, type LaunchMode } from "../launch.ts";
 import * as rex from "../rex.ts";
-import { pausedIssues, readState, setPaused } from "../state.ts";
+import { pausedIssues, readState, setPaused, syncStatuses } from "../state.ts";
 import { backlogRows, IssueFooter, IssuesList, issueRows, pausedRows, subIssuesOnly } from "./IssuesList.tsx";
 import { filterItems, Palette, type PaletteItem } from "./Palette.tsx";
 import { blockName, isClaude, primaryBlock, windowName } from "../names.ts";
@@ -171,6 +171,7 @@ export function App({ config }: { config: Config }) {
       if (prs) lastPRs.current = prs;
       fresh = prs ? withPRs(issues, prs) : issues;
       setIssues(fresh);
+      syncStatuses(new Map(fresh.flatMap((i) => [i, ...i.children]).map((i) => [i.identifier, { name: i.state.name, color: i.state.color }])));
       // A paused issue that left the open list (done, canceled) has nothing to come back to.
       const open = openIds(fresh);
       const gone = [...pausedIssues()].filter((id) => !open.has(id));

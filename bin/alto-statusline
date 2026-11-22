@@ -1,5 +1,5 @@
 #!/bin/sh
-# Prints the issue ID and Rex agent-pane shortcuts for Claude Code's status line,
+# Prints the issue ID, its Linear status and Rex agent-pane shortcuts for Claude Code's status line,
 # or nothing when this Claude isn't an alto agent. Plain sh + jq: the status line runs often.
 #
 # Usage: alto-statusline [claude-session-id]
@@ -9,10 +9,26 @@ state="${XDG_STATE_HOME:-$HOME/.local/state}/alto/state.json"
 [ -r "$state" ] || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 
-issue=$(jq -r --arg block "${REX_BLOCK:-}" --arg session "${1:-}" '
+# One line each: issue ID, Linear status, its hex color. alto fills the status on each Linear poll.
+out=$(jq -r --arg block "${REX_BLOCK:-}" --arg session "${1:-}" '
   [.launches[]? | select(.closedAt == null)
     | select(($block != "" and .blockId == $block) or ($session != "" and .claudeSession == $session))]
-  | first | .issue // empty' "$state" 2>/dev/null)
+  | first // empty | .issue, (.status.name // ""), (.status.color // "")' "$state" 2>/dev/null)
+[ -n "$out" ] || exit 0
+nl='
+'
+IFS=$nl; set -f
+set -- $out
+issue=$1 status=${2:-} hex=${3#\#}
 [ -n "$issue" ] || exit 0
+
+if [ -n "$status" ]; then
+  # In Linear's status color (24-bit ANSI) when it's a valid hex; plain otherwise.
+  case $hex in
+    [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F])
+      status=$(printf '\033[38;2;%d;%d;%dm%s\033[0m' "0x$(echo "$hex" | cut -c1-2)" "0x$(echo "$hex" | cut -c3-4)" "0x$(echo "$hex" | cut -c5-6)" "$status") ;;
+  esac
+  issue="$issue · $status"
+fi
 
 printf '%s · ⌘⇧ i issue · r PR · e editor · g lazygit · m merge' "$issue"

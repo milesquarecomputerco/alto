@@ -33,7 +33,7 @@ echo 'require("alto")' >> ~/.config/rex/init.lua
 rex config reload
 ```
 
-Optional: show the issue ID and these keys in an agent's Claude Code status line (`SIDE-35 · ⌘⇧ i issue · r PR · e editor · g lazygit · m merge`). Link the helper, then call it from your status line script with the session ID from its stdin:
+Optional: show the issue ID, its Linear status and these keys in an agent's Claude Code status line (`SIDE-35 · In Progress · ⌘⇧ i issue · r PR · e editor · g lazygit · m merge`). Link the helper, then call it from your status line script with the session ID from its stdin:
 
 ```sh
 ln -s "$PWD/bin/alto-statusline" ~/.local/bin/alto-statusline
