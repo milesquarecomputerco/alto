@@ -36,6 +36,7 @@ type Mode = "normal" | "palette" | "filter" | "capture" | "jump" | "confirm" | "
 type Flash = { text: string; color: string };
 
 const REX_POLL_MS = 3_000;
+const REX_FAILS_BEFORE_WARN = 3;
 const LINEAR_POLL_MS = 60_000;
 /** Worktree cleanup runs git and gh per finished issue, so it rides every 5th Linear poll. */
 const CLEANUP_MS = 5 * 60_000;
@@ -202,11 +203,21 @@ export function App({ config }: { config: Config }) {
     return fresh;
   }, [say, config, runCatchUp]);
 
+  // Rex can stall for a poll or two (e.g. right after the Mac wakes): skip overlapping polls,
+  // only report after repeated failures, and clear the report once a poll succeeds.
+  const treeInFlight = useRef(false);
+  const treeFailures = useRef(0);
   const refreshTree = useCallback(async () => {
+    if (treeInFlight.current) return;
+    treeInFlight.current = true;
     try {
       setTree(await rex.snapshot());
+      treeFailures.current = 0;
+      setFlash((f) => (f?.text.startsWith("Rex: ") ? null : f));
     } catch (e) {
-      say(`Rex: ${(e as Error).message}`, "red");
+      if (++treeFailures.current >= REX_FAILS_BEFORE_WARN) say(`Rex: ${(e as Error).message}`, "red");
+    } finally {
+      treeInFlight.current = false;
     }
   }, [say]);
 
