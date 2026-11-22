@@ -61,7 +61,35 @@ async function logCommand(args: string[]) {
   console.log(log.text);
 }
 
+/**
+ * `alto close <ID> [agent block]`: close and clean up one issue after a y/N, like X in alto. Rex's cmd+shift+x runs it
+ * in a popup over the agent's tab; the popup isn't in the worktree, so it outlives the panes it closes.
+ */
+async function closeCommand(args: string[]) {
+  const { closeIssue, closePrompt, issueWorktree } = await import("./cleanup.ts");
+  const { createInterface } = await import("node:readline/promises");
+  const id = args[0]?.toUpperCase();
+  if (!id) return console.error("Usage: alto close <ISSUE-ID> [agent block ID]");
+  const config = loadConfig();
+  const [tree, w] = await Promise.all([rex.snapshot(), issueWorktree(config, id).catch(() => undefined)]);
+  const agentBlock = args[1] ?? readState().launches[id]?.blockId;
+  const agent = tree.flatMap((s) => s.windows.flatMap((win) => win.blocks)).find((b) => b.blockId === agentBlock);
+  if (!agent && !w) {
+    process.exitCode = 1;
+    return console.log(`${id} has no agent or worktree to close`);
+  }
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const answer = await rl.question(`${closePrompt(id, agent?.status?.state, w)} [y/N] `);
+  rl.close();
+  if (!/^y/i.test(answer.trim())) return console.log("Not closed.");
+  console.log(await closeIssue(config, tree, id, agent?.blockId, w));
+}
+
 if (process.argv[2] === "log") await logCommand(process.argv.slice(3));
+else if (process.argv[2] === "close") await closeCommand(process.argv.slice(3)).catch((e: Error) => {
+    process.exitCode = 1;
+    console.error(e.message);
+  });
 else if (process.argv[2] === "login") await (await import("./linear-mcp.ts")).login();
 else if (process.argv[2] === "logout") {
   await (await import("./linear-mcp.ts")).logout();

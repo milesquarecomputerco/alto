@@ -31,4 +31,4 @@ if [ -n "$status" ]; then
   issue="$issue · $status"
 fi
 
-printf '%s · ⌘⇧ i issue · r PR · e editor · g lazygit · m merge' "$issue"
+printf '%s · ⌘⇧ i issue · r PR · e editor · g lazygit · m merge · x close' "$issue"

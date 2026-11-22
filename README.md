@@ -33,7 +33,7 @@ echo 'require("alto")' >> ~/.config/rex/init.lua
 rex config reload
 ```
 
-Optional: show the issue ID, its Linear status and these keys in an agent's Claude Code status line (`SIDE-35 · In Progress · ⌘⇧ i issue · r PR · e editor · g lazygit · m merge`). Link the helper, then call it from your status line script with the session ID from its stdin:
+Optional: show the issue ID, its Linear status and these keys in an agent's Claude Code status line (`SIDE-35 · In Progress · ⌘⇧ i issue · r PR · e editor · g lazygit · m merge · x close`). Link the helper, then call it from your status line script with the session ID from its stdin:
 
 ```sh
 ln -s "$PWD/bin/alto-statusline" ~/.local/bin/alto-statusline
@@ -90,6 +90,7 @@ It stays on until the Rex server restarts. Run `rex server tailscale on` again a
 | `cmd+t` | (in Rex) new tab in the session's project repo; a normal new tab in other sessions | |
 | `cmd+shift+i` / `r` / `e` / `g` | (in an agent pane) open its issue, its PR, its worktree in your editor, or lazygit in a split beside it | |
 | `cmd+shift+m` | (in an agent pane) merge its PR, after showing it and asking y/N | |
+| `cmd+shift+x` | (in an agent pane) close and clean up, like `X`, after a y/N | |
 | `cmd+shift+option+g` | (in an agent pane) lazygit in a popup | |
 
 ## Launching
@@ -118,7 +119,7 @@ When an issue goes Done or Canceled in Linear (say, its PR merged), alto closes 
 
 `enter` on a finished issue (e.g. under Today → Done since yesterday) resumes its Claude conversation in a new tab, without moving the issue back to In Progress. alto pins each launch's Claude session ID (`--session-id`) so it knows which conversation to resume.
 
-Every 5 minutes alto also removes worktrees of finished issues, along with their local branches. A worktree is kept while a pane is open in it, while it has uncommitted files, or while its commits aren't merged (by a merged PR or on `main`). Kept worktrees are reported once in the status line. Resuming an issue whose worktree was removed rebuilds it at the same path from `main`. Turn this off with `"cleanWorktrees": false`.
+Every 5 minutes alto also removes worktrees of finished issues, along with their local branches. A worktree is kept while a pane is open in it, while it has uncommitted files (untracked files identical to ones in the main checkout, like the `AGENTS.md` that `next dev` writes, don't count), or while its commits aren't merged (by a merged PR or on `main`). Kept worktrees are reported once in the status line. Resuming an issue whose worktree was removed rebuilds it at the same path from `main`. Turn this off with `"cleanWorktrees": false`.
 
 This covers every worktree under `.claude/worktrees/` in a project's repo, including ones alto didn't make (`claude -w`, agents, by hand). The issue comes from alto's launch record, else the folder or branch name (`nyc-12`, `awaxman11/nyc-12-…`). One with no issue is removed once its PR merges, or once it has no commits ahead of `main` and has sat idle for `staleWorktreeDays` (default 7). Unmerged or uncommitted work is never removed on its own: it's listed under **Stale worktrees** at the bottom of Sessions, where `x` removes it (the branch is kept if it has unmerged commits). `W` removes them all at once: it checks every worktree right away (including ones cleanup would remove on its next run, and even with `"cleanWorktrees": false`), lists them in a single y/n, and removes nothing until you answer.
 

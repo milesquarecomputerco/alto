@@ -115,6 +115,7 @@ export const KEY_SECTIONS: Section[] = [
       ["cmd+shift+g", "lazygit in a split"],
       ["cmd+shift+option+g", "lazygit popup"],
       ["cmd+shift+m", "merge PR"],
+      ["cmd+shift+x", "close agent, remove worktree"],
     ],
   },
 ];

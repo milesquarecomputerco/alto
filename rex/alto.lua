@@ -285,7 +285,36 @@ rex.action{
   end),
 }
 
+-- Close and clean up, like X in alto: `alto close` asks y/N in a popup, closes the agent and every pane in its
+-- worktree, then removes the worktree. The popup starts in $HOME, outside the worktree, so it outlives the panes
+-- it closes; the tab goes when it exits. It waits for enter only when something failed.
+local CLOSE_SCRIPT = [[
+export PATH="$HOME/.local/bin:$PATH"
+alto close "$1" "$2" && sleep 1 || { printf '\npress enter to close'; read -r _; }
+]]
+
+rex.action{
+  name = "alto_issue_close",
+  title = "Alto: Close Issue and Remove Worktree",
+  category = "Alto",
+  keywords = "alto close clean up remove worktree",
+  run = with_launch("alto_issue_close", function(l, _, ctx, window_id)
+    local _, err = rex.call("session.new_layer", {
+      session_id = ctx.session_id,
+      window_id = window_id,
+      bounds = { 0.2, 0.35, 0.6, 0.3 },
+      focus = true,
+      layout = { block = { flavor = "com.superlogical.terminal.shell", label = "close", options = {
+        cwd = os.getenv("HOME"),
+        command = { "/bin/sh", "-c", BREW_PATH .. CLOSE_SCRIPT, "sh", l.issue, ctx.block_id },
+      } } },
+    })
+    if err then rex.log("warn", "alto_issue_close: " .. tostring(err)) end
+  end),
+}
+
 rex.bind("cmd+shift+m", "alto_issue_merge")
+rex.bind("cmd+shift+x", "alto_issue_close")
 rex.bind("cmd+shift+i", "alto_issue_open")
 rex.bind("cmd+shift+r", "alto_issue_pr")
 rex.bind("cmd+shift+e", "alto_issue_worktree")

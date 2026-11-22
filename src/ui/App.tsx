@@ -6,7 +6,7 @@ import { type Config, projectFor } from "../config.ts";
 import { fetchDoneSince, fetchIssues, fetchTeamProjects, fetchTeamStates, isFinished, type Issue, type IssueState, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
 import { closeAgentPane, closeFinishedAgents } from "../autoclose.ts";
 import { type DevServer, devServerFor, fetchDevServers } from "../devservers.ts";
-import { cleanupWorktrees, closeIssue, issueWorktree, removeStaleWorktree, removeWorktrees, type StaleWorktree } from "../cleanup.ts";
+import { cleanupWorktrees, closeIssue, closePrompt, issueWorktree, removeStaleWorktree, removeWorktrees, type StaleWorktree } from "../cleanup.ts";
 import { fetchPRs, mergePR, type PR, repoProjects, withPRs } from "../github.ts";
 import { scanUsage } from "../usage.ts";
 import { buildStats, type Metric, RANGES, rangeStart, type StatsInput, type StatsRange } from "../stats.ts";
@@ -546,15 +546,8 @@ export function App({ config }: { config: Config }) {
       const agent = agents.get(id);
       const w = await issueWorktree(config, id).catch(() => undefined);
       if (!agent?.block && !w) return say(`${id} has no agent or worktree to close`, "yellow");
-      const state = agent?.block?.status?.state;
-      const notes = [
-        state === "working" && "its agent is working",
-        state === "blocked" && "its agent is waiting on you",
-        w?.dirty && `${w.dirty} uncommitted file${w.dirty > 1 ? "s" : ""} will be lost`,
-        w?.ahead && w.branch && `branch ${w.branch} is kept`,
-      ].filter(Boolean);
       setConfirm({
-        message: `${w ? `Close ${id} and remove its worktree` : `Close ${id}'s agent`}?${notes.length ? ` ${notes.join("; ")}.` : ""}`,
+        message: closePrompt(id, agent?.block?.status?.state, w),
         label: `Closing ${id}`,
         run: async () => {
           const msg = await closeIssue(config, treeRef.current, id, agent?.block?.blockId, w);

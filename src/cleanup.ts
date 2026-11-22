@@ -1,4 +1,4 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { execa } from "execa";
 import { type Config, expandHome } from "./config.ts";
@@ -74,10 +74,35 @@ function issueOf(w: Worktree, teams: string[]): string | undefined {
   return (basename(w.path).match(re)?.[1] ?? w.branch.match(re)?.[1])?.toUpperCase();
 }
 
-/** Uncommitted or untracked files, besides the node_modules symlink. No optional locks, so git doesn't rewrite the index (and reset idle time). */
+/** Same bytes at the same path in the main checkout, so removing the worktree loses nothing (e.g. AGENTS.md that `next dev` writes everywhere). */
+function inMainCheckout(worktree: string, file: string) {
+  try {
+    const a = readFileSync(join(worktree, file));
+    return a.equals(readFileSync(join(repoOf(worktree), file)));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Uncommitted or untracked files, besides the node_modules symlink and untracked files the main checkout has too.
+ * No optional locks, so git doesn't rewrite the index (and reset idle time).
+ */
 async function dirtyFiles(worktree: string) {
-  const { stdout } = await git(worktree, ["--no-optional-locks", "status", "--porcelain"]);
-  return stdout.split("\n").filter((l) => l.trim() && !IGNORABLE.has(l.trim()));
+  const { stdout } = await git(worktree, ["--no-optional-locks", "status", "--porcelain", "-z"]);
+  const fields = stdout.split("\0");
+  const files: string[] = [];
+  for (let i = 0; i < fields.length; i++) {
+    const line = fields[i];
+    if (!line.trim()) continue;
+    // Renames and copies are followed by their source path.
+    if (/^[RC]|^.[RC]/.test(line)) i++;
+    if (IGNORABLE.has(line.trim())) continue;
+    const path = line.slice(3);
+    if (line.startsWith("?? ") && !path.endsWith("/") && inMainCheckout(worktree, path)) continue;
+    files.push(line);
+  }
+  return files;
 }
 
 /** Days since the last commit, checkout, or staging in this worktree (its git admin dir's HEAD, index, reflog). */
@@ -225,6 +250,17 @@ export async function issueWorktree(config: Config, issue: string): Promise<Issu
   const ahead = await commitsAhead(w.path);
   // Infinity (unknown) counts as unmerged, so the branch is kept.
   return { path: w.path, repo: w.repo, branch: w.branch, ahead: Number.isFinite(ahead) ? ahead : 1, dirty };
+}
+
+/** The y/n question before a manual close, naming what's lost. */
+export function closePrompt(issue: string, agentState: string | undefined, w: IssueWorktree | undefined) {
+  const notes = [
+    agentState === "working" && "its agent is working",
+    agentState === "blocked" && "its agent is waiting on you",
+    w?.dirty && `${plural(w.dirty, "uncommitted file")} will be lost`,
+    w?.ahead && w.branch && `branch ${w.branch} is kept`,
+  ].filter(Boolean);
+  return `${w ? `Close ${issue} and remove its worktree` : `Close ${issue}'s agent`}?${notes.length ? ` ${notes.join("; ")}.` : ""}`;
 }
 
 /**
