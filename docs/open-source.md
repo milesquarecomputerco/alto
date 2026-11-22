@@ -1,68 +1,119 @@
 # Open-sourcing alto
 
-What's between today's repo and a public one. Audited 2026-11-08 at `be70275` (65 commits). Nothing here is decided yet.
+What it takes to make alto installable, configurable and customizable by someone who isn't me. Re-audited 2026-11-22 at `00261d4` (73 commits), on top of the first pass from 2026-11-08 (SIDE-31). Nothing here is decided yet.
 
-**Short version:** no secrets anywhere in history, and dependencies are all permissive. The real work is onboarding: the defaults are my setup, and alto assumes Rex, `gh`, Claude Code with a Linear MCP, and macOS. Rex being in beta may be the deciding factor.
+**Short version:** history is clean and the deps are all permissive. alto needs Rex, which is a waitlist-only beta (macOS app, invites in waves): launching, agent status, Sessions and the Rex keys all call `rex`. Past that, the work is the same list most TUIs follow: a neutral default config, an install that doesn't need a clone, a `doctor` command, and a README with a GIF.
 
-## Security
+**Decision (2026-11-22):** launch during Rex's beta; enough people have invites. Rex beta access is a stated prerequisite, and a tmux backend is a later, separate project. Phases 1–3 run in order.
 
-Clean:
+## Where it stands
 
-- **Secrets:** none in any commit. `LINEAR_API_KEY` lives in `~/.config/alto/.env`; the README only ever showed `lin_api_…`.
-- **Authors:** one identity, `Adam Waxman <1845114+ajwaxman@users.noreply.github.com>`, in all 65 commits. Public once pushed; fine if that email is OK to expose, else rewrite to the GitHub noreply address before the first push.
-- **Stray gitlink:** `.claude/worktrees/side-2` was committed as a submodule pointer in `40f8fa9` and removed in `a92e2cd`. Harmless (just a SHA), no cleanup needed.
+| Area | Today | Gap |
+|---|---|---|
+| Install | `git clone`, `npm install`, symlink `bin/alto`; runs TS through `tsx` (a devDependency) | Can't `npm i -g` or `npx`. `alto` is taken on npm (0.0.1, someone else), so it ships as `@milesquarecomputerco/alto` |
+| First run | Writes `DEFAULT_CONFIG` to `~/.config/alto/config.json`. That default is my 8 projects, `~/Projects/personal/…` paths, `nycjazz.guide` GSC and my agent-kit `guidelines` (`src/config.ts:60-83`) | A new user gets my projects and broken paths |
+| Config | JSON, XDG paths, shallow merge over defaults, no validation | Typos fail quietly; no schema, so no editor autocomplete |
+| Auth | `LINEAR_API_KEY` in `~/.config/alto/.env`, or `alto login` (Linear MCP, Keychain) | Good. Keychain is macOS-only, like Rex |
+| Prompts | Every prompt is a file in `prompts/`, overridable from `~/.config/alto/prompts/` | Already the right shape. The defaults are written for me (see below) |
+| Keys / theme | Hardcoded in `src/ui/App.tsx` (67 input branches) and `src/ui/theme.tsx` | No remapping or theme. Fine for v0 |
+| Prerequisites | Rex + Remote Control, `claude`, `gh`, git, Node 24, optional `jq`, mise, `linctl`, claude-seo | Not listed in one place, not checked |
+| Repo | No LICENSE, CI, tests, CONTRIBUTING or issue templates | All small |
 
-Personal data in tracked files (no history rewrite needed; fix forward):
+Personal content to make neutral (fix forward, no history rewrite):
 
-| Where | What |
-|---|---|
-| `src/config.ts:56-69` | `DEFAULT_CONFIG` holds my 8 projects, repo paths under `~/Projects/personal`, `nycjazz.guide` GSC property, and `guidelines` paths into my agent-kit. Written to every new user's config on first run |
-| `src/brief.ts:91-132` | Brief prompt is written for me ("my side projects", Thompson/Newport/Allen/Levine voice, Harbor example) |
-| `src/cleanup.ts:63`, `src/stats.ts:69`, README, `docs/issue-sessions.md` | `awaxman11/…` branch examples; issue-sessions also lists my repos (therapist-site, adam-portfolio…) |
-| `docs/decisions.md` | Mentions adam-portfolio, compares against jdsimcoe's w0rk. Fine to keep, or trim |
+- **`src/config.ts`** default projects and guidelines (above)
+- **`prompts/brief.md`**: "my side projects", the Thompson/Newport/Allen/Levine voice, a Harbor example. `log-day`, `log-rollup`, `log-signoff` say "my private work log for my side projects"; `capture.md` says "my guidelines"
+- **`prompts/launch.md`** is `Work on {{id}}…`, which only works because my global CLAUDE.md says how to work an issue (status, branch, PR) and I have the Linear MCP
+- **Work-specific features in core:** `linctl` (linear-app dev stacks) in `src/devservers.ts` and the `linctl` project flag; GSC via a hardcoded claude-seo plugin path (`src/seo.ts:9`)
+- **Examples:** `awaxman11/…` branches in `src/cleanup.ts`, `src/stats.ts`, `docs/issue-sessions.md`; my repo names in `docs/issue-sessions.md`, `docs/decisions.md`
 
-What alto writes locally (all under the user's home, nothing sent anywhere except Linear/GitHub/Claude calls):
+Unchanged since the first pass: no secrets in any commit; one author identity, my personal Gmail, which goes public with the history unless rewritten (Phase 3); macOS `open` in `src/ui/App.tsx` and `src/linear-mcp.ts`; alto reads all of `~/.claude/projects/**/*.jsonl` and `~/.claude/history.jsonl` for Stats and Log, which the README should say up front.
 
-- `~/.config/alto/config.json`, `.env`
-- `~/.local/state/alto/`: `state.json` (launch records), `briefs/`, `logs/` (daily facts + Claude-written logs), `usage-cache.json`
-- Reads `~/.claude/projects/**/*.jsonl` and `~/.claude/history.jsonl` (Stats, Log); worth calling out in the README since it reads every Claude Code prompt
-- Sends Linear/GitHub/git facts to `claude -p` for the brief, log and capture
+## What similar TUIs do
 
-## Onboarding
+Checked: claude-squad, ccmanager, vibe-kanban, uzi (agent/worktree managers); lazygit, k9s, gh-dash, yazi (popular TUIs); Gemini CLI, Codex, Claude Code (npm CLIs); schpet/linear-cli.
 
-Blocking for anyone but me:
+| Topic | Common pattern | Closest examples | For alto |
+|---|---|---|---|
+| Install | Node CLIs: npm + `npx`, built to one JS file, `engines.node`, release from a tag-triggered Action. Go/Rust: GoReleaser + Homebrew tap + `curl \| sh` | [ccmanager](https://github.com/kbwo/ccmanager) (Ink, `tsc` → `dist/`, `npx ccmanager`); [Gemini CLI](https://github.com/google-gemini/gemini-cli) (esbuild bundle, `engines >=20`); [claude-squad](https://github.com/smtg-ai/claude-squad) (brew + install.sh) | esbuild/tsup to `dist/cli.js`, publish `@milesquarecomputerco/alto`, `npx` works. Homebrew tap later |
+| First run | No wizard for config; defaults + example + a schema. Wizards only for auth | [linear-cli](https://github.com/schpet/linear-cli/blob/main/docs/authentication.md) (`auth login` → keyring, `config check`); [lazygit](https://github.com/jesseduffield/lazygit/blob/master/docs/Config.md) (`--config` prints defaults, `--print-config-dir`) | `alto init`: Linear sign-in, then pick teams/projects from the API and enter repo paths. It's the one thing a user can't guess |
+| Config | JSON schema for autocomplete, env-var overrides, validation that names the bad field, per-repo override file | lazygit `schema/config.json`; k9s validates each file against schemas; ccmanager global + `.ccmanager.json` | Ship `config.schema.json`, add `"$schema"` to written configs, validate on load, `ALTO_CONFIG_DIR` |
+| Customization | Keymap and theme in config; custom commands/hooks; templates | lazygit custom commands; k9s skins/plugins; ccmanager worktree hooks; claude-squad agent `profiles` | alto already has `setup`/`teardown` hooks, `agentCommand` and prompt overrides. Add keymap/theme only if asked |
+| Health check | A command that prints paths and checks deps | `k9s info`, `cs debug`, `linear config check` | `alto doctor`: Rex + Remote Control, `claude`, `gh auth status`, git, Node, Linear auth, config paths. Run the same checks at startup with a readable message |
+| Prerequisites | Listed in README; installer checks and offers to install | claude-squad (tmux, gh); ccmanager markets "no tmux dependency" | Prerequisites section, each with a link |
+| README | Hero GIF made with [vhs](https://github.com/charmbracelet/vhs), `.tape` in repo; long README before a docs site | gh-dash, lazygit (records demos from integration tests) | `docs/demo.tape` + GIF up top. Current README is long but fine; split later |
+| Hygiene | MIT or Apache-2.0; CONTRIBUTING; bug/feature issue templates; CI; release notes; a no-telemetry line | MIT: lazygit, gh-dash, yazi, ccmanager | MIT, typecheck in CI, "personal tool, issues welcome, PRs by discussion" |
 
-- [ ] **Empty default config.** Replace `DEFAULT_CONFIG.projects` and `guidelines` with `[]`, ship a `config.example.json`, and show a "no projects configured" state instead of an empty list
-- [ ] **`alto init`** (or first-run prompt): list Linear teams/projects via the API, ask for repo paths, write the config
-- [ ] **Rex is required.** Launching, agent status, the Sessions tab and `rex/alto.lua` all go through Rex. Need to confirm Rex is publicly available (it's Beta 0.1.0); if not, alto is unusable to others no matter what else is fixed
-- [ ] **Launch prompt assumes my CLAUDE.md.** `Work on <ID>` only works because my global instructions tell Claude how to read the issue, set status, branch and open a PR, and I have the Linear MCP. Either document this as a prerequisite or make the prompt self-contained (config-driven template is already half there via `agentCommand`)
-- [ ] **Neutral brief prompt.** Make the voice/persona configurable or default to plain
+## Config and onboarding
 
-Should fix:
+Nothing in the repo describes my setup. alto ships an opinionated Linear workflow instead, and every part of it can be changed.
 
-- [ ] **Prerequisites section** in README: Node 24 (what it runs on; `process.loadEnvFile` needs ≥ 20.12), Rex with Remote Control on, `gh` logged in, `claude` on PATH, Linear personal API key
-- [ ] **Optional features degrade quietly:** GSC (claude-seo plugin path is hardcoded in `src/seo.ts:9`), Log/Stats if no transcripts. Mostly already true; check the error text
-- [ ] **macOS only:** `open` in `src/ui/App.tsx:613-683`. State it, or swap for a cross-platform opener. Rex is macOS anyway
-- [ ] **Default branch:** falls back to `origin/main` (`src/launch.ts:18`). Fine
-- [ ] **Screenshot/GIF** at the top of the README
-- [ ] **No tests or CI.** At least `npm run typecheck` in a GitHub Action
+### Defaults: the Linear workflow
 
-## Logistics
+- **One built-in workflow file, `prompts/workflow.md`.** How an agent works an issue: read it, work on the issue's `gitBranchName`, commit and title the PR with the ID, no `Fixes` line (branch + title link it), comment on the issue when done. How capture files one: imperative title ≤ 8 words, 1–3 line description, `Bug` / `Feature` / `Improvement` label when obvious, assigned to me, Todo (Backlog for "someday"). A generic version of my `agent-kit/guidelines/linear.md`, without my teams or style
+- **Prompts use it.** `launch.md` and `capture.md` get it as `{{workflow}}`, so `Work on <ID>` no longer needs my CLAUDE.md or the Linear MCP
+- **Adjust by layering, not forking.** Override `workflow.md` like any prompt (copy to `~/.config/alto/prompts/`). `guidelines: [...]` adds your own files on top; that's where my agent-kit paths go, in my config
+- **Neutral voice.** Plain `brief.md` and log prompts ("your projects"). My four-writer persona becomes my override
+- **Config holds only what's about you.** Written config is `$schema`, `projects` and any changed keys. Other settings stay as defaults in code, so improved defaults reach existing users instead of being frozen in at first run (the shallow merge in `loadConfig` already supports this)
 
-- **Visibility:** flip `alto` to public on GitHub after the above lands. Linear issue IDs in commit messages (SIDE-xx, HAR-xx) are harmless but visible
-- **Issues/PRs:** say up front it's a personal tool: issues welcome, PRs by discussion first. Could disable PRs until there's interest
-- **Versioning:** `0.x`, tag releases from `main`, changelog from PR titles
-- **npm publish:** not yet. `bin/alto` runs `node_modules/.bin/tsx` from the repo, and `tsx` is a devDependency, so a published package would break. Options: move `tsx` to `dependencies`, or add a build step (esbuild → one `dist/cli.js`). Also drop `"private": true`, add `files`, `engines`, `repository`. `alto` is taken on npm (0.0.1 by someone else), so it would be `@awaxman11/alto` or a new name. Until then, `git clone` + `npm install` + symlink is enough
-- **Rex Lua (`rex/alto.lua`):** binds `cmd+p` and `cmd+enter` over app shortcuts. Document, or make optional
+### Onboarding: `alto init`
+
+Runs on first launch when there's no config, and again any time to add or remove projects (keeps other settings).
+
+1. **Connect Linear.** Paste a personal API key (saved to `~/.config/alto/.env`) or sign in through the MCP (`alto login`)
+2. **Recommend.** Fetch issues assigned to you: open, plus completed or updated in the last 30 days. Group by team and project, rank by activity, and preselect any with open issues:
+   ```
+   Pick what alto tracks. Based on your issues.            space toggle · tab browse all · enter next
+   [x] ENG / Web app            5 open · 12 done in 30d
+   [x] ENG / Billing            2 open ·  3 done
+   [x] OPS (no project)         4 open ·  9 done
+   [ ] MKT / Launch site        0 open ·  1 done
+   ```
+   A team's issues without a project become a team-level row (`team` with no `project`, matching any issue in the team)
+3. **Browse.** `tab` lists every team you belong to and its projects, with `/` to search, for work you haven't been assigned yet
+4. **Repos.** For each pick, suggest a local clone: match GitHub PR links on its recent issues to a clone's `origin` remote, else match the project or team name against git repos under `~/Projects`, `~/code`, `~/src`, `~/dev` (two levels deep). Confirm or type a path. Rex session label defaults to the project name; `worktrees` defaults to on
+5. **Review and write.** Show the config that will be written, then save. Next steps follow: `alto doctor`, Rex keybindings, status line
+
+Both Linear paths need teams, projects and recent assigned issues. The API path has most of it (`fetchTeamProjects`); the MCP path would use the Linear MCP's `list_teams` / `list_projects`.
+
+Later, if wanted: add or remove a project from inside alto (the empty Issues state and a key in Issues both open the same picker).
+
+## Plan
+
+Tracked in Linear: phases 1–2 under SIDE-39, phase 3 under SIDE-135.
+
+### Phase 1: works for someone else's setup
+
+- [ ] **Remove my setup.** `DEFAULT_CONFIG.projects` and `guidelines` → `[]`; my config lives only in `~/.config/alto/`. Empty Issues says "No projects yet: run `alto init`"
+- [ ] **Linear workflow defaults.** `prompts/workflow.md`, wired into `launch.md` and `capture.md`; neutral brief and log prompts (see above)
+- [ ] **`alto init`.** Recommend from assigned issues, browse, repo suggestions, review (see above)
+- [ ] **Config schema + validation.** `config.schema.json` (from the `Config` type), `"$schema"` in written configs, errors that name the field
+- [ ] **Optional integrations off by default.** `linctl` and GSC only run when configured (already true), and the claude-seo path is configurable or documented
+
+### Phase 2: easy to install and diagnose
+
+- [ ] **`alto doctor`** and startup checks (see table)
+- [ ] **Build step.** esbuild → `dist/cli.js`; `bin/alto` runs it; `tsx` stays dev-only. Keeps `bin/alto-statusline`, `bin/alto-worktree`, `prompts/`, `rex/alto.lua` in `files`
+- [ ] **package.json:** drop `private`, add `license`, `engines` (`node >=20.12` for `process.loadEnvFile`; runs on 24 today), `repository`, `files`
+- [ ] **README:** Prerequisites (Rex beta invite + link to the waitlist first), Install (`npx @milesquarecomputerco/alto`, then `alto init`), "What alto reads and sends" (transcripts, `claude -p` facts), no-telemetry line, GIF
+- [ ] **Rex setup in one step.** `alto init` (or `alto rex install`) links `rex/alto.lua` and adds the `require`, instead of three manual commands
+
+### Phase 3: publish
+
+- [ ] Create the `milesquarecomputerco` GitHub org (owned by my personal account) and npm org; transfer the repo (GitHub redirects the old URL)
+- [ ] MIT `LICENSE`, CONTRIBUTING (personal tool; issues welcome, PRs by discussion), bug/feature issue templates, `SECURITY.md`. Contact is `hi@milesquarecomputer.co` there, in `package.json` `author` and on the org profile; commits use noreply
+- [ ] CI: `npm run typecheck` (+ tests if any land) on PRs
+- [ ] Release: tag → GitHub Action → `npm publish`, release notes from PR titles. Homebrew tap later if asked
+- [ ] Rewrite history's author email (personal Gmail) → my GitHub noreply address (`1845114+ajwaxman@users.noreply.github.com`) with `git filter-repo --mailmap`, plus `--replace-text` for the Gmail address itself: an earlier version of this doc names it in file contents. A `.mailmap` alone isn't enough: the raw commits still carry the old address. Force-push `main`, then flip the repo public. Every SHA changes, so do it with no open PRs or worktrees. New commits already use noreply (repo-level `user.email`), which always links to my personal account
+
+Not now: keybinding remaps, themes, a docs site, Linux/Windows. Add when someone asks.
 
 ## Licensing
 
-- **License:** MIT is the obvious fit (matches nearly every dependency, no patent concerns). Add `LICENSE` and `"license": "MIT"` in `package.json`
-- **Dependencies (all permissive, from `package-lock.json`):** 90 MIT, 22 Apache-2.0 (TypeScript, dev only; `human-signals` at runtime), 3 ISC (`signal-exit`), 1 MIT OR CC0 (`type-fest`). No copyleft. Apache-2.0 at runtime only requires keeping its notice if we bundle
-- **Third-party integrations:** claude-seo is invoked as an external script, not vendored. No license impact
+MIT. Dependencies (from `package-lock.json`) are all permissive: MIT, Apache-2.0 (TypeScript dev-only; `human-signals` at runtime), ISC, MIT OR CC0. No copyleft. A bundled build needs to keep the Apache-2.0 notice (esbuild's `legalComments` handles it). claude-seo is called as an external script, not vendored.
 
 ## Open questions
 
-1. Is Rex publicly available, or planned to be? This decides whether open-sourcing is worth it now
-2. Expose `1845114+ajwaxman@users.noreply.github.com` in history, or rewrite to noreply first?
-3. Self-contained launch prompt vs "bring your own CLAUDE.md"?
+1. **tmux backend (later).** A second terminal backend would open alto to people without a Rex invite (claude-squad's model). The `rex.ts` surface is small (new tab, split, send keys, focus, agent status), but agent status comes from Rex's OSC 7501 records, and tmux has no equivalent. A tmux backend would have to read Claude Code hooks or transcripts instead. That's a bigger project; worth its own issue
+
+Sources: [Rex beta access](https://www.mindstudio.ai/blog/rex-terminal-pricing-access-waitlist), [Rex on Terminal Trove](https://terminaltrove.com/terminals/rex-terminal/); project links in the table.
