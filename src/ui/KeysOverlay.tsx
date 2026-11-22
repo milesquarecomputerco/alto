@@ -21,7 +21,7 @@ export const KEY_SECTIONS: Section[] = [
       ["@ (in n)", "pick project"],
       ["⌥←→ ^w ^u (in n)", "word jump, delete"],
       ["r", "refresh"],
-      ["?", "this list"],
+      ["?", "this list (/ search)"],
       ["q", "quit"],
     ],
   },
@@ -123,13 +123,24 @@ const KEY_W = Math.max(...KEY_SECTIONS.flatMap((s) => s.keys.map(([k]) => k.leng
 const ACTION_W = Math.max(...KEY_SECTIONS.flatMap((s) => s.keys.map(([, a]) => a.length)));
 const COL_W = KEY_W + ACTION_W + 4;
 
+/** Sections whose title, keys or actions contain `query` (case-insensitive). A title match keeps the whole section. */
+export function filterSections(query: string): Section[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return KEY_SECTIONS;
+  return KEY_SECTIONS.flatMap((s) => {
+    if (s.title.toLowerCase().includes(q)) return [s];
+    const keys = s.keys.filter(([k, a]) => k.toLowerCase().includes(q) || a.toLowerCase().includes(q));
+    return keys.length ? [{ ...s, keys }] : [];
+  });
+}
+
 /** Packs sections into `n` columns in order, starting a new column once one passes the average height. */
-function packColumns(n: number): Section[][] {
-  const heights = KEY_SECTIONS.map((s) => s.keys.length + 2);
+function packColumns(sections: Section[], n: number): Section[][] {
+  const heights = sections.map((s) => s.keys.length + 2);
   const target = heights.reduce((a, b) => a + b, 0) / n;
   const cols: Section[][] = [[]];
   let h = 0;
-  KEY_SECTIONS.forEach((s, i) => {
+  sections.forEach((s, i) => {
     if (h > 0 && h + heights[i]! / 2 > target && cols.length < n) (cols.push([]), (h = 0));
     cols.at(-1)!.push(s);
     h += heights[i]!;
@@ -142,24 +153,54 @@ const columnCount = (width: number) => Math.max(1, Math.min(4, Math.floor((width
 const bodyHeight = (height: number) => height - 3;
 
 /** How far j can scroll before the last key is at the bottom. */
-export function keysMaxScroll(width: number, height: number) {
-  const tallest = Math.max(...packColumns(columnCount(width)).map((col) => col.reduce((h, s) => h + s.keys.length + 2, 0)));
+export function keysMaxScroll(width: number, height: number, query = "") {
+  const tallest = Math.max(0, ...packColumns(filterSections(query), columnCount(width)).map((col) => col.reduce((h, s) => h + s.keys.length + 2, 0)));
   return Math.max(0, tallest - bodyHeight(height));
 }
 
-/** `tab` highlights the current view's section ("backlog" shares the Issues one). */
-export function KeysOverlay({ tab, width, height, offset }: { tab: string; width: number; height: number; offset: number }) {
+/** `tab` highlights the current view's section ("backlog" shares the Issues one). `query` filters it; `typing` shows the cursor. */
+export function KeysOverlay({
+  tab,
+  width,
+  height,
+  offset,
+  query,
+  typing,
+}: {
+  tab: string;
+  width: number;
+  height: number;
+  offset: number;
+  query: string;
+  typing: boolean;
+}) {
   const current = tab === "backlog" ? "issues" : tab;
-  const cols = packColumns(columnCount(width));
+  const sections = filterSections(query);
+  const cols = packColumns(sections, columnCount(width));
   return (
     <Box flexDirection="column" borderStyle="round" borderColor={accent} paddingX={1} height={height} overflow="hidden">
       <Box flexShrink={0}>
         <Text color={accent}>Keys</Text>
+        {(typing || query) && (
+          <Text>
+            {"  "}
+            <Text color={accent}>/</Text>
+            {query}
+            {typing && <Text inverse> </Text>}
+          </Text>
+        )}
         <Box flexGrow={1} />
-        <Text dimColor>j/k scroll · esc / ? close</Text>
+        <Text dimColor>
+          {typing ? "enter done · esc clear" : query ? "j/k scroll · / search · esc clear" : "j/k scroll · / search · esc / ? close"}
+        </Text>
       </Box>
       <Box height={bodyHeight(height)} flexShrink={0} overflow="hidden">
         <Box marginTop={-offset} flexShrink={0}>
+          {sections.length === 0 && (
+            <Box marginTop={1}>
+              <Text dimColor>No keys match "{query}"</Text>
+            </Box>
+          )}
           {cols.map((col, i) => (
             <Box key={i} flexDirection="column" width={COL_W} flexShrink={0}>
               {col.map((s) => (

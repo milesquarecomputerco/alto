@@ -64,6 +64,8 @@ export function App({ config }: { config: Config }) {
   const [tab, setTab] = useState<Tab>("issues");
   const [mode, setMode] = useState<Mode>("normal");
   const [keysScroll, setKeysScroll] = useState(0);
+  const [keysQuery, setKeysQuery] = useState("");
+  const [keysTyping, setKeysTyping] = useState(false);
   const [issues, setIssues] = useState<Issue[]>([]);
   const [tree, setTree] = useState<rex.RexSession[]>([]);
   const [issueCursor, setIssueCursor] = useState(1);
@@ -803,8 +805,18 @@ export function App({ config }: { config: Config }) {
     }
 
     if (mode === "keys") {
-      if (key.downArrow || input === "j") return setKeysScroll((s) => Math.min(keysMaxScroll(width, listHeight), s + 1));
-      if (key.upArrow || input === "k") return setKeysScroll((s) => Math.max(0, s - 1));
+      const max = keysMaxScroll(width, listHeight, keysQuery);
+      if (key.downArrow || (!keysTyping && input === "j")) return setKeysScroll((s) => Math.min(max, s + 1));
+      if (key.upArrow || (!keysTyping && input === "k")) return setKeysScroll((s) => Math.max(0, s - 1));
+      if (keysTyping) {
+        if (key.escape) return (setKeysQuery(""), setKeysTyping(false), setKeysScroll(0));
+        if (key.return) return setKeysTyping(false);
+        if (key.backspace || key.delete) return (setKeysQuery((q) => q.slice(0, -1)), setKeysScroll(0));
+        if (input && !key.ctrl && !key.meta) (setKeysQuery((q) => q + input), setKeysScroll(0));
+        return;
+      }
+      if (input === "/") return setKeysTyping(true);
+      if (key.escape && keysQuery) return (setKeysQuery(""), setKeysScroll(0));
       if (key.escape || input === "?" || input === "q") setMode("normal");
       return;
     }
@@ -866,7 +878,7 @@ export function App({ config }: { config: Config }) {
 
     // normal mode
     if (input === "q") return exit();
-    if (input === "?") return (setKeysScroll(0), setMode("keys"));
+    if (input === "?") return (setKeysScroll(0), setKeysQuery(""), setKeysTyping(false), setMode("keys"));
     if (input === "n") {
       setCaptureStart(config.captureAutoStart);
       setCaptureTarget(project && captureProjects.includes(project) ? project : null);
@@ -1167,7 +1179,7 @@ export function App({ config }: { config: Config }) {
         {mode === "capture" ? (
           <CaptureModal draft={note} target={captureTarget} projects={captureProjects} cursor={mentionCursor} start={captureStart} width={Math.min(width, 100)} />
         ) : mode === "keys" ? (
-          <KeysOverlay tab={tab} width={width} height={listHeight} offset={keysScroll} />
+          <KeysOverlay tab={tab} width={width} height={listHeight} offset={keysScroll} query={keysQuery} typing={keysTyping} />
         ) : mode === "palette" ? (
           <Palette prompt={pick?.prompt} query={query} items={paletteMatches} cursor={paletteCursor} width={Math.min(width, 100)} />
         ) : tab === "stats" ? (
