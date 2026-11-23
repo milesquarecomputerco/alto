@@ -66,7 +66,7 @@ It stays on until the Rex server restarts. Run `rex server tailscale on` again a
 | `space` / `e` | Show or hide sub-issues | |
 | `f` | Sub-issues only: list your open sub-issues in place of their parents | |
 | `o` | Open in Linear | |
-| `O` | Open the issue's PR (newest) | |
+| `O` | Open the issue's PR (newest), on GitHub or Linear per Settings | |
 | `P` | Move the issue to another project in its team (or none) | |
 | `s` | Change the issue's status (any of its team's, Backlog to Canceled) | Group by agent status → Linear status → session |
 | `M` | Merge the issue's PR (newest), after a y/n; refuses one with merge conflicts | |
@@ -83,7 +83,7 @@ It stays on until the Rex server restarts. Run `rex server tailscale on` again a
 | `[` `]` | | (Log) previous / next day, week or month |
 | `D` | | (Log, Day) Sign off: rewrite the day as an editorial overview |
 | `c` | | Show only panes running Claude Code |
-| `1`-`6` / `tab` | Switch view: Issues, Backlog, Sessions, Today, Log, Stats | |
+| `1`-`7` / `tab` | Switch view: Issues, Backlog, Sessions, Today, Log, Stats, Settings | |
 | `r` / `q` | Refresh / quit | |
 | `?` | List every key, including the Rex ones (`/` searches them, `esc` closes) | |
 | `cmd+p` / `cmd+enter` / `ctrl+0` / `hyper+1` | (in Rex) back to alto | |
@@ -164,6 +164,13 @@ Where the numbers come from:
 - **Tokens and agent time:** Claude Code's transcripts (`~/.claude/projects`). The folder maps to a project, and the branch (or worktree folder) maps to an issue. Agent time adds up the gaps between transcript events, leaving out pauses over 5 minutes. Parallel sessions add up, so a day can show more agent time than wall time.
 - **Issues and PRs:** Linear and GitHub, as in Today.
 - Per-transcript totals are cached in `~/.local/state/alto/usage-cache.json`, so only live sessions get re-read. They stay there after Claude prunes old transcripts.
+
+## Settings
+
+Tab 7 changes a few options in place; each change is saved to `config.json` right away. `j`/`k` picks a setting, `←` `→` or `enter` changes it.
+
+- **Default agent:** Claude Code (`claude`), Codex (`codex`), Pi (`pi`) or OpenCode (`opencode --prompt`). Sets `agentCommand`; any other command shows as Custom. Resume and pane status only work with Claude Code.
+- **Open PRs in:** GitHub, or Linear's review page (`"prTarget": "linear"`). Applies to `O` and PR rows in Today. A PR Linear hasn't synced opens on GitHub. `cmd+shift+r` in Rex still opens GitHub.
 
 ## Linear sign-in
 

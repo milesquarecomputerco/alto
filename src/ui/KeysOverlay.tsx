@@ -12,7 +12,7 @@ export const KEY_SECTIONS: Section[] = [
   {
     title: "Everywhere",
     keys: [
-      ["1-6 / tab", "switch view"],
+      ["1-7 / tab", "switch view"],
       ["j k / ↑ ↓", "move"],
       ["g", "go to session, tab, issue"],
       ["p 1-9", "jump to Nth Rex session"],
@@ -37,7 +37,7 @@ export const KEY_SECTIONS: Section[] = [
       ["space / e", "show or hide sub-issues"],
       ["f", "sub-issues only, without parents"],
       ["o", "open in Linear"],
-      ["O", "open PR"],
+      ["O", "open PR (GitHub or Linear, per Settings)"],
       ["P", "move to another project"],
       ["s", "change status"],
       ["M", "merge PR"],
@@ -96,6 +96,14 @@ export const KEY_SECTIONS: Section[] = [
       ["c", "show or hide chart"],
       ["enter / S", "launch or focus agent"],
       ["o", "open in Linear"],
+    ],
+  },
+  {
+    title: "Settings",
+    tab: "settings",
+    keys: [
+      ["← → / h l", "change value"],
+      ["enter / space", "next value"],
     ],
   },
   {

@@ -126,6 +126,22 @@ export async function fetchIssues(): Promise<Issue[]> {
   return res.data!.issues.nodes.map((n) => toIssue(n));
 }
 
+/**
+ * Linear's review page for a GitHub PR, or undefined if Linear hasn't synced it. `pullRequests` works but is left out of
+ * Linear's published schema, so callers should fall back to the GitHub URL on any error.
+ */
+export async function linearReviewUrl(prUrl: string): Promise<string | undefined> {
+  if (viaMcp()) return mcp.linearReviewUrl(prUrl);
+  const number = Number(prUrl.match(/\/pull\/(\d+)/)?.[1]);
+  if (!number) return undefined;
+  // Number alone matches PR #n in every repo; the GitHub URL picks the right one.
+  const res = await linear().client.rawRequest<{ pullRequests: { nodes: { url: string; appUrl: string }[] } }, { number: number }>(
+    /* GraphQL */ `query AltoReview($number: Float!) { pullRequests(first: 50, filter: { number: { eq: $number } }) { nodes { url appUrl } } }`,
+    { number },
+  );
+  return res.data?.pullRequests.nodes.find((p) => p.url === prUrl)?.appUrl;
+}
+
 /** Issues I completed since `since`, newest first. */
 export async function fetchDoneSince(since: Date): Promise<Issue[]> {
   if (viaMcp()) return mcp.fetchDoneSince(since);

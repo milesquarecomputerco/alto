@@ -2,8 +2,9 @@ import { existsSync } from "node:fs";
 import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { execa } from "execa";
-import { type Config, projectFor } from "../config.ts";
-import { fetchDoneSince, fetchIssues, fetchTeamProjects, fetchTeamStates, isFinished, type Issue, type IssueState, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
+import { homedir } from "node:os";
+import { AGENTS, CONFIG_PATH, type Config, projectFor, saveConfig } from "../config.ts";
+import { fetchDoneSince, fetchIssues, fetchTeamProjects, fetchTeamStates, isFinished, type Issue, type IssueState, linearReviewUrl, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
 import { closeAgentPane, closeFinishedAgents } from "../autoclose.ts";
 import { type DevServer, devServerFor, fetchDevServers } from "../devservers.ts";
 import { cleanupWorktrees, closeIssue, closePrompt, issueWorktree, removeStaleWorktree, removeWorktrees, type StaleWorktree } from "../cleanup.ts";
@@ -27,10 +28,11 @@ import { accent, type AgentInfo, COMPACT_W } from "./theme.tsx";
 import { Header } from "./Header.tsx";
 import { KeysOverlay, keysMaxScroll } from "./KeysOverlay.tsx";
 import { CaptureModal, type Draft, dropMention, editDraft, emptyDraft, mentionAt } from "./CaptureModal.tsx";
+import { PR_TARGETS, SettingsFooter, settingsRows, SettingsView } from "./SettingsView.tsx";
 import { briefCutoff, type TodayData, type TodayRow, todayRows, todaySummary, TodayView } from "./TodayView.tsx";
 
-type Tab = "issues" | "backlog" | "sessions" | "today" | "log" | "stats";
-const TABS: Tab[] = ["issues", "backlog", "sessions", "today", "log", "stats"];
+type Tab = "issues" | "backlog" | "sessions" | "today" | "log" | "stats" | "settings";
+const TABS: Tab[] = ["issues", "backlog", "sessions", "today", "log", "stats", "settings"];
 const LOG_KINDS: PeriodKind[] = ["day", "week", "month"];
 type Mode = "normal" | "palette" | "filter" | "capture" | "jump" | "confirm" | "keys";
 type Flash = { text: string; color: string };
@@ -59,7 +61,10 @@ function agentsByIssue(tree: rex.RexSession[]): Map<string, AgentInfo> {
   return map;
 }
 
-export function App({ config }: { config: Config }) {
+export function App({ config: initialConfig }: { config: Config }) {
+  /** State so the Settings tab applies changes without a restart. */
+  const [config, setConfig] = useState(initialConfig);
+  const [settingsCursor, setSettingsCursor] = useState(0);
   const { exit } = useApp();
   const { columns, rows: termRows } = useWindowSize();
   const [tab, setTab] = useState<Tab>("issues");
@@ -605,6 +610,30 @@ export function App({ config }: { config: Config }) {
       setMode("confirm");
     })();
 
+  /** Opens a PR where Settings says: GitHub, or Linear's review page (GitHub if Linear hasn't synced it). */
+  const openPr = async (url: string) => {
+    if (config.prTarget !== "linear") return void execa("open", [url]);
+    const review = await linearReviewUrl(url).catch(() => undefined);
+    if (!review) say("PR isn't in Linear yet; opened on GitHub", "yellow");
+    void execa("open", [review ?? url]);
+  };
+
+  const settingRows = settingsRows(config);
+  /** Moves the selected setting to its next/previous option and saves it to config.json. */
+  const cycleSetting = (delta: number) => {
+    const row = settingRows[settingsCursor];
+    if (!row) return;
+    const n = row.options.length;
+    const i = row.selected < 0 ? 0 : (row.selected + delta + n) % n;
+    const patch = row.id === "agent" ? { agentCommand: AGENTS[i]!.command } : { prTarget: PR_TARGETS[i]!.id };
+    try {
+      setConfig(saveConfig(patch));
+      say(`${row.label}: ${row.options[i]}${row.selected < 0 ? " (replaced custom command)" : ""}`, "green");
+    } catch (e) {
+      say(`Couldn't save config: ${(e as Error).message}`, "red");
+    }
+  };
+
   /** `focus: false` launches in the background and stays on alto. */
   const openIssue = (issue: Issue, mode: LaunchMode, focus = true) => {
     const agent = agents.get(issue.identifier);
@@ -889,7 +918,7 @@ export function App({ config }: { config: Config }) {
       setMentionCursor(0);
       return setMode("capture");
     }
-    if (["1", "2", "3", "4", "5", "6"].includes(input)) return switchTab(TABS[Number(input) - 1]!);
+    if (/^[1-7]$/.test(input)) return switchTab(TABS[Number(input) - 1]!);
     if (key.tab) return switchTab(TABS[(TABS.indexOf(tab) + (key.shift ? TABS.length - 1 : 1)) % TABS.length]!);
     if (input === "g") {
       setPick(null);
@@ -910,6 +939,14 @@ export function App({ config }: { config: Config }) {
 
     const down = key.downArrow || input === "j";
     const up = key.upArrow || input === "k";
+
+    if (tab === "settings") {
+      if (down) return setSettingsCursor((c) => Math.min(settingRows.length - 1, c + 1));
+      if (up) return setSettingsCursor((c) => Math.max(0, c - 1));
+      if (key.leftArrow || input === "h") return cycleSetting(-1);
+      if (key.rightArrow || input === "l" || key.return || input === " ") return cycleSetting(1);
+      return;
+    }
 
     if (tab === "stats") {
       if (down) return setStatsCursor((c) => Math.min(sRows.length - 1, c + 1));
@@ -972,8 +1009,8 @@ export function App({ config }: { config: Config }) {
       if (up) return moveToday(-1);
       const row = dRows[todayCursor];
       if (!row || row.kind === "group") return;
-      const url = row.kind === "issue" ? row.issue.url : row.pr.url;
-      if (input === "o" || (key.return && row.kind === "pr")) return void execa("open", [url]);
+      if (row.kind === "pr" && (input === "o" || key.return)) return void openPr(row.pr.url);
+      if (input === "o" && row.kind === "issue") return void execa("open", [row.issue.url]);
       if (row.kind === "issue" && key.return) return void openIssue(row.issue, "tab");
       if (row.kind === "issue" && input === "S") return void openIssue(row.issue, "split");
       return;
@@ -1006,7 +1043,7 @@ export function App({ config }: { config: Config }) {
       if (input === "X") return closeAndClean(selectedIssue.identifier);
       if (input === "O") {
         const pr = selectedIssue.prUrls[0];
-        return pr ? void execa("open", [pr]) : say(`${selectedIssue.identifier} has no linked PR`, "yellow");
+        return pr ? void openPr(pr) : say(`${selectedIssue.identifier} has no linked PR`, "yellow");
       }
       if (input === "C") return fixConflicts(selectedIssue);
       if (input === "M") {
@@ -1134,7 +1171,7 @@ export function App({ config }: { config: Config }) {
             {!compact && <Text bold>alto</Text>}
           </>
         }
-        chips={tab === "stats" ? RANGES.map((r) => r.label) : tab === "log" ? ["Day", "Week", "Month"] : tab === "today" ? ["Brief", "List"] : tab === "sessions" ? ["All", ...sessionLabels] : ["All", ...projects]}
+        chips={tab === "settings" ? undefined : tab === "stats" ? RANGES.map((r) => r.label) : tab === "log" ? ["Day", "Week", "Month"] : tab === "today" ? ["Brief", "List"] : tab === "sessions" ? ["All", ...sessionLabels] : ["All", ...projects]}
         chip={tab === "stats" ? RANGES.find((r) => r.id === statsRange)!.label : tab === "log" ? logPeriod.kind[0]!.toUpperCase() + logPeriod.kind.slice(1) : tab === "today" ? (todayView === "brief" ? "Brief" : "List") : tab === "sessions" ? (sessionFilter ?? "All") : (project ?? "All")}
         chipsRight={
           tab === "stats" ? (
@@ -1151,7 +1188,9 @@ export function App({ config }: { config: Config }) {
           )
         }
         hint={
-          tab === "stats"
+          tab === "settings"
+            ? `Saved to ${CONFIG_PATH.replace(homedir(), "~")} · j/k setting · ←→ / enter change`
+            : tab === "stats"
             ? stats
               ? "←→ range · m metric · s group · c chart · enter launch · o open"
               : "Reading Claude transcripts…"
@@ -1192,6 +1231,8 @@ export function App({ config }: { config: Config }) {
           <KeysOverlay tab={tab} width={width} height={listHeight} offset={keysScroll} query={keysQuery} typing={keysTyping} />
         ) : mode === "palette" ? (
           <Palette prompt={pick?.prompt} query={query} items={paletteMatches} cursor={paletteCursor} width={Math.min(width, 100)} />
+        ) : tab === "settings" ? (
+          <SettingsView rows={settingRows} cursor={settingsCursor} width={width} />
         ) : tab === "stats" ? (
           <StatsView
             stats={stats}
@@ -1228,7 +1269,9 @@ export function App({ config }: { config: Config }) {
       </Box>
       {/* Compact: capped at 3 lines (+ border), since footer text wraps at phone width. */}
       <Box borderStyle="single" borderLeft={false} borderRight={false} borderBottom={false} borderColor="gray" flexDirection="column" height={compact ? 4 : undefined} overflow="hidden">
-        {tab === "stats" ? (
+        {tab === "settings" ? (
+          <SettingsFooter row={settingRows[settingsCursor]} />
+        ) : tab === "stats" ? (
           <StatsFooter row={sRows[statsCursor]} />
         ) : tab === "log" ? (
           <Text color="gray">{logCounts ? countsLine(logCounts) : " "}</Text>
@@ -1284,7 +1327,7 @@ export function App({ config }: { config: Config }) {
         ) : flash ? (
           <Text color={flash.color}>{flash.text}</Text>
         ) : (
-          <Text dimColor wrap="truncate-end">? keys · g go to · p+1-9 session · 1-6 / tab switch view · n new issue · r refresh · q quit · cmd+p back to alto</Text>
+          <Text dimColor wrap="truncate-end">? keys · g go to · p+1-9 session · 1-7 / tab switch view · n new issue · r refresh · q quit · cmd+p back to alto</Text>
         )}
       </Box>
     </Box>

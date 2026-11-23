@@ -23,12 +23,25 @@ export type ProjectConfig = {
   gscProperty?: string;
 };
 
+/** Where `O` and PR rows open a pull request: GitHub, or Linear's review page for it. */
+export type PrTarget = "github" | "linear";
+
+/** Agent presets for the Settings tab; each fills `agentCommand`. Only Claude gets pinned session IDs (resume) and pane status. */
+export const AGENTS = [
+  { label: "Claude Code", bin: "claude", command: "claude {prompt}" },
+  { label: "Codex", bin: "codex", command: "codex {prompt}" },
+  { label: "Pi", bin: "pi", command: "pi {prompt}" },
+  { label: "OpenCode", bin: "opencode", command: "opencode --prompt {prompt}" },
+] as const;
+
 export type Config = {
   projects: ProjectConfig[];
   /** Command that opens a worktree from Rex (cmd+shift+e), e.g. "cursor"; unset opens Finder */
   editor?: string;
-  /** Command run in new agent tabs; {prompt} is replaced */
+  /** Command run in new agent tabs; {prompt} is replaced. The Settings tab sets it from AGENTS */
   agentCommand: string;
+  /** Where PRs open: "github" or "linear" (its review page) */
+  prTarget: PrTarget;
   /** Close an agent's pane (or its tab) once its issue is Done or Canceled */
   autoCloseDone: boolean;
   /** Status icon before each group title (In Progress, Working…); false for a more minimal view */
@@ -60,6 +73,7 @@ export const STATE_DIR = join(process.env.XDG_STATE_HOME ?? join(home, ".local",
 // Mirrors agent-kit/guidelines/linear.md
 const DEFAULT_CONFIG: Config = {
   agentCommand: "claude {prompt}",
+  prTarget: "github",
   autoCloseDone: true,
   groupIcons: true,
   subIssuesOnly: false,
@@ -92,6 +106,15 @@ export function loadConfig(): Config {
     return DEFAULT_CONFIG;
   }
   return { ...DEFAULT_CONFIG, ...JSON.parse(readFileSync(CONFIG_PATH, "utf8")) };
+}
+
+/** Writes `patch` into config.json, keeping the file's other keys as written (defaults aren't added). */
+export function saveConfig(patch: Partial<Config>): Config {
+  const raw = existsSync(CONFIG_PATH) ? JSON.parse(readFileSync(CONFIG_PATH, "utf8")) : DEFAULT_CONFIG;
+  const next = { ...raw, ...patch };
+  mkdirSync(dirname(CONFIG_PATH), { recursive: true });
+  writeFileSync(CONFIG_PATH, JSON.stringify(next, null, 2) + "\n");
+  return { ...DEFAULT_CONFIG, ...next };
 }
 
 /** Most specific match wins: team+project, then team alone. */

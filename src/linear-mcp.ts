@@ -304,6 +304,14 @@ export async function searchOpenIssues(term: string): Promise<IssueCandidate[]> 
     .map((r) => ({ identifier: r.id, title: r.title, url: r.url, team: teamKey(r.id), project: r.project }));
 }
 
+/** Linear's review page for a GitHub PR. `list_diffs`' query is a fuzzy search, so the GitHub URL picks the match. */
+export async function linearReviewUrl(prUrl: string): Promise<string | undefined> {
+  const m = prUrl.match(/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/);
+  if (!m) return undefined;
+  const res = await call<{ diffs: { url: string; appUrl: string }[] }>("list_diffs", { owner: m[1], repo: m[2], query: m[3], limit: 25 });
+  return res.diffs.find((d) => d.url === prUrl)?.appUrl;
+}
+
 export async function issueUuid(identifier: string): Promise<string | undefined> {
   return call<{ uuid: string }>("get_issue", { id: identifier, fields: ["uuid"] }).then((r) => r.uuid, () => undefined);
 }
