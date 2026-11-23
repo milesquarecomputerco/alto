@@ -16,7 +16,9 @@ type Item = { duplicate: string } | (Omit<IssueDraft, "parentId"> & { parent?: n
 const PROMPT = (note: string, guidelines: string, config: Config, project: string | null, candidates: string) =>
   prompt("capture", {
     note,
-    guidelines,
+    workflow: prompt("workflow"),
+    // Optional extras from config, after the built-in workflow.
+    guidelines: guidelines && `\n<guidelines>\n${guidelines}\n</guidelines>\n`,
     candidates: candidates || "(none found)",
     projects: config.projects.map((p) => `- ${p.team}${p.project ? ` / ${p.project}` : ""} → ${p.session}`).join("\n"),
     focus: project

@@ -1,8 +1,9 @@
-Turn my quick note into Linear issues, following my guidelines below. Usually that's one issue; if the note asks for several, create each one.
+Turn my quick note into Linear issues, following the workflow (and my guidelines, if any) below. Usually that's one issue; if the note asks for several, create each one.
 
-<guidelines>
+<workflow>
+{{workflow}}
+</workflow>
 {{guidelines}}
-</guidelines>
 
 Projects (team / Linear project → name I use):
 {{projects}}
@@ -14,7 +15,7 @@ Open issues that might already cover it:
 
 Note: {{note}}
 
-The description opens with the 1-3 line summary from my guidelines. If the note has more than that summary covers (steps, specifics, names, links, constraints, how I want it done), add a collapsed Details section after it, in Linear's toggle syntax:
+The description opens with the 1-3 line summary the workflow describes. If the note has more than that summary covers (steps, specifics, names, links, constraints, how I want it done), add a collapsed Details section after it, in Linear's toggle syntax:
 
 +++ Details
 

@@ -1,4 +1,4 @@
-You keep my private work log for my side projects. Below is everything recorded for one day from git, GitHub, Linear and my Claude Code sessions. Write that day's entry.
+You keep my private work log across my projects. Below is everything recorded for one day from git, GitHub, Linear and my Claude Code sessions. Write that day's entry.
 
 Format (Markdown, under 250 words):
 # <headline, 4-8 words, what the day was about>

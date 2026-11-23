@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 export type ProjectConfig = {
-  /** Linear team key, e.g. "NYC" */
+  /** Linear team key, e.g. "ENG" */
   team: string;
   /** Linear project name; omit to match any issue in the team */
   project?: string;
@@ -19,8 +19,8 @@ export type ProjectConfig = {
   teardown?: string;
   /** The repo runs dev stacks with `linctl dev`; Sessions shows each pane's local app URL and `o` opens it */
   linctl?: boolean;
-  /** Search Console property (e.g. "sc-domain:example.com"); adds search traffic to the Today brief */
-  gscProperty?: string;
+  /** Shell commands run in the repo when the Today brief is written; their output is added to the project's facts (traffic, revenue, error counts…) */
+  briefCommands?: string[];
 };
 
 /** Where `O` and PR rows open a pull request: GitHub, or Linear's review page for it. */
@@ -56,7 +56,7 @@ export type Config = {
   captureModel: string;
   /** Quick capture starts work on the new issues in the background (like `b`); `tab` flips it per note */
   captureAutoStart: boolean;
-  /** Guideline files inlined into the capture prompt (title style, team table…); ~ is expanded */
+  /** Extra guideline files inlined into the capture prompt after the built-in workflow (title style, team table…); ~ is expanded */
   guidelines: string[];
   /** Model that writes the Today brief; a stronger writer is worth the wait (it's cached daily) */
   briefModel: string;
@@ -70,7 +70,6 @@ const home = homedir();
 export const CONFIG_PATH = join(process.env.XDG_CONFIG_HOME ?? join(home, ".config"), "alto", "config.json");
 export const STATE_DIR = join(process.env.XDG_STATE_HOME ?? join(home, ".local", "state"), "alto");
 
-// Mirrors agent-kit/guidelines/linear.md
 const DEFAULT_CONFIG: Config = {
   agentCommand: "claude {prompt}",
   prTarget: "github",
@@ -81,37 +80,33 @@ const DEFAULT_CONFIG: Config = {
   staleWorktreeDays: 7,
   captureModel: "haiku",
   captureAutoStart: false,
-  guidelines: ["~/Projects/personal/adam-portfolio/agent-kit/guidelines/linear.md", "~/Projects/personal/adam-portfolio/agent-kit/guidelines/style.md"],
+  guidelines: [],
   briefModel: "sonnet",
   autoLog: true,
   logModel: "sonnet",
-  projects: [
-    { team: "NYC", repo: "~/Projects/personal/jazz-scraper", session: "NYC Jazz Guide", gscProperty: "sc-domain:nycjazz.guide" },
-    { team: "HAR", repo: "~/Projects/personal/harbor", session: "Harbor" },
-    { team: "SIDE", project: "Personal Website", repo: "~/Projects/personal/adam-portfolio", session: "Personal Website", worktrees: false },
-    { team: "SIDE", project: "Therapist Site", repo: "~/Projects/personal/therapist-site", session: "Therapist Site" },
-    { team: "SIDE", project: "Claude Code Daily", repo: "~/Projects/personal/claude-digest", session: "Claude Digest" },
-    { team: "SIDE", project: "Fitness App", repo: "~/Projects/personal/sleep-training", session: "Fitness App" },
-    { team: "SIDE", project: "Scout", repo: "~/Projects/personal/scout", session: "Scout" },
-    { team: "SIDE", project: "Alto", repo: "~/Projects/personal/alto", session: "Alto" },
-  ],
+  projects: [],
 };
 
 export const expandHome = (p: string) => (p.startsWith("~/") ? join(home, p.slice(2)) : p);
 
+/** What the first run writes: only what's about you. Other settings stay defaults in code, so improved defaults reach existing configs. */
+const STARTER = { projects: [] };
+
 export function loadConfig(): Config {
   if (!existsSync(CONFIG_PATH)) {
     mkdirSync(dirname(CONFIG_PATH), { recursive: true });
-    writeFileSync(CONFIG_PATH, JSON.stringify(DEFAULT_CONFIG, null, 2) + "\n");
+    writeFileSync(CONFIG_PATH, JSON.stringify(STARTER, null, 2) + "\n");
     return DEFAULT_CONFIG;
   }
   return { ...DEFAULT_CONFIG, ...JSON.parse(readFileSync(CONFIG_PATH, "utf8")) };
 }
 
-/** Writes `patch` into config.json, keeping the file's other keys as written (defaults aren't added). */
+/** Writes `patch` into config.json, keeping the file's other keys as written. A key set back to its default is dropped, so it follows future defaults. */
 export function saveConfig(patch: Partial<Config>): Config {
-  const raw = existsSync(CONFIG_PATH) ? JSON.parse(readFileSync(CONFIG_PATH, "utf8")) : {};
-  const next = { ...raw, ...patch };
+  const next = { ...(existsSync(CONFIG_PATH) ? JSON.parse(readFileSync(CONFIG_PATH, "utf8")) : {}), ...patch };
+  for (const key of Object.keys(patch) as (keyof Config)[]) {
+    if (key !== "projects" && JSON.stringify(next[key]) === JSON.stringify(DEFAULT_CONFIG[key])) delete next[key];
+  }
   mkdirSync(dirname(CONFIG_PATH), { recursive: true });
   writeFileSync(CONFIG_PATH, JSON.stringify(next, null, 2) + "\n");
   return { ...DEFAULT_CONFIG, ...next };

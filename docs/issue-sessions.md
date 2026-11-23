@@ -42,7 +42,7 @@ A zero-code piece: Claude Code's `footerLinksRegexes` setting turns issue IDs in
 
 ```json
 "footerLinksRegexes": [
-  { "type": "regex", "pattern": "\\b(?<key>(NYC|HAR|SIDE)-\\d+)\\b", "url": "https://linear.app/mile-square-computing-co/issue/{key}", "label": "{key}" }
+  { "type": "regex", "pattern": "\\b(?<key>(ENG|WEB)-\\d+)\\b", "url": "https://linear.app/<workspace>/issue/{key}", "label": "{key}" }
 ]
 ```
 
@@ -50,11 +50,11 @@ A zero-code piece: Claude Code's `footerLinksRegexes` setting turns issue IDs in
 
 [portless](https://github.com/vercel-labs/portless) (Vercel Labs, v0.16, active) replaces ports with stable named URLs. `portless run next dev` serves `https://<project>.localhost` and picks a free port from 4000–4999 via `PORT`. In a linked worktree it adds the last `/` segment of the branch as a subdomain, so main and a worktree run side by side.
 
-alto's branches are `awaxman11/side-35-explore-tui-for-linear-issue-sessions`, which makes a long subdomain. Setting `PORTLESS_PREFIX` to the issue ID in the agent's environment at launch gives `side-35.alto.localhost`.
+Linear's branch names (`user/eng-35-explore-tui-for-linear-issue-sessions`) make a long subdomain. Setting `PORTLESS_PREFIX` to the issue ID in the agent's environment at launch gives `eng-35.alto.localhost`.
 
 What it would take:
 
-1. Per Next.js repo (therapist-site, claude-digest, adam-portfolio, sleep-training via turbo): `"dev": "portless run next dev"`, or a `portless.json` with the name.
+1. Per Next.js repo (including turbo monorepos): `"dev": "portless run next dev"`, or a `portless.json` with the name.
 2. alto's launch: export `PORTLESS_PREFIX=<issue-id>` before `claude …`.
 3. Show the URL: `portless list` / `portless get` (or its MCP server) gives the route for a worktree. alto could add it to the Issues row and the Today view, and a fifth Rex key could open it.
 4. First run installs a local CA and may ask for `sudo` (`--unprivileged` skips it).

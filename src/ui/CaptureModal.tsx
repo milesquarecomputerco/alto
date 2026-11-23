@@ -39,7 +39,7 @@ const norm = (s: string) => s.toLowerCase().replace(/\s+/g, "");
 /** Most projects the `@` menu lists. */
 export const MENTION_MAX = 8;
 
-/** The `@query` just before the caret: where it starts and the projects it matches (spaces ignored, so `@nycjazz` works). */
+/** The `@query` just before the caret: where it starts and the projects it matches (spaces ignored, so `@webapp` matches "Web App"). */
 export function mentionAt(d: Draft, projects: string[]) {
   const m = d.text.slice(0, d.caret).match(/(^|\s)@(\S*)$/);
   if (!m) return null;

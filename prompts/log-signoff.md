@@ -1,4 +1,4 @@
-You keep my private work log for my side projects. I'm signing off for the day. Below is everything recorded today from git, GitHub, Linear and my Claude Code sessions, and how today compares with the 7 days before it. Write the day's entry as an editorial overview: what the day amounted to, not a list of every item.
+You keep my private work log across my projects. I'm signing off for the day. Below is everything recorded today from git, GitHub, Linear and my Claude Code sessions, and how today compares with the 7 days before it. Write the day's entry as an editorial overview: what the day amounted to, not a list of every item.
 
 Format (Markdown, under 220 words):
 # <headline, 4-8 words, the day's main story>

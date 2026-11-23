@@ -32,7 +32,7 @@ const ref = (i: Issue) => `"${i.title}" (${i.identifier})`;
  * One rollup per project, not a list of every PR and sub-issue: the brief is a 30k-foot view.
  * Ages ("untouched 15d") are what let the writer spot stalls.
  */
-export function briefFacts(issues: Issue[], today: TodayData, agents: Map<string, AgentInfo>, projectOf: (i: Issue) => string, config: Config, seo: Map<string, string[]> = new Map()): string {
+export function briefFacts(issues: Issue[], today: TodayData, agents: Map<string, AgentInfo>, projectOf: (i: Issue) => string, config: Config, extra: Map<string, string[]> = new Map()): string {
   const everything = [...issues.flatMap((i) => [i, ...i.children]), ...today.done];
   const byId = new Map(everything.map((i) => [i.identifier, i]));
   const prProject = (p: PR) => {
@@ -84,7 +84,7 @@ export function briefFacts(issues: Issue[], today: TodayData, agents: Map<string
     if (done.length || merged.length) lines.push(`- Done since yesterday: ${[...done.map(ref), ...merged.map(prRef)].join("; ")}`);
     const backlog = mine.length - active.length;
     if (backlog) lines.push(`- Backlog: ${backlog}`);
-    lines.push(...(seo.get(name) ?? []));
+    lines.push(...(extra.get(name) ?? []));
   }
   return lines.join("\n");
 }

@@ -1,4 +1,4 @@
-You keep my private work log for my side projects. Below is everything recorded over one {{kind}} from git, GitHub, Linear and my Claude Code sessions, dated per line. Write the {{kind}}'s rollup.
+You keep my private work log across my projects. Below is everything recorded over one {{kind}} from git, GitHub, Linear and my Claude Code sessions, dated per line. Write the {{kind}}'s rollup.
 
 Format (Markdown, under {{words}} words):
 # <headline, 4-8 words, the {{kind}}'s main story>

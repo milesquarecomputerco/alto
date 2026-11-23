@@ -16,7 +16,7 @@ What it takes to make alto installable, configurable and customizable by someone
 | Auth | `LINEAR_API_KEY` in `~/.config/alto/.env`, or `alto login` (Linear MCP, Keychain) | Good. Keychain is macOS-only, like Rex |
 | Prompts | Every prompt is a file in `prompts/`, overridable from `~/.config/alto/prompts/` | Already the right shape. The defaults are written for me (see below) |
 | Keys / theme | Hardcoded in `src/ui/App.tsx` (67 input branches) and `src/ui/theme.tsx` | No remapping or theme. Fine for v0 |
-| Prerequisites | Rex + Remote Control, `claude`, `gh`, git, Node 24, optional `jq`, mise, `linctl`, claude-seo | Not listed in one place, not checked |
+| Prerequisites | Rex + Remote Control, `claude`, `gh`, git, Node 24, optional `jq`, mise, `linctl` | Not listed in one place, not checked |
 | Repo | No LICENSE, CI, tests, CONTRIBUTING or issue templates | All small |
 
 Personal content to make neutral (fix forward, no history rewrite):
@@ -26,6 +26,8 @@ Personal content to make neutral (fix forward, no history rewrite):
 - **`prompts/launch.md`** is `Work on {{id}}…`, which only works because my global CLAUDE.md says how to work an issue (status, branch, PR) and I have the Linear MCP
 - **Work-specific features in core:** `linctl` (linear-app dev stacks) in `src/devservers.ts` and the `linctl` project flag; GSC via a hardcoded claude-seo plugin path (`src/seo.ts:9`)
 - **Examples:** `awaxman11/…` branches in `src/cleanup.ts`, `src/stats.ts`, `docs/issue-sessions.md`; my repo names in `docs/issue-sessions.md`, `docs/decisions.md`
+
+Done in SIDE-42: default config, prompts (built-in `workflow.md`, neutral brief and logs), GSC replaced by per-project `briefCommands`, examples. My setup lives in my `config.json` and `~/.config/alto/prompts/`. Left: `linctl` in core.
 
 Unchanged since the first pass: no secrets in any commit; one author identity, my personal Gmail, which goes public with the history unless rewritten (Phase 3); macOS `open` in `src/ui/App.tsx` and `src/linear-mcp.ts`; alto reads all of `~/.claude/projects/**/*.jsonl` and `~/.claude/history.jsonl` for Stats and Log, which the README should say up front.
 
@@ -110,7 +112,7 @@ Not now: keybinding remaps, themes, a docs site, Linux/Windows. Add when someone
 
 ## Licensing
 
-MIT. Dependencies (from `package-lock.json`) are all permissive: MIT, Apache-2.0 (TypeScript dev-only; `human-signals` at runtime), ISC, MIT OR CC0. No copyleft. A bundled build needs to keep the Apache-2.0 notice (esbuild's `legalComments` handles it). claude-seo is called as an external script, not vendored.
+MIT. Dependencies (from `package-lock.json`) are all permissive: MIT, Apache-2.0 (TypeScript dev-only; `human-signals` at runtime), ISC, MIT OR CC0. No copyleft. A bundled build needs to keep the Apache-2.0 notice (esbuild's `legalComments` handles it).
 
 ## Open questions
 

@@ -15,7 +15,7 @@ import { METRICS, type StatsGroup, StatsFooter, statsRows, StatsView } from "./S
 import { captureIssues } from "../capture.ts";
 import { type Brief, briefFacts, loadBrief, writeBrief } from "../brief.ts";
 import { BriefView, briefLines } from "./BriefView.tsx";
-import { fetchSeo } from "../seo.ts";
+import { runBriefCommands } from "../brief-commands.ts";
 import { catchUp, type Counts, countFacts, countsLine, factsFor, factsHash, factsText, type LogEntry, loadLog, paceFor, type Period, type PeriodKind, periodOf, shiftPeriod, writeLog } from "../log.ts";
 import { claudeSessionFor, fixConflictsPrompt, launch, resume, type LaunchMode } from "../launch.ts";
 import * as rex from "../rex.ts";
@@ -292,7 +292,7 @@ export function App({ config: initialConfig }: { config: Config }) {
   const agents = useMemo(() => agentsByIssue(tree), [tree]);
   agentsRef.current = agents;
   treeRef.current = tree;
-  // Display name per issue: the Rex session label from config ("Jazz Guide"), else Linear project or team.
+  // Display name per issue: the Rex session label from config ("Web App"), else Linear project or team.
   // Runs in the background: you can keep working, and several can be in flight.
   const capture = useCallback(
     async (text: string, target: string | null, start: boolean) => {
@@ -382,7 +382,7 @@ export function App({ config: initialConfig }: { config: Config }) {
     try {
       await catchingUp.current;
       const yesterday = loadLog(shiftPeriod(periodOf("day"), -1));
-      const facts = briefFacts(issues, today, agents, projectOf, config, await fetchSeo(config));
+      const facts = briefFacts(issues, today, agents, projectOf, config, await runBriefCommands(config));
       setBrief(await writeBrief(yesterday ? `${facts}\n\n## Yesterday's log (context; don't repeat it)\n${yesterday.text}` : facts, config));
       setBriefScroll(0);
     } catch (e) {

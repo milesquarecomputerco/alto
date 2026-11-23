@@ -108,13 +108,13 @@ function pathProject(config: Config) {
   return (path: string) => repos.find((r) => path === r.path || path.startsWith(`${r.path}/`))?.session ?? path.split("/").at(-1) ?? path;
 }
 
-/** Readable first prompt: alto's launch prompt shrinks to "Work on HAR-37", pasted-image tokens go. */
+/** Readable first prompt: alto's launch prompt shrinks to "Work on ENG-37", pasted-image tokens go. */
 const promptText = (raw: string) =>
   raw
     .replace(/\[(Image|Pasted text) #\d+[^\]]*\]/g, "")
     .replace(/\s+/g, " ")
     .trim()
-    .replace(/^(Work on [A-Z]+-\d+)\..*$/, "$1");
+    .replace(/^(Work on [A-Z]+-\d+)[.:].*$/, "$1");
 
 function gatherSessions(config: Config, start: Date, end: Date): DayFacts["sessions"] {
   if (!existsSync(HISTORY)) return [];

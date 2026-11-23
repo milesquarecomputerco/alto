@@ -7,11 +7,11 @@ A command center for Rex, with Linear as the source of truth. It lists your issu
  8 issues · enter launch/focus · S split · o open in Linear · / filter
 
    ◐ In Progress 2
- › NYC-9   Automate artist and event dedup           4/7 · 4 PRs · Improvement   ● working
-   SIDE-1  Add private skills guide to personal site 1 PR · Feature              ◆ needs input
+ › ENG-9   Automate duplicate account cleanup        4/7 · 4 PRs · Improvement   ● working
+   WEB-1   Add pricing page to marketing site        1 PR · Feature              ◆ needs input
 
    ○ Todo 6
-   HAR-5   Turn on early-access form                 Feature
+   APP-5   Turn on early-access form                 Feature
 ```
 
 ## Setup
@@ -123,7 +123,7 @@ When an issue goes Done or Canceled in Linear (say, its PR merged), alto closes 
 
 Every 5 minutes alto also removes worktrees of finished issues, along with their local branches. A worktree is kept while a pane is open in it, while it has uncommitted files (untracked files identical to ones in the main checkout, like the `AGENTS.md` that `next dev` writes, don't count), or while its commits aren't merged (by a merged PR or on `main`). Kept worktrees are reported once in the status line. Resuming an issue whose worktree was removed rebuilds it at the same path from `main`. Turn this off with `"cleanWorktrees": false`.
 
-This covers every worktree under `.claude/worktrees/` in a project's repo, including ones alto didn't make (`claude -w`, agents, by hand). The issue comes from alto's launch record, else the folder or branch name (`nyc-12`, `awaxman11/nyc-12-…`). One with no issue is removed once its PR merges, or once it has no commits ahead of `main` and has sat idle for `staleWorktreeDays` (default 7). Unmerged or uncommitted work is never removed on its own: it's listed under **Stale worktrees** at the bottom of Sessions, where `x` removes it (the branch is kept if it has unmerged commits). `W` removes them all at once: it checks every worktree right away (including ones cleanup would remove on its next run, and even with `"cleanWorktrees": false`), lists them in a single y/n, and removes nothing until you answer.
+This covers every worktree under `.claude/worktrees/` in a project's repo, including ones alto didn't make (`claude -w`, agents, by hand). The issue comes from alto's launch record, else the folder or branch name (`eng-12`, `user/eng-12-…`). One with no issue is removed once its PR merges, or once it has no commits ahead of `main` and has sat idle for `staleWorktreeDays` (default 7). Unmerged or uncommitted work is never removed on its own: it's listed under **Stale worktrees** at the bottom of Sessions, where `x` removes it (the branch is kept if it has unmerged commits). `W` removes them all at once: it checks every worktree right away (including ones cleanup would remove on its next run, and even with `"cleanWorktrees": false`), lists them in a single y/n, and removes nothing until you answer.
 
 To close one by hand, press `X` on the issue (or its pane in Sessions). alto closes its agent and any other pane open in the worktree (a dev server, lazygit; a tab whose panes all close goes too), runs the project's `teardown`, and removes the worktree. The y/n names what's lost: uncommitted files are deleted, and a branch with unmerged commits is kept. `enter` later resumes the conversation in a rebuilt worktree.
 
@@ -138,7 +138,7 @@ Tab 4 is a morning brief:
 
 PRs come from `gh` (must be logged in), limited to the GitHub remotes of the repos in your config. `enter` launches/focuses an issue or opens a PR; `o` opens either.
 
-The Brief view (`←` `→`) is Claude's written take on the same data, cached for the day (`R` rewrites it). It stays high-level: launch-blocking work, projects stalled 7+ days, and one line per project. A project with `"gscProperty": "sc-domain:example.com"` in the config adds live Google Search Console traffic, pulled with the [claude-seo](https://github.com/AgriciDaniel/claude-seo) plugin's `gsc_query.py` (the same setup `/seo-monthly-review` uses; auth lives in `~/.config/claude-seo/`).
+The Brief view (`←` `→`) is Claude's written take on the same data, cached for the day (`R` rewrites it). It stays high-level: launch-blocking work, projects stalled 7+ days, and one line per project. A project's `"briefCommands"` add numbers of your own: each shell command runs in the project's repo when the brief is written, and its output goes into that project's facts as written (e.g. `["./scripts/traffic-summary.sh"]` printing `- Signups: 42 this week, up from 30`). A command that fails is reported in the facts instead.
 
 ## Log
 
@@ -185,7 +185,19 @@ With `LINEAR_API_KEY` set, alto uses Linear's GraphQL API. Without it, it goes t
 
 ## Config
 
-The first run writes `~/.config/alto/config.json`, which maps Linear team/project → repo → Rex session label. State is kept in `~/.local/state/alto/`.
+The first run writes `~/.config/alto/config.json` with an empty `projects` list, which maps Linear team/project → repo → Rex session label. Other settings stay defaults in code, so only the keys you change are written. State is kept in `~/.local/state/alto/`.
+
+```json
+{
+  "projects": [
+    { "team": "ENG", "repo": "~/code/api", "session": "API" },
+    { "team": "WEB", "project": "Marketing Site", "repo": "~/code/site", "session": "Site", "briefCommands": ["./scripts/traffic.sh"] }
+  ],
+  "guidelines": ["~/notes/linear-style.md"]
+}
+```
+
+Agents and quick capture follow a built-in Linear workflow ([`prompts/workflow.md`](prompts/workflow.md)): how an agent works an issue (branch, commits and PR titled with the ID, a closing comment) and how capture files one (title, description, label, status). Override it like any prompt. `"guidelines"` adds your own files on top for capture (title style, team table…).
 
 Status groups (Issues, and Sessions grouped by agent or Linear status) show an icon before each title. Set `"groupIcons": false` for a more minimal view.
 
@@ -197,9 +209,9 @@ Status groups (Issues, and Sessions grouped by agent or Linear status) show an i
 
 ## Prompts
 
-Every prompt alto sends to Claude is a file in [`prompts/`](prompts): `launch` (`launch-checkout` for `worktrees: false`), `brief`, `capture`, and `log-day`, `log-rollup`, `log-signoff`, plus the `log-rules` they share. To change one, copy it to `~/.config/alto/prompts/` with the same name and edit it. Your copy replaces the built-in and is read on each use, so no restart is needed.
+Every prompt alto sends to Claude is a file in [`prompts/`](prompts): `launch` (`launch-checkout` for `worktrees: false`), `brief`, `capture`, `workflow`, and `log-day`, `log-rollup`, `log-signoff`, plus the `log-rules` they share. To change one, copy it to `~/.config/alto/prompts/` with the same name and edit it. Your copy replaces the built-in and is read on each use, so no restart is needed.
 
-`{{name}}` placeholders are filled in when the prompt is sent: `{{id}}`, `{{title}}`, `{{url}}`, `{{branch}}`, `{{worktree}}`, `{{description}}` and `{{comments}}` in the launch prompts (alto fetches the description and comments only if the prompt uses them), `{{facts}}` in the brief and logs, and so on. Each file shows the ones it gets. An unknown placeholder is left as written.
+`{{name}}` placeholders are filled in when the prompt is sent: `{{id}}`, `{{title}}`, `{{url}}`, `{{branch}}`, `{{worktree}}`, `{{description}}`, `{{comments}}` and `{{workflow}}` in the launch prompts (alto fetches the description and comments only if the prompt uses them), `{{workflow}}` and `{{guidelines}}` in capture, `{{facts}}` in the brief and logs, and so on. Each file shows the ones it gets. An unknown placeholder is left as written.
 
 ## Docs
 

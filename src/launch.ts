@@ -129,7 +129,7 @@ const formatComments = (d: IssueDetail) =>
  * comments only when the template uses them; if that fails, the agent is pointed at the URL instead.
  */
 async function launchPrompt(issue: Issue, name: "launch" | "launch-checkout", cwd: string): Promise<string> {
-  const vars: Record<string, string> = { id: issue.identifier, title: issue.title, url: issue.url, branch: issue.branchName, worktree: cwd };
+  const vars: Record<string, string> = { id: issue.identifier, title: issue.title, url: issue.url, branch: issue.branchName, worktree: cwd, workflow: prompt("workflow") };
   if (/\{\{(description|comments)\}\}/.test(promptTemplate(name))) {
     const unavailable = `(Couldn't load from Linear; see ${issue.url})`;
     const detail = await fetchIssueDetail(issue.identifier).catch(() => undefined);

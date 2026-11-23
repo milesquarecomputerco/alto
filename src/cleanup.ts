@@ -67,7 +67,7 @@ async function listWorktrees(config: Config, launches: Launch[]): Promise<Worktr
   return lists.flat();
 }
 
-/** Issue ID from the launch record, then the folder name (alto's nyc-12), then the branch (awaxman11/nyc-12-…). Only configured teams count. */
+/** Issue ID from the launch record, then the folder name (alto's eng-12), then the branch (user/eng-12-…). Only configured teams count. */
 function issueOf(w: Worktree, teams: string[]): string | undefined {
   if (w.launch) return w.launch.issue;
   const re = new RegExp(`(?:^|/)((?:${teams.join("|")})-\\d+)(?:-|$)`, "i");

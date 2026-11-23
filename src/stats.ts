@@ -66,7 +66,7 @@ export function buildStats(config: Config, range: StatsRange, input: StatsInput,
   // Longest repo path first, so a nested repo wins over its parent folder.
   const repos = config.projects.map((p) => ({ path: expandHome(p.repo), name: p.session })).sort((a, b) => b.path.length - a.path.length);
   const projectOfCwd = (cwd: string) => repos.find((r) => cwd === r.path || cwd.startsWith(r.path + "/"))?.name ?? OTHER;
-  /** "awaxman11/side-15-add-stats" → SIDE-15; else the worktree folder; only for configured teams. */
+  /** "user/eng-15-add-stats" → ENG-15; else the worktree folder; only for configured teams. */
   const issueOfBucket = (b: UsageBucket) => {
     const m = b.branch.match(/(?:^|\/)([a-z]+-\d+)(?:-|$)/i) ?? b.cwd.match(/\/\.claude\/worktrees\/([a-z]+-\d+)(?:\/|$)/i);
     return m && teams.has(m[1]!.split("-")[0]!.toLowerCase()) ? m[1]!.toUpperCase() : undefined;
