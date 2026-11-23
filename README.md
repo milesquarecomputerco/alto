@@ -99,7 +99,7 @@ It stays on until the Rex server restarts. Run `rex server tailscale on` again a
 
 1. Fetches the default branch and the issue's branch (not every branch: large repos track thousands), moves the issue to In Progress, and adds `.claude/worktrees/` to the repo's `.git/info/exclude`.
 2. Opens a tab in the project's Rex session right away. The checkout of `<repo>/.claude/worktrees/<id>` on the issue's branch runs in that tab, so a big repo's checkout shows progress instead of delaying the tab (skipped for projects with `worktrees: false`, and for a worktree that already exists).
-3. Runs `claude 'Work on <ID>…'` in the worktree. If the checkout fails, Claude doesn't start. When it just created the worktree and the project has a `setup` command (e.g. `"setup": "./bootstrap-worktree.sh"`), that runs first; Claude starts even if it fails, so the error stays on screen.
+3. Runs `claude` in the worktree with the launch prompt: the issue's title, URL, description and comments, plus the default steps (commit with the ID, push, open a PR titled with it). The agent doesn't need Linear access. If the checkout fails, Claude doesn't start. When it just created the worktree and the project has a `setup` command (e.g. `"setup": "./bootstrap-worktree.sh"`), that runs first; Claude starts even if it fails, so the error stays on screen.
 
 A project's `teardown` command (e.g. `"teardown": "linctl dev stop"`) runs in a worktree when alto auto-closes its finished agent and again before it removes the worktree, so dev servers don't outlive the work. It only runs inside `.claude/worktrees/`, never in the main checkout.
 
@@ -197,7 +197,7 @@ Status groups (Issues, and Sessions grouped by agent or Linear status) show an i
 
 Every prompt alto sends to Claude is a file in [`prompts/`](prompts): `launch` (`launch-checkout` for `worktrees: false`), `brief`, `capture`, and `log-day`, `log-rollup`, `log-signoff`, plus the `log-rules` they share. To change one, copy it to `~/.config/alto/prompts/` with the same name and edit it. Your copy replaces the built-in and is read on each use, so no restart is needed.
 
-`{{name}}` placeholders are filled in when the prompt is sent: `{{id}}` and `{{branch}}` in the launch prompts, `{{facts}}` in the brief and logs, and so on. Each file shows the ones it gets. An unknown placeholder is left as written.
+`{{name}}` placeholders are filled in when the prompt is sent: `{{id}}`, `{{title}}`, `{{url}}`, `{{branch}}`, `{{worktree}}`, `{{description}}` and `{{comments}}` in the launch prompts (alto fetches the description and comments only if the prompt uses them), `{{facts}}` in the brief and logs, and so on. Each file shows the ones it gets. An unknown placeholder is left as written.
 
 ## Docs
 

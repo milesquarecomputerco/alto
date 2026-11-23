@@ -8,7 +8,7 @@ import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { execa, execaSync } from "execa";
-import { sortStates, type IssueCandidate, type IssueDraft, type IssueEvent, type Issue, type IssueState } from "./linear.ts";
+import { sortStates, type IssueCandidate, type IssueDetail, type IssueDraft, type IssueEvent, type Issue, type IssueState } from "./linear.ts";
 
 const SERVER = new URL("https://mcp.linear.app/mcp");
 const PORT = 8787;
@@ -310,6 +310,21 @@ export async function linearReviewUrl(prUrl: string): Promise<string | undefined
   if (!m) return undefined;
   const res = await call<{ diffs: { url: string; appUrl: string }[] }>("list_diffs", { owner: m[1], repo: m[2], query: m[3], limit: 25 });
   return res.diffs.find((d) => d.url === prUrl)?.appUrl;
+}
+
+export async function fetchIssueDetail(identifier: string): Promise<IssueDetail> {
+  type RawComment = { body: string; createdAt: string; author?: string | { name?: string } | null };
+  const [issue, comments] = await Promise.all([
+    call<{ description?: string | null }>("get_issue", { id: identifier, fields: ["description"] }),
+    call<{ comments: RawComment[] }>("list_comments", { issueId: identifier, orderBy: "createdAt", limit: 100 }),
+  ]);
+  const author = (a: RawComment["author"]) => (typeof a === "string" ? a : a?.name) || "Unknown";
+  return {
+    description: issue.description ?? "",
+    comments: comments.comments
+      .map((c) => ({ author: author(c.author), body: c.body, createdAt: c.createdAt }))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+  };
 }
 
 export async function issueUuid(identifier: string): Promise<string | undefined> {

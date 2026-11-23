@@ -192,6 +192,28 @@ export async function fetchIssueActivity(start: Date, end: Date): Promise<IssueE
   ];
 }
 
+export type IssueComment = { author: string; body: string; createdAt: string };
+export type IssueDetail = { description: string; comments: IssueComment[] };
+
+/** The issue's description and comments (oldest first), for the launch prompt. */
+export async function fetchIssueDetail(identifier: string): Promise<IssueDetail> {
+  if (viaMcp()) return mcp.fetchIssueDetail(identifier);
+  type Raw = { issue: { description: string | null; comments: { nodes: { body: string; createdAt: string; user: { name: string } | null }[] } } };
+  const res = await linear().client.rawRequest<Raw, { id: string }>(
+    /* GraphQL */ `query AltoIssueDetail($id: String!) {
+      issue(id: $id) { description comments(first: 100) { nodes { body createdAt user { name } } } }
+    }`,
+    { id: identifier },
+  );
+  const issue = res.data!.issue;
+  return {
+    description: issue.description ?? "",
+    comments: issue.comments.nodes
+      .map((c) => ({ author: c.user?.name ?? "Unknown", body: c.body, createdAt: c.createdAt }))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+  };
+}
+
 /** Moves the issue to its team's first "started" state (In Progress). No-op if already started. */
 export async function markInProgress(issue: Issue) {
   if (viaMcp()) return mcp.markInProgress(issue);

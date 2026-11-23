@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execa } from "execa";
-import { type Config, expandHome, projectFor } from "./config.ts";
-import { type Issue, isFinished, markInProgress } from "./linear.ts";
-import { prompt } from "./prompts.ts";
+import { type Config, expandHome, projectFor, STATE_DIR } from "./config.ts";
+import { fetchIssueDetail, type Issue, type IssueDetail, isFinished, markInProgress } from "./linear.ts";
+import { prompt, promptTemplate } from "./prompts.ts";
 import * as rex from "./rex.ts";
 import { readState, saveLaunch, type Launch } from "./state.ts";
 
@@ -107,6 +107,38 @@ function resolveProject(issue: Issue, config: Config) {
   return { project, repo };
 }
 
+const PROMPT_DIR = join(STATE_DIR, "prompts");
+
+/**
+ * The prompt as a shell argument. Multi-line prompts go through a file: `rex send` types the command into the
+ * shell, and newlines inside quotes would show as continuation prompts. `"$(cat …)"` passes the file verbatim.
+ */
+function promptArg(issue: Issue, text: string): string {
+  if (!text.includes("\n")) return shellQuote(text);
+  mkdirSync(PROMPT_DIR, { recursive: true });
+  const file = join(PROMPT_DIR, `${issue.identifier}.md`);
+  writeFileSync(file, text + "\n");
+  return `"$(cat ${shellQuote(file)})"`;
+}
+
+const formatComments = (d: IssueDetail) =>
+  d.comments.map((c) => `**${c.author}** (${c.createdAt.slice(0, 10)}):\n${c.body.trim()}`).join("\n\n") || "None.";
+
+/**
+ * The launch prompt with the issue inlined, so the agent doesn't need Linear access. Fetches the description and
+ * comments only when the template uses them; if that fails, the agent is pointed at the URL instead.
+ */
+async function launchPrompt(issue: Issue, name: "launch" | "launch-checkout", cwd: string): Promise<string> {
+  const vars: Record<string, string> = { id: issue.identifier, title: issue.title, url: issue.url, branch: issue.branchName, worktree: cwd };
+  if (/\{\{(description|comments)\}\}/.test(promptTemplate(name))) {
+    const unavailable = `(Couldn't load from Linear; see ${issue.url})`;
+    const detail = await fetchIssueDetail(issue.identifier).catch(() => undefined);
+    vars.description = detail ? detail.description.trim() || "None." : unavailable;
+    vars.comments = detail ? formatComments(detail) : unavailable;
+  }
+  return prompt(name, vars);
+}
+
 /**
  * Returns a warning when the agent launched but alto couldn't bring it to the front. `focus: false` leaves the new pane in the background.
  * `task` replaces the launch prompt (e.g. fixConflicts).
@@ -118,10 +150,11 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode, foc
   const fresh = useWorktree && !existsSync(cwd);
   // Best-effort: a failure here shouldn't block the launch.
   if (useWorktree) await excludeWorktreesDir(repo).catch(() => {});
-  const create = fresh ? await worktreeAddCommand(repo, cwd, issue) : undefined;
-
-  const text = task ?? prompt(useWorktree ? "launch" : "launch-checkout", { id: issue.identifier, branch: issue.branchName });
-  let command = config.agentCommand.replace("{prompt}", () => shellQuote(text));
+  const [create, text] = await Promise.all([
+    fresh ? worktreeAddCommand(repo, cwd, issue) : undefined,
+    task ?? launchPrompt(issue, useWorktree ? "launch" : "launch-checkout", cwd),
+  ]);
+  let command = config.agentCommand.replace("{prompt}", () => promptArg(issue, text));
   // Pin the Claude session ID so the issue can be resumed after it's finished and its tab closed.
   const claudeSession = /^claude\b/.test(command) ? randomUUID() : undefined;
   if (claudeSession) command = command.replace(/^claude\b/, `claude --session-id ${claudeSession}`);
