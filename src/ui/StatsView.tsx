@@ -1,6 +1,7 @@
 import { Box, Text } from "ink";
 import type { Issue } from "../linear.ts";
 import { emptyLine, fmtDuration, fmtTokens, type Line, type Metric, metricValue, OTHER, type Stats } from "../stats.ts";
+import { CACHE_READ_WEIGHT } from "../usage.ts";
 import { Columns, fitColumns, Legend, xAxis } from "./charts.tsx";
 import { accent, fitWidth, scrollOffset, selectedBg, truncate } from "./theme.tsx";
 
@@ -58,7 +59,7 @@ export function StatsFooter({ row }: { row?: StatsRow }) {
         {row.id ? <Text color="gray"> · {row.project}</Text> : null}
       </Text>
       <Text color="gray">{METRICS.map((m) => `${m.label} ${m.fmt(metricValue(row.line, m.id))}`).join(" · ")}</Text>
-      <Text color="gray">tokens: {tokenBreakdown(row.line)}</Text>
+      <Text color="gray">tokens (cache read ×{CACHE_READ_WEIGHT}): {tokenBreakdown(row.line)}</Text>
     </Box>
   );
 }

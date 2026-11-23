@@ -30,7 +30,12 @@ type FileEntry = { size: number; mtimeMs: number; buckets: UsageBucket[] };
 type Cache = { version: number; files: Record<string, FileEntry> };
 
 const localDay = (ms: number) => new Date(ms).toLocaleDateString("en-CA");
-export const totalTokens = (t: Tokens) => t.input + t.cacheWrite + t.cacheRead + t.output;
+/**
+ * Cache reads bill at a tenth of input. Every request re-reads the whole cached context, so a raw sum is mostly
+ * cache reads (90M+ for one long session); weighting them keeps the total close to what was paid for.
+ */
+export const CACHE_READ_WEIGHT = 0.1;
+export const totalTokens = (t: Tokens) => Math.round(t.input + t.cacheWrite + t.cacheRead * CACHE_READ_WEIGHT + t.output);
 
 function listTranscripts(dir: string, out: string[] = []): string[] {
   if (!existsSync(dir)) return out;
