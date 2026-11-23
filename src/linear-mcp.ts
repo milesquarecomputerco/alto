@@ -8,6 +8,7 @@ import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { execa, execaSync } from "execa";
+import type { SetupData } from "./init.ts";
 import { sortStates, type IssueCandidate, type IssueDetail, type IssueDraft, type IssueEvent, type Issue, type IssueState } from "./linear.ts";
 
 const SERVER = new URL("https://mcp.linear.app/mcp");
@@ -103,12 +104,12 @@ class Provider implements OAuthClientProvider {
 }
 
 /** `alto login`: browser sign-in, then one call to confirm it works. */
-export async function login() {
+export async function login(say: (line: string) => void = console.log) {
   let resolveCode!: (code: string) => void;
   let rejectCode!: (e: Error) => void;
   const code = new Promise<string>((res, rej) => ((resolveCode = res), (rejectCode = rej)));
   const provider = new Provider((url) => {
-    console.log(`Opening Linear to sign in. If nothing opens, visit:\n${url}\n`);
+    say(`Opening Linear to sign in. If nothing opens, visit:\n${url}\n`);
     void execa("open", [url.toString()], { reject: false });
   });
 
@@ -133,7 +134,7 @@ export async function login() {
     }
     client = undefined;
     const { issues } = await call<{ issues: unknown[] }>("list_issues", { assignee: "me", limit: 1 });
-    console.log(`Connected to Linear${issues.length ? "" : " (no issues assigned to you yet)"}.`);
+    say(`Connected to Linear${issues.length ? "" : " (no issues assigned to you yet)"}.`);
   } finally {
     server.close();
   }
@@ -350,4 +351,59 @@ export async function uploadFile(name: string, contentType: string, body: Buffer
   const res = await fetch(p.uploadRequest.url, { method: "PUT", headers: p.uploadRequest.headers, body: new Uint8Array(body) });
   if (!res.ok) throw new Error(`Couldn't upload ${name}: ${res.status}`);
   return p.assetUrl;
+}
+
+/** `alto init` data. list_teams has no "my teams" filter, so browsing lists the workspace's teams. */
+export async function fetchSetupData(): Promise<SetupData> {
+  const since = new Date(Date.now() - 30 * 86_400_000);
+  type Team = { key: string; name: string };
+  type Project = { name: string; status: { type: string } | null; teams: Team[] };
+  const pages = async <T>(tool: string, key: string, args: Record<string, unknown>, max = 4): Promise<T[]> => {
+    const out: T[] = [];
+    let cursor: string | undefined;
+    for (let i = 0; i < max; i++) {
+      const res = await call<Record<string, unknown> & { hasNextPage: boolean; cursor?: string }>(tool, { ...args, ...(cursor && { cursor }) });
+      out.push(...(res[key] as T[]));
+      if (!res.hasNextPage || !res.cursor) break;
+      cursor = res.cursor;
+    }
+    return out;
+  };
+  const [open, recent, teams, projects] = await Promise.all([
+    Promise.all(["triage", "backlog", "unstarted", "started"].map((state) => listAll({ assignee: "me", state }))).then((g) => g.flat()),
+    Promise.all(["completed", "canceled"].map((state) => listAll({ assignee: "me", state, updatedAt: since.toISOString() }, 1))).then((g) => g.flat()),
+    pages<Team>("list_teams", "teams", { limit: 250 }),
+    pages<Project>("list_projects", "projects", { limit: 50, fields: ["name", "status", "teams"] }),
+  ]);
+  const parents = await withParentProjects([...open, ...recent]);
+  const teamName = new Map(teams.map((t) => [t.key, t.name]));
+  const issue = (r: Raw, isOpen: boolean) => ({
+    team: teamKey(r.id),
+    teamName: teamName.get(teamKey(r.id)) ?? teamKey(r.id),
+    project: r.project ?? (r.parentId ? (parents.get(r.parentId) ?? null) : null),
+    open: isOpen,
+    doneRecently: !!r.completedAt && new Date(r.completedAt) >= since,
+    repos: [] as string[],
+  });
+  const issues = [...open.map((r) => ({ r, i: issue(r, true) })), ...recent.map((r) => ({ r, i: issue(r, false) }))];
+  // PR links aren't in list_issues: read attachments for the 3 newest issues per team/project.
+  const newest = new Map<string, typeof issues>();
+  for (const x of [...issues].sort((a, b) => b.r.updatedAt.localeCompare(a.r.updatedAt))) {
+    const k = `${x.i.team}/${x.i.project ?? ""}`;
+    const g = newest.get(k) ?? [];
+    if (g.length < 3) newest.set(k, [...g, x]);
+  }
+  await Promise.all(
+    [...newest.values()].flat().map((x) =>
+      call<{ attachments?: { url: string }[] }>("get_issue", { id: x.r.id, fields: ["attachments"] }).then(
+        (res) => (x.i.repos = (res.attachments ?? []).flatMap((a) => a.url.match(/github\.com\/([^/]+\/[^/]+)\/pull\//)?.[1] ?? [])),
+        () => {},
+      ),
+    ),
+  );
+  const live = projects.filter((p) => p.status?.type !== "completed" && p.status?.type !== "canceled");
+  return {
+    issues: issues.map((x) => x.i),
+    teams: teams.map((t) => ({ key: t.key, name: t.name, projects: live.filter((p) => p.teams.some((pt) => pt.key === t.key)).map((p) => p.name) })),
+  };
 }

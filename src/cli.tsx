@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { render } from "ink";
-import { CONFIG_PATH, loadConfig } from "./config.ts";
+import { CONFIG_PATH, configuredProjects, loadConfig } from "./config.ts";
 
 // Secrets live in ~/.config/alto/.env: outside the repo, and not exported to every shell.
 const envFile = join(dirname(CONFIG_PATH), ".env");
@@ -85,7 +85,18 @@ async function closeCommand(args: string[]) {
   console.log(await closeIssue(config, tree, id, agent?.blockId, w));
 }
 
-if (process.argv[2] === "log") await logCommand(process.argv.slice(3));
+/** The setup screen; true once it wrote the config. */
+async function initCommand(): Promise<boolean> {
+  const { InitView } = await import("./ui/InitView.tsx");
+  let wrote = false;
+  const { waitUntilExit } = render(<InitView existing={configuredProjects()} onDone={(w) => (wrote = w)} />, { alternateScreen: true, exitOnCtrlC: false });
+  await waitUntilExit();
+  console.log(wrote ? `Saved ${CONFIG_PATH}` : "Setup cancelled; nothing written.");
+  return wrote;
+}
+
+if (process.argv[2] === "init") await initCommand();
+else if (process.argv[2] === "log") await logCommand(process.argv.slice(3));
 else if (process.argv[2] === "close") await closeCommand(process.argv.slice(3)).catch((e: Error) => {
     process.exitCode = 1;
     console.error(e.message);
@@ -94,7 +105,7 @@ else if (process.argv[2] === "login") await (await import("./linear-mcp.ts")).lo
 else if (process.argv[2] === "logout") {
   await (await import("./linear-mcp.ts")).logout();
   console.log("Signed out of Linear.");
-} else if (await claimInstance()) {
+} else if ((existsSync(CONFIG_PATH) || (await initCommand())) && (await claimInstance())) {
   const config = loadConfig();
   const { waitUntilExit } = render(<App config={config} />, { alternateScreen: true, exitOnCtrlC: false });
   await waitUntilExit();

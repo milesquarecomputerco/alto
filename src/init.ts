@@ -1,0 +1,223 @@
+// Data for `alto init`: what to recommend, where each project's repo lives, and the Rex keys.
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { LinearClient } from "@linear/sdk";
+import { execa } from "execa";
+import { CONFIG_PATH, type ProjectConfig } from "./config.ts";
+import * as mcp from "./linear-mcp.ts";
+import { viaMcp } from "./linear.ts";
+
+/** A team, or one project in a team: one row in the picker and one entry in `projects`. */
+export type Pick = {
+  team: string;
+  teamName: string;
+  /** null → the team-level row (any issue in the team) */
+  project: string | null;
+  open: number;
+  /** Completed in the last 30 days */
+  done: number;
+  /** owner/name of GitHub repos from PR links on its recent issues, most linked first */
+  repos: string[];
+};
+
+export const pickKey = (p: { team: string; project?: string | null }) => `${p.team}/${p.project ?? ""}`;
+export const pickLabel = (p: { team: string; project?: string | null }) => (p.project ? `${p.team} / ${p.project}` : `${p.team} (whole team)`);
+
+/** An assigned issue, reduced to what ranking needs. */
+export type SetupIssue = { team: string; teamName: string; project: string | null; open: boolean; doneRecently: boolean; repos: string[] };
+export type SetupTeam = { key: string; name: string; projects: string[] };
+export type SetupData = { issues: SetupIssue[]; teams: SetupTeam[] };
+
+const DAYS_30 = 30 * 86_400_000;
+const OPEN = ["triage", "backlog", "unstarted", "started"];
+const ghRepo = (url: string) => url.match(/github\.com\/([^/]+\/[^/]+)\/pull\//)?.[1];
+
+// ── Linear ───────────────────────────────────────────────────────────────────
+
+const SETUP_ISSUES = /* GraphQL */ `
+  query AltoSetupIssues($since: DateTimeOrDuration!) {
+    issues(first: 250, orderBy: updatedAt, filter: { assignee: { isMe: { eq: true } }, or: [{ state: { type: { in: ["triage", "backlog", "unstarted", "started"] } } }, { updatedAt: { gte: $since } }] }) {
+      nodes {
+        completedAt
+        state { type }
+        team { key name }
+        project { name }
+        parent { project { name } }
+        attachments(first: 10) { nodes { sourceType url } }
+      }
+    }
+  }
+`;
+
+const SETUP_TEAMS = /* GraphQL */ `
+  query AltoSetupTeams {
+    viewer { teams(first: 50) { nodes { key name projects(first: 50, filter: { status: { type: { nin: ["completed", "canceled"] } } }) { nodes { name } } } } }
+  }
+`;
+
+async function fetchViaApi(): Promise<SetupData> {
+  const client = new LinearClient({ apiKey: process.env.LINEAR_API_KEY }).client;
+  type RawIssue = {
+    completedAt: string | null; state: { type: string }; team: { key: string; name: string }; project: { name: string } | null;
+    parent: { project: { name: string } | null } | null; attachments: { nodes: { sourceType: string | null; url: string }[] };
+  };
+  type RawTeams = { viewer: { teams: { nodes: { key: string; name: string; projects: { nodes: { name: string }[] } }[] } } };
+  const since = new Date(Date.now() - DAYS_30);
+  const [issues, teams] = await Promise.all([
+    client.rawRequest<{ issues: { nodes: RawIssue[] } }, { since: string }>(SETUP_ISSUES, { since: since.toISOString() }),
+    client.rawRequest<RawTeams, Record<string, never>>(SETUP_TEAMS),
+  ]);
+  return {
+    issues: issues.data!.issues.nodes.map((n) => ({
+      team: n.team.key,
+      teamName: n.team.name,
+      project: n.project?.name ?? n.parent?.project?.name ?? null,
+      open: OPEN.includes(n.state.type),
+      doneRecently: !!n.completedAt && new Date(n.completedAt) >= since,
+      repos: n.attachments.nodes.filter((a) => a.sourceType === "github").flatMap((a) => ghRepo(a.url) ?? []),
+    })),
+    teams: teams.data!.viewer.teams.nodes.map((t) => ({ key: t.key, name: t.name, projects: t.projects.nodes.map((p) => p.name) })),
+  };
+}
+
+export async function fetchSetupData(): Promise<SetupData> {
+  return viaMcp() ? mcp.fetchSetupData() : fetchViaApi();
+}
+
+/** Teams and projects with assigned issues, most active first; ones with open issues come preselected. */
+export function recommend(data: SetupData): Pick[] {
+  const rows = new Map<string, Pick & { counts: Map<string, number> }>();
+  for (const i of data.issues) {
+    if (!i.open && !i.doneRecently) continue;
+    const key = pickKey(i);
+    const row = rows.get(key) ?? { team: i.team, teamName: i.teamName, project: i.project, open: 0, done: 0, repos: [], counts: new Map() };
+    if (i.open) row.open++;
+    if (i.doneRecently) row.done++;
+    for (const r of i.repos) row.counts.set(r, (row.counts.get(r) ?? 0) + 1);
+    rows.set(key, row);
+  }
+  return [...rows.values()]
+    .map(({ counts, ...r }) => ({ ...r, repos: [...counts].sort((a, b) => b[1] - a[1]).map(([repo]) => repo) }))
+    .sort((a, b) => b.open + b.done - (a.open + a.done) || b.open - a.open || pickLabel(a).localeCompare(pickLabel(b)));
+}
+
+/** Every team and project I can see, for `tab`: each team's row, then its projects. Counts come from the recommendations. */
+export function browseAll(data: SetupData, recs: Pick[]): Pick[] {
+  const known = new Map(recs.map((r) => [pickKey(r), r]));
+  const row = (team: SetupTeam, project: string | null): Pick =>
+    known.get(pickKey({ team: team.key, project })) ?? { team: team.key, teamName: team.name, project, open: 0, done: 0, repos: [] };
+  return [...data.teams]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .flatMap((t) => [row(t, null), ...[...t.projects].sort((a, b) => a.localeCompare(b)).map((p) => row(t, p))]);
+}
+
+/** Checks an API key with one `viewer` call, then saves it to ~/.config/alto/.env (0600) for this and later runs. */
+export async function saveApiKey(key: string): Promise<string> {
+  const viewer = await new LinearClient({ apiKey: key }).viewer;
+  const envFile = join(dirname(CONFIG_PATH), ".env");
+  mkdirSync(dirname(envFile), { recursive: true });
+  const kept = existsSync(envFile) ? readFileSync(envFile, "utf8").split("\n").filter((l) => l && !l.startsWith("LINEAR_API_KEY=")) : [];
+  writeFileSync(envFile, [...kept, `LINEAR_API_KEY=${key}`].join("\n") + "\n");
+  chmodSync(envFile, 0o600);
+  process.env.LINEAR_API_KEY = key;
+  return viewer.name;
+}
+
+export const linearConnected = () => !!process.env.LINEAR_API_KEY || mcp.hasLogin();
+
+// ── Repos ────────────────────────────────────────────────────────────────────
+
+const home = homedir();
+export const REPO_ROOTS = ["Projects", "code", "src", "dev"].map((d) => join(home, d));
+
+export type LocalRepo = { path: string; name: string; /** owner/name of `origin` on GitHub */ origin?: string };
+
+/** origin's GitHub owner/name, read from .git/config (no git process per repo). Worktrees' .git is a file; they're skipped. */
+function originOf(dir: string): string | undefined {
+  try {
+    const cfg = readFileSync(join(dir, ".git", "config"), "utf8");
+    const url = cfg.match(/\[remote "origin"\][^[]*?url\s*=\s*(\S+)/)?.[1];
+    return url?.match(/github\.com[:/](.+?)(?:\.git)?\/?$/)?.[1];
+  } catch {
+    return undefined;
+  }
+}
+
+const isDir = (p: string) => {
+  try {
+    return lstatSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+/** Git repos up to two levels under the usual roots (`~/Projects/x`, `~/Projects/personal/x`). */
+export function findRepos(roots = REPO_ROOTS): LocalRepo[] {
+  const out: LocalRepo[] = [];
+  const visit = (dir: string, depth: number) => {
+    let entries: string[];
+    try {
+      entries = readdirSync(dir);
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (e.startsWith(".") || e === "node_modules") continue;
+      const p = join(dir, e);
+      if (!isDir(p)) continue;
+      if (isDir(join(p, ".git"))) out.push({ path: p, name: e, origin: originOf(p) });
+      else if (depth < 2) visit(p, depth + 1);
+    }
+  };
+  for (const r of roots) visit(r, 1);
+  return out;
+}
+
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+export const tildify = (p: string) => (p.startsWith(home + "/") ? "~" + p.slice(home.length) : p);
+
+/** A clone whose origin a recent PR came from; else a repo named like the project (or team). */
+export function suggestRepo(pick: Pick, repos: LocalRepo[]): string | undefined {
+  for (const r of pick.repos) {
+    const hit = repos.find((l) => l.origin?.toLowerCase() === r.toLowerCase());
+    if (hit) return tildify(hit.path);
+  }
+  for (const name of [pick.project, pick.teamName, pick.team].filter((n): n is string => !!n).map(norm)) {
+    const hit = repos.find((l) => norm(l.name) === name) ?? repos.find((l) => norm(l.name).includes(name) || name.includes(norm(l.name)));
+    if (hit) return tildify(hit.path);
+  }
+  // Last resort: a shared word of 4+ letters ("NYC Jazz Guide" → jazz-scraper).
+  const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
+  const want = new Set([pick.project ?? pick.teamName].flatMap(words));
+  const hit = repos.find((l) => words(l.name).some((w) => want.has(w)));
+  return hit && tildify(hit.path);
+}
+
+/** The config entry for a pick; an existing entry keeps its other settings (worktrees, setup, teardown…). */
+export function toProject(pick: Pick, repo: string, session: string, existing?: ProjectConfig): ProjectConfig {
+  const { team: _t, project: _p, repo: _r, session: _s, ...rest } = existing ?? ({} as Partial<ProjectConfig>);
+  return { team: pick.team, ...(pick.project && { project: pick.project }), repo, session, ...rest };
+}
+
+// ── Rex keys ─────────────────────────────────────────────────────────────────
+
+const REX_DIR = join(home, ".config", "rex");
+const ALTO_LUA = fileURLToPath(new URL("../rex/alto.lua", import.meta.url));
+
+export function rexKeysInstalled(): boolean {
+  const init = join(REX_DIR, "init.lua");
+  return existsSync(join(REX_DIR, "alto.lua")) && existsSync(init) && /require\(["']alto["']\)/.test(readFileSync(init, "utf8"));
+}
+
+/** Links rex/alto.lua into ~/.config/rex, adds `require("alto")` to init.lua, reloads Rex's config. */
+export async function installRexKeys(): Promise<void> {
+  mkdirSync(REX_DIR, { recursive: true });
+  const link = join(REX_DIR, "alto.lua");
+  if (!existsSync(link)) symlinkSync(ALTO_LUA, link);
+  const init = join(REX_DIR, "init.lua");
+  const body = existsSync(init) ? readFileSync(init, "utf8") : "";
+  if (!/require\(["']alto["']\)/.test(body)) appendFileSync(init, `${body && !body.endsWith("\n") ? "\n" : ""}-- alto command center (ctrl+0)\nrequire("alto")\n`);
+  await execa("rex", ["config", "reload"]);
+}

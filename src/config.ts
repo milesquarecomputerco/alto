@@ -110,12 +110,15 @@ export function loadConfig(): Config {
 
 /** Writes `patch` into config.json, keeping the file's other keys as written (defaults aren't added). */
 export function saveConfig(patch: Partial<Config>): Config {
-  const raw = existsSync(CONFIG_PATH) ? JSON.parse(readFileSync(CONFIG_PATH, "utf8")) : DEFAULT_CONFIG;
+  const raw = existsSync(CONFIG_PATH) ? JSON.parse(readFileSync(CONFIG_PATH, "utf8")) : {};
   const next = { ...raw, ...patch };
   mkdirSync(dirname(CONFIG_PATH), { recursive: true });
   writeFileSync(CONFIG_PATH, JSON.stringify(next, null, 2) + "\n");
   return { ...DEFAULT_CONFIG, ...next };
 }
+
+/** Projects as written in config.json (not the defaults); empty when there's no config yet. */
+export const configuredProjects = (): ProjectConfig[] => (existsSync(CONFIG_PATH) ? (JSON.parse(readFileSync(CONFIG_PATH, "utf8")).projects ?? []) : []);
 
 /** Most specific match wins: team+project, then team alone. */
 export function projectFor(config: Config, team: string, project?: string | null): ProjectConfig | undefined {
