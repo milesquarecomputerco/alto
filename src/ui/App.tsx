@@ -3,7 +3,7 @@ import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { execa } from "execa";
 import { homedir } from "node:os";
-import { AGENTS, CONFIG_PATH, type Config, projectFor, saveConfig } from "../config.ts";
+import { AGENTS, CONFIG_PATH, type Config, findBin, projectFor, saveConfig } from "../config.ts";
 import { fetchDoneSince, fetchIssueDetail, fetchIssues, fetchTeamProjects, fetchTeamStates, isFinished, type Issue, type IssueState, linearReviewUrl, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
 import { closeAgentPane, closeFinishedAgents, closeFinishedNow } from "../autoclose.ts";
 import { type DevServer, devServerFor, fetchDevServers } from "../devservers.ts";
@@ -645,12 +645,33 @@ export function App({ config: initialConfig }: { config: Config }) {
       setMode("confirm");
     })();
 
-  /** Opens a PR where Settings says: GitHub, or Linear's review page (GitHub if Linear hasn't synced it). */
-  const openPr = async (url: string) => {
-    if (config.prTarget !== "linear") return void execa("open", [url]);
+  /**
+   * Opens a PR where Settings says: GitHub, or Linear's review page (GitHub if Linear hasn't synced it) in the system
+   * browser or, for "terminal", in a terminal-browser split beside `issueId`'s agent pane (beside alto when it has none).
+   */
+  const openPr = async (url: string, issueId?: string) => {
+    const { prTarget } = config;
+    if (prTarget !== "linear" && prTarget !== "terminal") return void execa("open", [url]);
     const review = await linearReviewUrl(url).catch(() => undefined);
-    if (!review) say("PR isn't in Linear yet; opened on GitHub", "yellow");
+    const warning = review ? undefined : "PR isn't in Linear yet; opened on GitHub";
+    if (prTarget === "terminal") return openInPane(review ?? url, `Opening PR #${url.split("/").pop()}`, issueId, warning);
+    if (warning) say(warning, "yellow");
     void execa("open", [review ?? url]);
+  };
+
+  const openInPane = (url: string, label: string, issueId?: string, warning?: string) => {
+    const bin = findBin("terminal-browser");
+    if (!bin) return say("terminal-browser isn't installed (brew install terminal-browser)", "yellow");
+    const agent = issueId ? agents.get(issueId) : undefined;
+    const sessionId = agent?.block ? agent.sessionId : rex.currentSession();
+    const anchor = agent?.block?.blockId ?? rex.currentBlock();
+    if (!sessionId || !anchor) return void execa("open", [url]);
+    void run(label, async () => {
+      const blockId = await rex.splitRun(sessionId, anchor, "pr", [bin, "open", url]);
+      // Splitting beside alto keeps alto's tab in front; an agent's tab has to be brought forward.
+      if (agent?.block) await rex.jumpTo(sessionId, agent.windowId, blockId);
+      return warning;
+    });
   };
 
   const settingRows = settingsRows(config);
@@ -1077,7 +1098,7 @@ export function App({ config: initialConfig }: { config: Config }) {
       if (up) return moveToday(-1);
       const row = dRows[todayCursor];
       if (!row || row.kind === "group") return;
-      if (row.kind === "pr" && (input === "o" || key.return)) return void openPr(row.pr.url);
+      if (row.kind === "pr" && (input === "o" || key.return)) return void openPr(row.pr.url, row.pr.issue);
       if (input === "o" && row.kind === "issue") return void execa("open", [row.issue.url]);
       if (input === "i" && row.kind === "issue") return showDetail(row.issue);
       if (row.kind === "issue" && key.return) return void openIssue(row.issue, "tab");
@@ -1113,7 +1134,7 @@ export function App({ config: initialConfig }: { config: Config }) {
       if (input === "X") return closeAndClean(selectedIssue.identifier);
       if (input === "O") {
         const pr = selectedIssue.prUrls[0];
-        return pr ? void openPr(pr) : say(`${selectedIssue.identifier} has no linked PR`, "yellow");
+        return pr ? void openPr(pr, selectedIssue.identifier) : say(`${selectedIssue.identifier} has no linked PR`, "yellow");
       }
       if (input === "C") return fixConflicts(selectedIssue);
       if (input === "M") {

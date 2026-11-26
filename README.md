@@ -175,7 +175,7 @@ Where the numbers come from:
 Tab 7 changes a few options in place; each change is saved to `config.json` right away. `j`/`k` picks a setting, `←` `→` or `enter` changes it.
 
 - **Default agent:** Claude Code (`claude`), Codex (`codex`), Pi (`pi`) or OpenCode (`opencode --prompt`). Sets `agentCommand`; any other command shows as Custom. Resume and pane status only work with Claude Code.
-- **Open PRs in:** GitHub, or Linear's review page (`"prTarget": "linear"`). Applies to `O` and PR rows in Today. A PR Linear hasn't synced opens on GitHub. `cmd+shift+r` in Rex still opens GitHub.
+- **Open PRs in:** GitHub, Linear's review page (`"prTarget": "linear"`), or Linear's review page in a [terminal-browser](https://github.com/zenbu-labs/terminal-browser) split beside the issue's agent (`"prTarget": "terminal"`; beside alto when there's no agent). Applies to `O` and PR rows in Today. A PR Linear hasn't synced opens on GitHub. `cmd+shift+r` in Rex opens GitHub, or with `terminal`, the split.
 
 ## Linear sign-in
 

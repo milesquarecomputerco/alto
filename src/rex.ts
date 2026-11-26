@@ -105,6 +105,12 @@ export async function splitBeside(sessionId: string, anchorBlockId: string, labe
   return { sessionId, windowId: info.block.window_id, blockId };
 }
 
+/** Runs argv as a new pane's process, right of the anchor; the pane closes when it exits. Returns the pane's block ID. */
+export async function splitRun(sessionId: string, anchorBlockId: string, label: string, argv: string[], focus = true) {
+  const r = await rexJson<Created>(["split", "-s", sessionId, "-b", anchorBlockId, "--label", label, `--focus=${focus}`, "--json", "--", ...argv]);
+  return r.block_ids[0]!;
+}
+
 /** Types a command into a block's shell and presses Enter, so the shell survives when the command exits. */
 export async function runInBlock(sessionId: string, blockId: string, command: string) {
   await rex(["send", "-s", sessionId, "-b", blockId, command]);

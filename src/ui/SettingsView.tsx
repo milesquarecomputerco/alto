@@ -1,13 +1,18 @@
-import { existsSync } from "node:fs";
-import { delimiter, join } from "node:path";
 import { Box, Text } from "ink";
-import { AGENTS, type Config, type PrTarget } from "../config.ts";
+import { AGENTS, type Config, findBin, type PrTarget } from "../config.ts";
 import { accent, selectedBg } from "./theme.tsx";
 
 export const PR_TARGETS: { id: PrTarget; label: string }[] = [
   { id: "github", label: "GitHub" },
   { id: "linear", label: "Linear" },
+  { id: "terminal", label: "Terminal browser" },
 ];
+
+const PR_HELP: Record<PrTarget, string> = {
+  github: "O and PR rows open the PR on GitHub",
+  linear: "O and PR rows open Linear's review page; GitHub when Linear hasn't synced the PR",
+  terminal: "O, PR rows and cmd+shift+r open Linear's review page (GitHub until it syncs) in a terminal-browser split beside the agent",
+};
 
 export type SettingRow = {
   id: "agent" | "pr";
@@ -19,15 +24,15 @@ export type SettingRow = {
   help: { text: string; color?: string }[];
 };
 
-const onPath = (bin: string) => (process.env.PATH ?? "").split(delimiter).some((dir) => dir && existsSync(join(dir, bin)));
-
 export function settingsRows(config: Config): SettingRow[] {
   const agent = AGENTS.findIndex((a) => a.command === config.agentCommand);
   const preset = AGENTS[agent];
   const agentHelp: SettingRow["help"] = [{ text: `Runs: ${config.agentCommand}` }];
-  if (preset && !onPath(preset.bin)) agentHelp.push({ text: `${preset.bin} isn't on your PATH`, color: "yellow" });
+  if (preset && !findBin(preset.bin)) agentHelp.push({ text: `${preset.bin} isn't on your PATH`, color: "yellow" });
   if (preset?.bin !== "claude") agentHelp.push({ text: "Resume and pane status work with Claude Code only", color: "gray" });
   const pr = PR_TARGETS.findIndex((t) => t.id === config.prTarget);
+  const prHelp: SettingRow["help"] = [{ text: PR_HELP[config.prTarget] ?? PR_HELP.github }];
+  if (config.prTarget === "terminal" && !findBin("terminal-browser")) prHelp.push({ text: "terminal-browser isn't installed (brew install terminal-browser)", color: "yellow" });
   return [
     { id: "agent", label: "Default agent", options: AGENTS.map((a) => a.label), selected: agent, help: agentHelp },
     {
@@ -35,14 +40,7 @@ export function settingsRows(config: Config): SettingRow[] {
       label: "Open PRs in",
       options: PR_TARGETS.map((t) => t.label),
       selected: pr,
-      help: [
-        {
-          text:
-            config.prTarget === "linear"
-              ? "O and PR rows open Linear's review page; GitHub when Linear hasn't synced the PR"
-              : "O and PR rows open the PR on GitHub",
-        },
-      ],
+      help: prHelp,
     },
   ];
 }

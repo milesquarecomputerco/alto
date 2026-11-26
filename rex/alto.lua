@@ -169,13 +169,47 @@ rex.action{
   end),
 }
 
--- The branch's PR, or the branch on GitHub when there's no PR yet.
+local function read_config()
+  local home = os.getenv("HOME") or ""
+  return read_json((os.getenv("XDG_CONFIG_HOME") or (home .. "/.config")) .. "/alto/config.json") or {}
+end
+
+-- Looks up the PR (else the branch) URL in the pane itself, so a slow `gh` doesn't hold up the split, and opens
+-- Linear's review page for it once Linear has synced the PR.
+local TERMINAL_PR_SCRIPT = [[
+cd "$1" || exit 1
+url=$(gh pr view --json url -q .url 2>/dev/null || gh browse --no-browser --branch "$(git branch --show-current)")
+[ -n "$url" ] || { printf '\nNo PR or branch on GitHub.\n\npress enter to close'; read -r _; exit 0; }
+review=$("$HOME/.local/bin/alto" review-url "$url" 2>/dev/null)
+exec terminal-browser open "${review:-$url}"
+]]
+
+-- The branch's PR, or the branch on GitHub when there's no PR yet. With prTarget "terminal", in a terminal-browser
+-- split to the right of the agent pane (Linear's review page when synced); otherwise on GitHub in the system browser.
 rex.action{
   name = "alto_issue_pr",
   title = "Alto: Open Issue's PR",
   category = "Alto",
-  keywords = "alto pull request pr github",
-  run = with_launch("alto_issue_pr", function(l)
+  keywords = "alto pull request pr github terminal browser",
+  run = with_launch("alto_issue_pr", function(l, _, ctx)
+    if read_config().prTarget == "terminal" then
+      if not which("terminal-browser") then
+        return rex.log("warn", "alto_issue_pr: terminal-browser isn't installed (brew install terminal-browser)")
+      end
+      local _, err = rex.call("session.new_split", {
+        session_id = ctx.session_id,
+        anchor_id = ctx.block_id,
+        direction = "horizontal",
+        side = "after",
+        focus = true,
+        layout = { block = { flavor = "com.superlogical.terminal.shell", label = "pr", options = {
+          cwd = l.worktree,
+          command = { "/bin/sh", "-c", BREW_PATH .. TERMINAL_PR_SCRIPT, "sh", l.worktree },
+        } } },
+      })
+      if err then rex.log("warn", "alto_issue_pr: " .. tostring(err)) end
+      return
+    end
     spawn("cd " .. sh_quote(l.worktree) .. " && (gh pr view --web || gh browse --branch \"$(git branch --show-current)\")")
   end),
 }
@@ -186,9 +220,7 @@ rex.action{
   category = "Alto",
   keywords = "alto worktree editor cursor finder",
   run = with_launch("alto_issue_worktree", function(l)
-    local home = os.getenv("HOME") or ""
-    local config = read_json((os.getenv("XDG_CONFIG_HOME") or (home .. "/.config")) .. "/alto/config.json") or {}
-    spawn((config.editor or "open") .. " " .. sh_quote(l.worktree))
+    spawn((read_config().editor or "open") .. " " .. sh_quote(l.worktree))
   end),
 }
 

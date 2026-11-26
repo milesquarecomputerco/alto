@@ -114,7 +114,12 @@ else if (process.argv[2] === "close") await closeCommand(process.argv.slice(3)).
     process.exitCode = 1;
     console.error(e.message);
   });
-else if (process.argv[2] === "login") await (await import("./linear-mcp.ts")).login();
+// For Rex's cmd+shift+r: prints a GitHub PR's Linear review page, or nothing when Linear hasn't synced it.
+else if (process.argv[2] === "review-url") {
+  const { linearReviewUrl } = await import("./linear.ts");
+  const review = await linearReviewUrl(process.argv[3] ?? "").catch(() => undefined);
+  if (review) console.log(review);
+} else if (process.argv[2] === "login") await (await import("./linear-mcp.ts")).login();
 else if (process.argv[2] === "logout") {
   await (await import("./linear-mcp.ts")).logout();
   console.log("Signed out of Linear.");

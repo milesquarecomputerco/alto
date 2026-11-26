@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 
 export type ProjectConfig = {
   /** Linear team key, e.g. "ENG" */
@@ -23,8 +23,8 @@ export type ProjectConfig = {
   briefCommands?: string[];
 };
 
-/** Where `O` and PR rows open a pull request: GitHub, or Linear's review page for it. */
-export type PrTarget = "github" | "linear";
+/** Where `O` and PR rows open a pull request: GitHub, Linear's review page for it, or that review page in a terminal-browser split. */
+export type PrTarget = "github" | "linear" | "terminal";
 
 /** Agent presets for the Settings tab; each fills `agentCommand`. Only Claude gets pinned session IDs (resume) and pane status. */
 export const AGENTS = [
@@ -40,7 +40,7 @@ export type Config = {
   editor?: string;
   /** Command run in new agent tabs; {prompt} is replaced. The Settings tab sets it from AGENTS */
   agentCommand: string;
-  /** Where PRs open: "github" or "linear" (its review page) */
+  /** Where PRs open: "github", "linear" (its review page) or "terminal" (like "linear", in a terminal-browser split beside the agent) */
   prTarget: PrTarget;
   /** Close an agent's pane (or its tab) once its issue is Done or Canceled */
   autoCloseDone: boolean;
@@ -86,6 +86,13 @@ const DEFAULT_CONFIG: Config = {
   logModel: "sonnet",
   projects: [],
 };
+
+/** A program's full path from PATH, or undefined when it isn't installed. */
+export const findBin = (bin: string) =>
+  (process.env.PATH ?? "")
+    .split(delimiter)
+    .map((dir) => dir && join(dir, bin))
+    .find((p) => p && existsSync(p)) || undefined;
 
 export const expandHome = (p: string) => (p.startsWith("~/") ? join(home, p.slice(2)) : p);
 
