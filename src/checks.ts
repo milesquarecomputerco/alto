@@ -10,7 +10,7 @@ const run = (cmd: string, args: string[]) => execa(cmd, args, { reject: false, t
 async function rex(): Promise<Check> {
   const name = "Rex";
   const r = await run("rex", ["ls", "--json"]);
-  if (r.failed && (r as { code?: string }).code === "ENOENT") return { name, ok: false, required: true, detail: "rex isn't on your PATH (needs a Rex beta invite)" };
+  if (r.failed && (r as { code?: string }).code === "ENOENT") return { name, ok: false, required: true, detail: "rex isn't on your PATH (join the waitlist: https://www.superlogical.com/updates/public-testing-beginning)" };
   if (r.exitCode !== 0) return { name, ok: false, required: true, detail: "Rex didn't answer: open Rex, then Settings → Rex Server → Remote Control" };
   return { name, ok: true, required: true, detail: "answering" };
 }

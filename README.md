@@ -1,6 +1,8 @@
 # alto
 
-A command center for Rex, with Linear as the source of truth. It lists your issues, launches Claude Code on one in its own Rex tab or split, and shows what every agent is doing.
+A command center for [Rex](https://www.superlogical.com/updates/public-testing-beginning), with Linear as the source of truth. It lists your Linear issues, launches Claude Code on one in its own git worktree and Rex tab, and shows what every agent is doing.
+
+<!-- GIF (≤10s): scenes 1 and 6 of docs/demo-video.md, launch an issue, then merge and the tab closes -->
 
 ```
  1 Issues   2 Sessions                                    2 working  1 need input  alto
@@ -14,52 +16,53 @@ A command center for Rex, with Linear as the source of truth. It lists your issu
    APP-5   Turn on early-access form                 Feature
 ```
 
-## Setup
+## Requirements
+
+- macOS and Rex, with **Rex → Settings → Rex Server → Remote Control** on. Rex is in public testing for macOS; invites go to its [mailing list](https://www.superlogical.com/updates/public-testing-beginning)
+- [Claude Code](https://claude.com/claude-code), signed in
+- git and Node 20.12+
+- A Linear account: a personal API key, or a browser sign-in where API keys aren't allowed
+- Optional: [`gh`](https://cli.github.com), signed in. Without it, PR status, Today's PR rows and merging are off
+
+## Quickstart
 
 ```sh
+git clone https://github.com/ajwaxman/alto.git && cd alto
 npm install
-ln -s "$PWD/bin/alto" ~/.local/bin/alto
+ln -s "$PWD/bin/alto" ~/.local/bin/alto   # any folder on your PATH
+alto init
+alto                                       # inside a Rex tab
+```
 
+`alto init` checks the requirements, connects Linear (API key or browser sign-in), recommends teams and projects from your assigned issues (`tab` browses all, `/` searches), suggests each one's repo from PR links or folder names under `~/Projects`, `~/code`, `~/src` and `~/dev`, and offers to install the Rex keys. Rerun it to add or remove projects; other settings are kept. It also opens on first launch when there's no config.
+
+Running `alto` a second time jumps to the one that's already open. `alto doctor` reruns the checks plus a Linear connection check, prints the fix for anything missing, and exits 1 when a required one fails.
+
+> [!TIP]
+> Turn on Linear's GitHub integration (Linear → Settings → Integrations → GitHub) with its PR status automations. Agents put the issue ID in the branch and PR title, so opening a PR moves the issue to In Review and merging moves it to Done. alto then closes the finished agent and cleans up its worktree on its own.
+
+<details>
+<summary>Manual setup (what <code>alto init</code> does)</summary>
+
+```sh
 # Connect Linear, one of:
 # a) Personal API key (Linear → Settings → Security & access → Personal API keys)
 mkdir -p ~/.config/alto && echo 'LINEAR_API_KEY=lin_api_…' > ~/.config/alto/.env && chmod 600 ~/.config/alto/.env
 # b) No API keys allowed (e.g. a work workspace): sign in through Linear's MCP server
 alto login
 
-# ctrl+0 or hyper+1 → back to alto (more with "homeKeys", see Config), from anywhere in Rex
+# ctrl+0 or hyper+1 → back to alto (more with "homeKeys", see Customizing), from anywhere in Rex
 # cmd+t in a project's session → new tab in the project's repo
 ln -s "$PWD/rex/alto.lua" ~/.config/rex/alto.lua
 echo 'require("alto")' >> ~/.config/rex/init.lua
 rex config reload
 ```
 
-Or run `alto init` after `npm install` and the symlink (it also opens on first launch, when there's no config): it checks prerequisites, connects Linear (API key or browser sign-in), recommends teams and projects from your assigned issues (`tab` browses all, `/` searches), suggests each repo from PR links or folder names under `~/Projects`, `~/code`, `~/src` and `~/dev`, and offers to install the Rex keys. Rerun it to add or remove projects; other settings are kept.
+Then add projects to `~/.config/alto/config.json` (see [Customizing](#customizing)).
 
 While alto runs it reloads Rex's config when `rex/alto.lua` changes (and once at startup), so pulled changes to the Rex keys take effect without a manual `rex config reload`.
 
-`alto doctor` runs the same prerequisite checks plus a Linear connection check (an API key gets one live call), prints the fix for anything missing, and exits 1 when a required one fails.
-
-Optional: show the issue ID, its Linear status and these keys in an agent's Claude Code status line (`SIDE-35 · In Progress · ⌘⇧ i issue · r PR · e editor · g lazygit · b preview · m merge · x close`). Link the helper, then call it from your status line script with the session ID from its stdin:
-
-```sh
-ln -s "$PWD/bin/alto-statusline" ~/.local/bin/alto-statusline
-# in ~/.claude/statusline-command.sh:
-hint=$(alto-statusline "$(echo "$input" | jq -r .session_id)")   # empty outside alto agents
-```
-
-Turn on **Rex → Settings → Rex Server → Remote Control**. Without it, alto can't switch the app between sessions.
-
-Run `alto` inside a Rex tab. Running it a second time jumps to the one that's already open.
-
-### From your phone
-
-Rex's server can join your tailnet as its own device (`rex`), so the Mac doesn't need the Tailscale app.
-
-1. `rex server tailscale on`, then open the sign-in link it prints (also in `rex server status`)
-2. In the [Tailscale admin](https://login.tailscale.com/admin/dns), turn on MagicDNS and HTTPS Certificates. If you turned them on after step 1, run `rex server tailscale off && rex server tailscale on`
-3. On the phone, sign in to the Tailscale app with the same account, then in Rex tap **Pair via QR Code** and scan `rex server tailscale pair`
-
-It stays on until the Rex server restarts. Run `rex server tailscale on` again after that; the node keeps its sign-in. Below 72 columns alto switches to a compact layout: a one-line header, and Issues and Sessions rows show just the ID or pane name, title and agent icon. The footer under the list has the rest.
+</details>
 
 ## Keys
 
@@ -193,7 +196,15 @@ With `LINEAR_API_KEY` set, alto uses Linear's GraphQL API. Without it, it goes t
 - PR links on issues come from `gh` instead: your open PRs, and ones merged in the last 90 days, matched by the issue ID in the branch or title
 - Sub-issue progress counts only sub-issues assigned to you that are open or closed in the last 30 days
 
-## Config
+## Customizing
+
+Three layers, each optional:
+
+1. **Defaults** live in code. A fresh install works with just a `projects` list.
+2. **`config.json`** (`~/.config/alto/config.json`) holds the keys you change. The Settings tab and `alto init` write it for you; edit it by hand for the rest.
+3. **Prompt files** in `~/.config/alto/prompts/` replace the built-in prompts one at a time.
+
+### config.json
 
 The first run writes `~/.config/alto/config.json` with an empty `projects` list, which maps Linear team/project → repo → Rex session label. Other settings stay defaults in code, so only the keys you change are written. State is kept in `~/.local/state/alto/`.
 
@@ -224,11 +235,67 @@ Status groups (Issues, and Sessions grouped by agent or Linear status) show an i
 - `"cmd+p"`: replaces any app shortcut on cmd+p
 - `"cmd+enter"`: replaces Rex's New Session shortcut
 
-## Prompts
+Other keys and their defaults (all in [`src/config.ts`](src/config.ts)):
+
+| Key | Default | |
+|---|---|---|
+| `agentCommand` | `"claude {prompt}"` | Command run in new agent tabs (Settings → Default agent) |
+| `prTarget` | `"github"` | Where PRs open: `github`, `linear` or `terminal` |
+| `autoCloseDone` | `true` | Close a finished issue's agent |
+| `cleanWorktrees` | `true` | Remove finished issues' worktrees |
+| `staleWorktreeDays` | `7` | Idle days before a worktree with no issue is removed or listed as stale |
+| `autoLog` | `true` | Write missing logs in the background |
+| `autoOpenReview` | `false` | Open a PR's Linear review beside its agent (Settings) |
+| `zoomBrowser` | `false` | Browser splits maximized instead of beside the agent (Settings) |
+| `demoMode` | `false` | Show only projects marked `"demo": true` (Settings) |
+| `captureModel` / `briefModel` / `logModel` | `haiku` / `sonnet` / `sonnet` | Models for quick capture, the Today brief and logs |
+
+Per project: `project` (omit to match the whole team), `worktrees`, `setup`, `teardown`, `linctl`, `briefCommands` and `demo` (see [Launching](#launching) and [Today](#today)).
+
+### Prompts
 
 Every prompt alto sends to Claude is a file in [`prompts/`](prompts): `launch` (`launch-checkout` for `worktrees: false`), `brief`, `capture`, `workflow`, and `log-day`, `log-rollup`, `log-signoff`, plus the `log-rules` they share. To change one, copy it to `~/.config/alto/prompts/` with the same name and edit it. Your copy replaces the built-in and is read on each use, so no restart is needed.
 
 `{{name}}` placeholders are filled in when the prompt is sent: `{{id}}`, `{{title}}`, `{{url}}`, `{{branch}}`, `{{worktree}}`, `{{description}}`, `{{comments}}` and `{{workflow}}` in the launch prompts (alto fetches the description and comments only if the prompt uses them), `{{workflow}}` and `{{guidelines}}` in capture, `{{facts}}` in the brief and logs, and so on. Each file shows the ones it gets. An unknown placeholder is left as written.
+
+### Status line
+
+Optional: show the issue ID, its Linear status and these keys in an agent's Claude Code status line (`SIDE-35 · In Progress · ⌘⇧ i issue · r PR · e editor · g lazygit · b preview · m merge · x close`). Link the helper, then call it from your status line script with the session ID from its stdin:
+
+```sh
+ln -s "$PWD/bin/alto-statusline" ~/.local/bin/alto-statusline
+# in ~/.claude/statusline-command.sh:
+hint=$(alto-statusline "$(echo "$input" | jq -r .session_id)")   # empty outside alto agents
+```
+
+## What alto reads and sends
+
+alto runs on your Mac. Besides Linear, GitHub (`gh`) and Rex, it reads:
+
+- **Claude Code transcripts** (`~/.claude/projects/**/*.jsonl`) for Stats and the sign-off's pace: token counts, timestamps, folder and branch. Totals are cached in `~/.local/state/alto/usage-cache.json`
+- **`~/.claude/history.jsonl`** for the Log: each interactive session's first prompt (up to 160 characters), prompt count and time
+- **git** in each configured repo: your commits, for the Log
+- **`briefCommands`** output, for the Today brief
+
+It sends text to Claude only through `claude -p` on your machine, under your own Claude Code account:
+
+| Prompt | Sends | Model |
+|---|---|---|
+| Today brief | Your issues and PRs per project, `briefCommands` output and yesterday's log | `briefModel` |
+| Logs and sign-off | The day's facts: commits, PRs, Linear issues, sessions' first prompts; the sign-off adds token and agent-time totals | `logModel` |
+| Quick capture | Your note, matching Linear issues, your project list, the workflow and `guidelines` files. No tools or MCP servers | `captureModel` |
+
+Agents get the launch prompt (the issue's title, URL, description and comments) like any Claude Code session. Every prompt is a file in [`prompts/`](prompts), so you can read exactly what's sent.
+
+## From your phone
+
+Rex's server can join your tailnet as its own device (`rex`), so the Mac doesn't need the Tailscale app.
+
+1. `rex server tailscale on`, then open the sign-in link it prints (also in `rex server status`)
+2. In the [Tailscale admin](https://login.tailscale.com/admin/dns), turn on MagicDNS and HTTPS Certificates. If you turned them on after step 1, run `rex server tailscale off && rex server tailscale on`
+3. On the phone, sign in to the Tailscale app with the same account, then in Rex tap **Pair via QR Code** and scan `rex server tailscale pair`
+
+It stays on until the Rex server restarts. Run `rex server tailscale on` again after that; the node keeps its sign-in. Below 72 columns alto switches to a compact layout: a one-line header, and Issues and Sessions rows show just the ID or pane name, title and agent icon. The footer under the list has the rest.
 
 ## Docs
 
