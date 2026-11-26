@@ -137,8 +137,10 @@ else if (process.argv[2] === "logout") {
   console.log("Signed out of Linear.");
 } else if ((existsSync(CONFIG_PATH) || (await initCommand())) && (await claimInstance())) {
   const config = loadConfig();
+  const stopWatching = (await import("./init.ts")).watchRexKeys();
   const { waitUntilExit } = render(<App config={config} />, { alternateScreen: true, exitOnCtrlC: false });
   await waitUntilExit();
+  stopWatching();
   const state = readState();
   if (state.instance?.pid === process.pid) {
     delete state.instance;

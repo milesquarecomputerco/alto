@@ -35,6 +35,8 @@ rex config reload
 
 Or run `alto init` after `npm install` and the symlink (it also opens on first launch, when there's no config): it checks prerequisites, connects Linear (API key or browser sign-in), recommends teams and projects from your assigned issues (`tab` browses all, `/` searches), suggests each repo from PR links or folder names under `~/Projects`, `~/code`, `~/src` and `~/dev`, and offers to install the Rex keys. Rerun it to add or remove projects; other settings are kept.
 
+While alto runs it reloads Rex's config when `rex/alto.lua` changes (and once at startup), so pulled changes to the Rex keys take effect without a manual `rex config reload`.
+
 `alto doctor` runs the same prerequisite checks plus a Linear connection check (an API key gets one live call), prints the fix for anything missing, and exits 1 when a required one fails.
 
 Optional: show the issue ID, its Linear status and these keys in an agent's Claude Code status line (`SIDE-35 · In Progress · ⌘⇧ i issue · r PR · e editor · g lazygit · b preview · m merge · x close`). Link the helper, then call it from your status line script with the session ID from its stdin:

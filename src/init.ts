@@ -1,7 +1,7 @@
 // Data for `alto init`: what to recommend, where each project's repo lives, and the Rex keys.
-import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, watch, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LinearClient } from "@linear/sdk";
 import { execa } from "execa";
@@ -220,4 +220,33 @@ export async function installRexKeys(): Promise<void> {
   const body = existsSync(init) ? readFileSync(init, "utf8") : "";
   if (!/require\(["']alto["']\)/.test(body)) appendFileSync(init, `${body && !body.endsWith("\n") ? "\n" : ""}-- alto command center (ctrl+0)\nrequire("alto")\n`);
   await execa("rex", ["config", "reload"]);
+}
+
+/**
+ * Rex reads alto.lua only at startup or on `rex config reload`, so a pull that changes it leaves the old actions
+ * running (SIDE-177). Reloads Rex's config now and whenever the linked file changes. Returns a function that stops watching.
+ */
+export function watchRexKeys(): () => void {
+  if (!rexKeysInstalled()) return () => {};
+  const reload = () => void execa("rex", ["config", "reload"], { reject: false });
+  reload();
+  let file: string;
+  try {
+    file = realpathSync(join(REX_DIR, "alto.lua"));
+  } catch {
+    return () => {};
+  }
+  // Watch the folder, not the file: git replaces files by renaming, which ends a watch on the old one.
+  let timer: NodeJS.Timeout | undefined;
+  const watcher = watch(dirname(file), (_, name) => {
+    if (name !== basename(file)) return;
+    clearTimeout(timer);
+    timer = setTimeout(reload, 500);
+  });
+  watcher.on("error", () => watcher.close());
+  watcher.unref();
+  return () => {
+    clearTimeout(timer);
+    watcher.close();
+  };
 }
