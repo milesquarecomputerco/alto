@@ -21,6 +21,8 @@ export type Launch = {
   keepOpen?: boolean;
   /** Linear status, refreshed on each poll for alto-statusline. `color` is Linear's hex, when known. */
   status?: { name: string; color?: string };
+  /** PR URLs whose Linear review page alto has opened beside the agent (autoOpenReview) */
+  reviewsOpened?: string[];
 };
 
 type State = {
@@ -57,6 +59,17 @@ export function markClosed(issue: string) {
   const l = s.launches[issue];
   if (!l) return;
   l.closedAt = new Date().toISOString();
+  writeState(s);
+}
+
+/** Adds PR URLs to a launch's opened reviews; no-op for issues alto didn't launch. */
+export function markReviewOpened(issue: string, prs: string[]) {
+  const s = readState();
+  const l = s.launches[issue];
+  if (!l) return;
+  const next = [...new Set([...(l.reviewsOpened ?? []), ...prs])];
+  if (next.length === l.reviewsOpened?.length) return;
+  l.reviewsOpened = next;
   writeState(s);
 }
 

@@ -176,6 +176,7 @@ Tab 7 changes a few options in place; each change is saved to `config.json` righ
 
 - **Default agent:** Claude Code (`claude`), Codex (`codex`), Pi (`pi`) or OpenCode (`opencode --prompt`). Sets `agentCommand`; any other command shows as Custom. Resume and pane status only work with Claude Code.
 - **Open PRs in:** GitHub, Linear's review page (`"prTarget": "linear"`), or Linear's review page in a [terminal-browser](https://github.com/zenbu-labs/terminal-browser) split beside the issue's agent (`"prTarget": "terminal"`; beside alto when there's no agent). Applies to `O` and PR rows in Today. A PR Linear hasn't synced opens on GitHub. `cmd+shift+r` in Rex opens GitHub, or with `terminal`, the split.
+- **Auto-open review:** off by default (`"autoOpenReview": true`). When an agent's issue gets a PR and Linear has synced it, alto opens Linear's review page in a terminal-browser split beside the agent, without taking focus. Once per PR, recorded in `state.json`; PRs already up when you turn it on are skipped.
 
 ## Linear sign-in
 

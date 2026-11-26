@@ -42,6 +42,8 @@ export type Config = {
   agentCommand: string;
   /** Where PRs open: "github", "linear" (its review page) or "terminal" (like "linear", in a terminal-browser split beside the agent) */
   prTarget: PrTarget;
+  /** When a launched issue's PR syncs to Linear, open its review page in a terminal-browser split beside the agent, once per PR */
+  autoOpenReview: boolean;
   /** Close an agent's pane (or its tab) once its issue is Done or Canceled */
   autoCloseDone: boolean;
   /** Status icon before each group title (In Progress, Working…); false for a more minimal view */
@@ -73,6 +75,7 @@ export const STATE_DIR = join(process.env.XDG_STATE_HOME ?? join(home, ".local",
 const DEFAULT_CONFIG: Config = {
   agentCommand: "claude {prompt}",
   prTarget: "github",
+  autoOpenReview: false,
   autoCloseDone: true,
   groupIcons: true,
   subIssuesOnly: false,

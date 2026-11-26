@@ -15,7 +15,7 @@ const PR_HELP: Record<PrTarget, string> = {
 };
 
 export type SettingRow = {
-  id: "agent" | "pr";
+  id: "agent" | "pr" | "review";
   label: string;
   options: string[];
   /** Index into options; -1 when the config holds a value no option matches (a custom agentCommand). */
@@ -32,7 +32,12 @@ export function settingsRows(config: Config): SettingRow[] {
   if (preset?.bin !== "claude") agentHelp.push({ text: "Resume and pane status work with Claude Code only", color: "gray" });
   const pr = PR_TARGETS.findIndex((t) => t.id === config.prTarget);
   const prHelp: SettingRow["help"] = [{ text: PR_HELP[config.prTarget] ?? PR_HELP.github }];
-  if (config.prTarget === "terminal" && !findBin("terminal-browser")) prHelp.push({ text: "terminal-browser isn't installed (brew install terminal-browser)", color: "yellow" });
+  const missing = { text: "terminal-browser isn't installed (brew install terminal-browser)", color: "yellow" };
+  if (config.prTarget === "terminal" && !findBin("terminal-browser")) prHelp.push(missing);
+  const reviewHelp: SettingRow["help"] = [
+    { text: "When a launched issue's PR syncs to Linear, open its review page in a terminal-browser split beside the agent, once per PR" },
+  ];
+  if (config.autoOpenReview && !findBin("terminal-browser")) reviewHelp.push(missing);
   return [
     { id: "agent", label: "Default agent", options: AGENTS.map((a) => a.label), selected: agent, help: agentHelp },
     {
@@ -42,6 +47,7 @@ export function settingsRows(config: Config): SettingRow[] {
       selected: pr,
       help: prHelp,
     },
+    { id: "review", label: "Auto-open review", options: ["Off", "On"], selected: config.autoOpenReview ? 1 : 0, help: reviewHelp },
   ];
 }
 

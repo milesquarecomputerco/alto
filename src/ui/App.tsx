@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { AGENTS, CONFIG_PATH, type Config, findBin, projectFor, saveConfig } from "../config.ts";
 import { fetchDoneSince, fetchIssueDetail, fetchIssues, fetchTeamProjects, fetchTeamStates, isFinished, type Issue, type IssueState, linearReviewUrl, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
 import { closeAgentPane, closeFinishedAgents, closeFinishedNow } from "../autoclose.ts";
+import { openNewReviews, seedOpenedReviews } from "../autoreview.ts";
 import { type DevServer, devServerFor, fetchDevServers } from "../devservers.ts";
 import { cleanupWorktrees, closeIssue, closePrompt, issueWorktree, removeStaleWorktree, removeWorktrees, type StaleWorktree } from "../cleanup.ts";
 import { fetchPRs, mergePR, type PR, repoProjects, withPRs } from "../github.ts";
@@ -211,6 +212,10 @@ export function App({ config: initialConfig }: { config: Config }) {
       if (gone.length) (setPaused(gone, false), setPausedIds(pausedIssues()));
       const list = fresh;
       if (config.autoCloseDone) await autoClose(() => closeFinishedAgents(config, agentsRef.current, treeRef.current, list));
+      if (config.autoOpenReview) {
+        const opened = await openNewReviews(agentsRef.current, list).catch(() => []);
+        if (opened.length) say(`Opened PR review beside ${opened.join(", ")}`, "green");
+      }
       // Wait for the Rex tree to load: an empty tree would hide panes still open in a worktree.
       if (config.cleanWorktrees && treeRef.current.length && Date.now() - lastCleanup.current > CLEANUP_MS) {
         lastCleanup.current = Date.now();
@@ -681,7 +686,10 @@ export function App({ config: initialConfig }: { config: Config }) {
     if (!row) return;
     const n = row.options.length;
     const i = row.selected < 0 ? 0 : (row.selected + delta + n) % n;
-    const patch = row.id === "agent" ? { agentCommand: AGENTS[i]!.command } : { prTarget: PR_TARGETS[i]!.id };
+    const patch =
+      row.id === "agent" ? { agentCommand: AGENTS[i]!.command } : row.id === "pr" ? { prTarget: PR_TARGETS[i]!.id } : { autoOpenReview: i === 1 };
+    // Turning auto-open on shouldn't open every PR that's already up; only ones that appear from now on.
+    if (row.id === "review" && i === 1) seedOpenedReviews(issues);
     try {
       setConfig(saveConfig(patch));
       say(`${row.label}: ${row.options[i]}${row.selected < 0 ? " (replaced custom command)" : ""}`, "green");

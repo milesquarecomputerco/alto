@@ -160,7 +160,9 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode, foc
   if (claudeSession) command = command.replace(/^claude\b/, `claude --session-id ${claudeSession}`);
 
   const { target, warning } = await openAgentPane(issue, project.session, repo, cwd, mode, withSetup(project.setup, fresh, command), focus, create);
-  const record: Launch = { issue: issue.identifier, url: issue.url, ...target, worktree: cwd, launchedAt: new Date().toISOString(), claudeSession };
+  // Keeps the reviews already opened, so relaunching an issue with a PR doesn't open it again.
+  const { reviewsOpened } = readState().launches[issue.identifier] ?? {};
+  const record: Launch = { issue: issue.identifier, url: issue.url, ...target, worktree: cwd, launchedAt: new Date().toISOString(), claudeSession, reviewsOpened };
   saveLaunch(record);
   // After the tab is open: a Linear write is a network round trip, and the agent doesn't need it to start.
   const moved = await markInProgress(issue).then(
