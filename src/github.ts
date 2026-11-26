@@ -14,6 +14,8 @@ export type PR = {
   checks: "SUCCESS" | "FAILURE" | "ERROR" | "PENDING" | "EXPECTED" | null;
   /** Conflicts with its base branch. GitHub computes this lazily, so a fresh PR reads false until it has. */
   conflicts: boolean;
+  /** GitHub's raw mergeability; UNKNOWN while it's still computing (e.g. right after the base branch moves) */
+  mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
   mergedAt: string | null;
   createdAt: string;
   /** Linear issue ID from the branch or title, e.g. "SIDE-6" */
@@ -65,6 +67,7 @@ const toPR = (n: RawPR): PR => ({
   review: n.reviewDecision,
   checks: n.commits.nodes[0]?.commit.statusCheckRollup?.state ?? null,
   conflicts: n.mergeable === "CONFLICTING",
+  mergeable: n.mergeable,
   mergedAt: n.mergedAt,
   createdAt: n.createdAt,
   issue: issueId(n),

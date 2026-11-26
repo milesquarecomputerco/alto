@@ -29,6 +29,8 @@ type State = {
   launches: Record<string, Launch>;
   /** Paused issue ID → when it was paused. Its pane is closed and it sits in the Paused section until resumed. */
   paused?: Record<string, string>;
+  /** PR URL → when alto sent its agent to fix merge conflicts (autoFixConflicts). Cleared once the PR is mergeable again. */
+  conflictFixes?: Record<string, string>;
   instance?: { blockId: string; sessionId: string; pid: number };
 };
 
@@ -106,5 +108,22 @@ export function setPaused(ids: string[], paused: boolean) {
     else delete map[id];
   }
   s.paused = map;
+  writeState(s);
+}
+
+export const conflictFixes = () => readState().conflictFixes ?? {};
+
+export function markConflictFix(pr: string) {
+  const s = readState();
+  s.conflictFixes = { ...s.conflictFixes, [pr]: new Date().toISOString() };
+  writeState(s);
+}
+
+/** Forgets these PRs' fixes, so a later conflict on them is fixed again. Writes only on change. */
+export function clearConflictFixes(prs: string[]) {
+  const s = readState();
+  const hits = prs.filter((p) => s.conflictFixes?.[p]);
+  if (!hits.length) return;
+  for (const p of hits) delete s.conflictFixes![p];
   writeState(s);
 }

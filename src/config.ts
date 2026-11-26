@@ -50,6 +50,8 @@ export type Config = {
   prTarget: PrTarget;
   /** When a launched issue's PR syncs to Linear, open its review page in a terminal-browser split beside the agent, once per PR */
   autoOpenReview: boolean;
+  /** When one of my open PRs has merge conflicts, have its issue's agent merge the default branch in and fix them (like `C`), once per conflict */
+  autoFixConflicts: boolean;
   /** terminal-browser splits (the PR with prTarget "terminal", the worktree preview) open maximized; cmd+shift+option+r opens the PR the other way */
   zoomBrowser: boolean;
   /** Close an agent's pane (or its tab) once its issue is Done or Canceled */
@@ -92,6 +94,7 @@ const DEFAULT_CONFIG: Config = {
   agentCommand: "claude {prompt}",
   prTarget: "github",
   autoOpenReview: false,
+  autoFixConflicts: false,
   zoomBrowser: false,
   autoCloseDone: true,
   groupIcons: true,

@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { AGENTS, CONFIG_PATH, type Config, findBin, projectFor, saveConfig } from "../config.ts";
 import { fetchDoneSince, fetchIssueDetail, fetchIssues, fetchTeamProjects, fetchTeamStates, isFinished, type Issue, type IssueState, linearReviewUrl, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
 import { closeAgentPane, closeFinishedAgents, closeFinishedNow } from "../autoclose.ts";
+import { pendingConflicts, runConflictFixes, sendConflictFix } from "../autofix.ts";
 import { openNewReviews, seedOpenedReviews } from "../autoreview.ts";
 import { type DevServer, devServerFor, fetchDevServers } from "../devservers.ts";
 import { cleanupWorktrees, closeIssue, closePrompt, issueWorktree, removeStaleWorktree, removeWorktrees, type StaleWorktree } from "../cleanup.ts";
@@ -19,7 +20,7 @@ import { BriefView, briefLines } from "./BriefView.tsx";
 import { detailMarkdown } from "./IssueDetail.ts";
 import { runBriefCommands } from "../brief-commands.ts";
 import { catchUp, type Counts, countFacts, countsLine, factsFor, factsHash, factsText, type LogEntry, loadLog, paceFor, type Period, type PeriodKind, periodOf, shiftPeriod, writeLog } from "../log.ts";
-import { claudeSessionFor, fixConflictsPrompt, launch, resume, type LaunchMode } from "../launch.ts";
+import { claudeSessionFor, launch, resume, type LaunchMode } from "../launch.ts";
 import * as rex from "../rex.ts";
 import { pausedIssues, readState, setPaused, syncStatuses } from "../state.ts";
 import { backlogRows, IssueFooter, IssuesList, issueRows, pausedRows, subIssuesOnly } from "./IssuesList.tsx";
@@ -194,6 +195,41 @@ export function App({ config: initialConfig }: { config: Config }) {
     void day.then(() => catchUp(config, ["week", "month"], warn).then(done, failed));
   }, [config, say]);
 
+  const fixingConflicts = useRef(false);
+  /**
+   * Sends agents to fix my open PRs' merge conflicts (autoFixConflicts), in the background. Uses `open` when the poll
+   * already fetched PRs (MCP path), else asks gh. Waits for the Rex tree, which says which agents are open, and for any
+   * launch in progress: parallel launches can race to create the same Rex session.
+   */
+  const autoFixConflicts = useCallback(
+    async (issues: Issue[], open?: PR[]) => {
+      if (fixingConflicts.current || !treeRef.current.length) return;
+      fixingConflicts.current = true;
+      try {
+        const prs = open ?? (await fetchPRs(config, new Date()).then((r) => r.open, () => []));
+        const fixes = pendingConflicts(prs, issues, agentsRef.current, pausedIssues());
+        if (!fixes.length) return;
+        while (busy.current) await new Promise((r) => setTimeout(r, 500));
+        busy.current = true;
+        let result: Awaited<ReturnType<typeof runConflictFixes>>;
+        try {
+          say(`Merge conflicts on ${fixes.map((f) => f.issue.identifier).join(", ")}: sending agents to fix…`, "cyan");
+          result = await runConflictFixes(fixes, config);
+        } finally {
+          busy.current = false;
+        }
+        const { sent, failed } = result;
+        say(
+          [sent.length && `Sent ${sent.join(", ")} to fix merge conflicts`, failed.length && `couldn't send ${failed.join(", ")}`].filter(Boolean).join(" · "),
+          failed.length ? "yellow" : "green",
+        );
+      } finally {
+        fixingConflicts.current = false;
+      }
+    },
+    [config, say],
+  );
+
   /** Returns the fetched issues, or undefined if the fetch failed. */
   const refreshIssues = useCallback(async (): Promise<Issue[] | undefined> => {
     runCatchUp();
@@ -218,6 +254,7 @@ export function App({ config: initialConfig }: { config: Config }) {
         const opened = await openNewReviews(agentsRef.current, list).catch(() => []);
         if (opened.length) say(`Opened PR review beside ${opened.join(", ")}`, "green");
       }
+      if (config.autoFixConflicts) void autoFixConflicts(list, prs?.filter((p) => !p.mergedAt));
       // Wait for the Rex tree to load: an empty tree would hide panes still open in a worktree.
       if (config.cleanWorktrees && treeRef.current.length && Date.now() - lastCleanup.current > CLEANUP_MS) {
         lastCleanup.current = Date.now();
@@ -236,7 +273,7 @@ export function App({ config: initialConfig }: { config: Config }) {
       setLoading(false);
     }
     return fresh;
-  }, [say, config, runCatchUp, autoClose]);
+  }, [say, config, runCatchUp, autoClose, autoFixConflicts]);
 
   // Rex can stall for a poll or two (e.g. right after the Mac wakes): skip overlapping polls,
   // only report after repeated failures, and clear the report once a poll succeeds.
@@ -713,7 +750,9 @@ export function App({ config: initialConfig }: { config: Config }) {
             ? { zoomBrowser: BROWSER_SPLITS[i]!.zoom }
             : row.id === "demo"
               ? { demoMode: i === 1 }
-              : { autoOpenReview: i === 1 };
+              : row.id === "conflicts"
+                ? { autoFixConflicts: i === 1 }
+                : { autoOpenReview: i === 1 };
     // Turning auto-open on shouldn't open every PR that's already up; only ones that appear from now on.
     if (row.id === "review" && i === 1) seedOpenedReviews(issues);
     try {
@@ -758,30 +797,22 @@ export function App({ config: initialConfig }: { config: Config }) {
     });
   };
 
-  /**
-   * Has the issue's agent merge the default branch in and resolve conflicts: typed into its running Claude (queued if
-   * it's mid-task), else in a new agent, resuming its old conversation where openIssue would.
-   */
+  /** `C`: has the issue's agent fix merge conflicts now, resuming its old conversation where openIssue would. */
   const fixConflicts = (issue: Issue) => {
     const id = issue.identifier;
     const agent = agents.get(id);
     if (agent?.sessionId && agent.block) {
-      const { sessionId, windowId, block } = agent;
-      if (!isClaude(block)) return say(`${id}'s pane isn't running Claude`, "yellow");
+      if (!isClaude(agent.block)) return say(`${id}'s pane isn't running Claude`, "yellow");
       // Enter would answer whatever it's asking (e.g. approve a permission prompt).
-      if (block.status?.state === "blocked") return say(`${id}'s agent is waiting on you; answer it first`, "yellow");
-      return run(`Sending ${id} to fix conflicts`, async () => {
-        await rex.runInBlock(sessionId, block.blockId, await fixConflictsPrompt(issue, config));
-        await rex.jumpTo(sessionId, windowId, block.blockId);
-      });
+      if (agent.block.status?.state === "blocked") return say(`${id}'s agent is waiting on you; answer it first`, "yellow");
+      return run(`Sending ${id} to fix conflicts`, () => sendConflictFix(issue, config, agent, true, false));
     }
-    const unpause = () => paused.has(id) && updatePaused([id], false);
     return run(`Launching ${id} to fix conflicts`, async () => {
-      const task = await fixConflictsPrompt(issue, config);
-      unpause();
-      const r = resumable(issue) ? await resume(issue, config, "tab", true, task) : await launch(issue, config, "tab", true, task);
+      const resumeIt = resumable(issue);
+      if (paused.has(id)) updatePaused([id], false);
+      const warning = await sendConflictFix(issue, config, undefined, true, resumeIt);
       void refreshIssues();
-      return r.warning;
+      return warning;
     });
   };
 

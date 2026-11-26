@@ -20,7 +20,7 @@ const PR_HELP: Record<PrTarget, string> = {
 };
 
 export type SettingRow = {
-  id: "agent" | "pr" | "review" | "zoom" | "demo";
+  id: "agent" | "pr" | "review" | "conflicts" | "zoom" | "demo";
   label: string;
   options: string[];
   /** Index into options; -1 when the config holds a value no option matches (a custom agentCommand). */
@@ -56,6 +56,16 @@ export function settingsRows(config: Config): SettingRow[] {
       help: prHelp,
     },
     { id: "review", label: "Auto-open review", options: ["Off", "On"], selected: config.autoOpenReview ? 1 : 0, help: reviewHelp },
+    {
+      id: "conflicts",
+      label: "Auto-fix conflicts",
+      options: ["Off", "On"],
+      selected: config.autoFixConflicts ? 1 : 0,
+      help: [
+        { text: "When one of your open PRs has merge conflicts, have its issue's agent merge the default branch in and fix them, like C" },
+        { text: "Once per conflict. No agent open: starts one in a background tab. Skips paused issues and agents waiting on you", color: "gray" },
+      ],
+    },
     {
       id: "zoom",
       label: "Browser splits",

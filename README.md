@@ -80,7 +80,7 @@ While alto runs it reloads Rex's config when `rex/alto.lua` changes (and once at
 | `P` | Move the issue to another project in its team (or none) | |
 | `s` | Change the issue's status (any of its team's, Backlog to Canceled) | Group by agent status → Linear status → session |
 | `M` | Merge the issue's PR (newest), after a y/n; refuses one with merge conflicts | |
-| `C` | Fix merge conflicts: tell the issue's agent to merge `main` in, resolve conflicts and push (launches or resumes one if none is open) | |
+| `C` | Fix merge conflicts: tell the issue's agent to merge `main` in, resolve conflicts and push (launches or resumes one if none is open). **Auto-fix conflicts** in Settings does this on its own | |
 | `z` | Pause: close its agent and move it to Paused (again to unpause) | Pause the pane's issue; on a paused issue, unpause |
 | `X` | Close and clean up: close the issue's agent and every pane in its worktree, then remove the worktree (asks first) | Same, for the pane's issue |
 | `W` | | Clean up worktrees: check now, then remove every stale or finished worktree after one y/n that names them and what's lost (only the filtered session's, when filtered) |
@@ -184,8 +184,9 @@ Tab 7 changes a few options in place; each change is saved to `config.json` righ
 - **Default agent:** Claude Code (`claude`), Codex (`codex`), Pi (`pi`) or OpenCode (`opencode --prompt`). Sets `agentCommand`; any other command shows as Custom. Resume and pane status only work with Claude Code.
 - **Open PRs in:** GitHub, Linear's review page (`"prTarget": "linear"`), or Linear's review page in a [terminal-browser](https://github.com/zenbu-labs/terminal-browser) split beside the issue's agent (`"prTarget": "terminal"`; beside alto when there's no agent). Applies to `O` and PR rows in Today. A PR Linear hasn't synced opens on GitHub. `cmd+shift+r` in Rex opens GitHub, or with `terminal`, the split.
 - **Auto-open review:** off by default (`"autoOpenReview": true`). When an agent's issue gets a PR and Linear has synced it, alto opens Linear's review page in a terminal-browser split beside the agent, without taking focus. Once per PR, recorded in `state.json`; PRs already up when you turn it on are skipped.
+- **Auto-fix conflicts:** off by default (`"autoFixConflicts": true`). On each Linear poll (every minute) alto checks your open PRs; when one has merge conflicts, it sends the issue's agent the same prompt as `C`, without taking focus. No agent open: it starts one in a background tab. Once per conflict, recorded in `state.json` and cleared when GitHub reads the PR as mergeable again. Skips paused and finished issues, panes not running Claude, and agents waiting on you (retried on the next poll).
 - **Browser splits:** Beside agent, or Maximized over the tab (`"zoomBrowser": true`; Rex's zoom toggles it back). Applies to the PR with Terminal browser and to `cmd+shift+b`'s preview.
-- **Demo mode:** off by default (`"demoMode": true`). Issues, Backlog, Sessions, Today, `g` and the `@` picker in quick capture show only projects marked `"demo": true` in `projects`, for recording a walkthrough. Today shows the list without the brief. Stats, Log and background work (autoclose, cleanup, auto-open review) still cover every project. See [Walkthrough video](docs/demo-video.md).
+- **Demo mode:** off by default (`"demoMode": true`). Issues, Backlog, Sessions, Today, `g` and the `@` picker in quick capture show only projects marked `"demo": true` in `projects`, for recording a walkthrough. Today shows the list without the brief. Stats, Log and background work (autoclose, cleanup, auto-open review, auto-fix conflicts) still cover every project. See [Walkthrough video](docs/demo-video.md).
 
 ## Linear sign-in
 
