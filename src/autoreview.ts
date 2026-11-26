@@ -7,9 +7,10 @@ import type { AgentInfo } from "./ui/theme.tsx";
 /**
  * Opens Linear's review page in a terminal-browser split beside each launched agent whose issue has a new PR.
  * A PR counts once Linear has synced it (`linearReviewUrl` resolves); until then it's retried on the next poll.
- * Each PR opens once, recorded in state.json. Returns the issue IDs it opened a review for.
+ * Each PR opens once, recorded in state.json. With `zoom`, the split is maximized unless the agent's tab is its
+ * session's active tab, so it doesn't cover the agent pane you may be typing in. Returns the issue IDs it opened a review for.
  */
-export async function openNewReviews(agents: Map<string, AgentInfo>, issues: Issue[]): Promise<string[]> {
+export async function openNewReviews(agents: Map<string, AgentInfo>, issues: Issue[], zoom: boolean): Promise<string[]> {
   const bin = findBin("terminal-browser");
   if (!bin) return [];
   const launches = readState().launches;
@@ -24,7 +25,11 @@ export async function openNewReviews(agents: Map<string, AgentInfo>, issues: Iss
     if (!review) continue;
     // Recorded first: a failed split isn't retried every poll.
     markReviewOpened(issue.identifier, [pr]);
-    await rex.splitRun(agent.sessionId, agent.block.blockId, rex.PR_PANE, rex.browserArgv(bin, review), false).catch(() => {});
+    const { sessionId, windowId } = agent;
+    const blockId = await rex.splitRun(sessionId, agent.block.blockId, rex.PR_PANE, rex.browserArgv(bin, review), false).catch(() => undefined);
+    if (blockId && zoom && (await rex.activeWindow(sessionId).catch(() => windowId)) !== windowId) {
+      await rex.zoom(sessionId, blockId).catch(() => {});
+    }
     opened.push(issue.identifier);
   }
   return opened;

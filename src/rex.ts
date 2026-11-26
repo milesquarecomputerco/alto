@@ -124,6 +124,12 @@ export function browserArgv(bin: string, url: string) {
   return ["/bin/sh", "-c", `${wait}; exec "$0" open "$1"`, bin, url];
 }
 
+/** The session's active tab (the one Rex shows when the session is in front). */
+export async function activeWindow(sessionId: string) {
+  const view = await rexJson<Pick<View, "active_window_id">>(["api", "call", "session.view", "-s", sessionId]);
+  return view.active_window_id;
+}
+
 /** Maximizes a pane over its tab (display only; Rex's zoom toggles it back). */
 export async function zoom(sessionId: string, blockId: string) {
   await rex(["zoom", "-s", sessionId, "-b", blockId, "--on"]);

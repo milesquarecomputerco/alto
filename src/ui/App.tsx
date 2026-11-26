@@ -251,7 +251,7 @@ export function App({ config: initialConfig }: { config: Config }) {
       const list = fresh;
       if (config.autoCloseDone) await autoClose(() => closeFinishedAgents(config, agentsRef.current, treeRef.current, list));
       if (config.autoOpenReview) {
-        const opened = await openNewReviews(agentsRef.current, list).catch(() => []);
+        const opened = await openNewReviews(agentsRef.current, list, config.zoomBrowser).catch(() => []);
         if (opened.length) say(`Opened PR review beside ${opened.join(", ")}`, "green");
       }
       if (config.autoFixConflicts) void autoFixConflicts(list, prs?.filter((p) => !p.mergedAt));
