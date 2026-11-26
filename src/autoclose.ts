@@ -15,8 +15,19 @@ import type { AgentInfo } from "./ui/theme.tsx";
 export async function closeFinishedAgents(config: Config, agents: Map<string, AgentInfo>, tree: rex.RexSession[], active: Issue[]): Promise<string[]> {
   const activeIds = openIds(active);
   clearKeepOpen([...agents.keys()].filter((id) => activeIds.has(id)));
+  return closeIfFinished(config, agents, tree, [...agents.keys()].filter((id) => !activeIds.has(id)));
+}
+
+/**
+ * The fast check between full polls: looks up every open agent's issue, so a merge (from Linear, GitHub or
+ * cmd+shift+m) closes its agent in seconds rather than on the next 60s list fetch.
+ */
+export const closeFinishedNow = (config: Config, agents: Map<string, AgentInfo>, tree: rex.RexSession[]) =>
+  closeIfFinished(config, agents, tree, [...agents.keys()]);
+
+async function closeIfFinished(config: Config, agents: Map<string, AgentInfo>, tree: rex.RexSession[], ids: string[]): Promise<string[]> {
   const launches = readState().launches;
-  const candidates = [...agents.keys()].filter((id) => !activeIds.has(id) && !launches[id]?.keepOpen);
+  const candidates = ids.filter((id) => !launches[id]?.keepOpen);
   if (!candidates.length) return [];
 
   const states = await fetchStateTypes(candidates);

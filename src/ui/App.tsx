@@ -5,7 +5,7 @@ import { execa } from "execa";
 import { homedir } from "node:os";
 import { AGENTS, CONFIG_PATH, type Config, projectFor, saveConfig } from "../config.ts";
 import { fetchDoneSince, fetchIssueDetail, fetchIssues, fetchTeamProjects, fetchTeamStates, isFinished, type Issue, type IssueState, linearReviewUrl, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
-import { closeAgentPane, closeFinishedAgents } from "../autoclose.ts";
+import { closeAgentPane, closeFinishedAgents, closeFinishedNow } from "../autoclose.ts";
 import { type DevServer, devServerFor, fetchDevServers } from "../devservers.ts";
 import { cleanupWorktrees, closeIssue, closePrompt, issueWorktree, removeStaleWorktree, removeWorktrees, type StaleWorktree } from "../cleanup.ts";
 import { fetchPRs, mergePR, type PR, repoProjects, withPRs } from "../github.ts";
@@ -41,6 +41,9 @@ type Flash = { text: string; color: string };
 const REX_POLL_MS = 3_000;
 const REX_FAILS_BEFORE_WARN = 3;
 const LINEAR_POLL_MS = 60_000;
+/** Between full polls, check just the open agents' issues so a merge closes its agent in seconds. MCP costs a call per agent. */
+const AGENT_CHECK_MS = 10_000;
+const AGENT_CHECK_MCP_MS = 30_000;
 /** Worktree cleanup runs git and gh per finished issue, so it rides every 5th Linear poll. */
 const CLEANUP_MS = 5 * 60_000;
 /** MCP path: how far back merged PRs still count toward an issue's PRs. */
@@ -156,6 +159,22 @@ export function App({ config: initialConfig }: { config: Config }) {
   const treeRef = useRef<rex.RexSession[]>([]);
   const lastCleanup = useRef(0);
   const lastPRs = useRef<PR[]>([]);
+  /** The full poll and the fast agent check both auto-close; only one runs at a time so a pane isn't closed twice. */
+  const closing = useRef(false);
+  const autoClose = useCallback(
+    async (check: () => Promise<string[]>) => {
+      if (closing.current) return [];
+      closing.current = true;
+      try {
+        const closed = await check().catch(() => []);
+        if (closed.length) say(`Closed ${closed.join(", ")}: done in Linear (enter on it in Today to resume)`, "green");
+        return closed;
+      } finally {
+        closing.current = false;
+      }
+    },
+    [say],
+  );
   /** "ID: reason" for worktrees kept last time, so the same notice isn't repeated every run. */
   const keptNotices = useRef(new Set<string>());
 
@@ -190,10 +209,8 @@ export function App({ config: initialConfig }: { config: Config }) {
       const open = openIds(fresh);
       const gone = [...pausedIssues()].filter((id) => !open.has(id));
       if (gone.length) (setPaused(gone, false), setPausedIds(pausedIssues()));
-      if (config.autoCloseDone) {
-        const closed = await closeFinishedAgents(config, agentsRef.current, treeRef.current, fresh).catch(() => []);
-        if (closed.length) say(`Closed ${closed.join(", ")}: done in Linear (enter on it in Today to resume)`, "green");
-      }
+      const list = fresh;
+      if (config.autoCloseDone) await autoClose(() => closeFinishedAgents(config, agentsRef.current, treeRef.current, list));
       // Wait for the Rex tree to load: an empty tree would hide panes still open in a worktree.
       if (config.cleanWorktrees && treeRef.current.length && Date.now() - lastCleanup.current > CLEANUP_MS) {
         lastCleanup.current = Date.now();
@@ -212,7 +229,7 @@ export function App({ config: initialConfig }: { config: Config }) {
       setLoading(false);
     }
     return fresh;
-  }, [say, config, runCatchUp]);
+  }, [say, config, runCatchUp, autoClose]);
 
   // Rex can stall for a poll or two (e.g. right after the Mac wakes): skip overlapping polls,
   // only report after repeated failures, and clear the report once a poll succeeds.
@@ -294,6 +311,17 @@ export function App({ config: initialConfig }: { config: Config }) {
     const b = setInterval(refreshIssues, LINEAR_POLL_MS);
     return () => (clearInterval(a), clearInterval(b));
   }, [refreshIssues, refreshTree]);
+
+  // Fast agent check: costs nothing with no agents open. A close refetches the list so the issue leaves it now.
+  useEffect(() => {
+    if (!config.autoCloseDone) return;
+    const t = setInterval(async () => {
+      if (!agentsRef.current.size || !treeRef.current.length) return;
+      const closed = await autoClose(() => closeFinishedNow(config, agentsRef.current, treeRef.current));
+      if (closed.length) void refreshIssues();
+    }, viaMcp() ? AGENT_CHECK_MCP_MS : AGENT_CHECK_MS);
+    return () => clearInterval(t);
+  }, [config, autoClose, refreshIssues]);
 
   const agents = useMemo(() => agentsByIssue(tree), [tree]);
   agentsRef.current = agents;
