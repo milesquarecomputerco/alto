@@ -197,6 +197,8 @@ With `LINEAR_API_KEY` set, alto uses Linear's GraphQL API. Without it, it goes t
 
 The first run writes `~/.config/alto/config.json` with an empty `projects` list, which maps Linear team/project → repo → Rex session label. Other settings stay defaults in code, so only the keys you change are written. State is kept in `~/.local/state/alto/`.
 
+alto checks the file against [`config.schema.json`](config.schema.json) on launch and exits with each bad field named (`projects[0].team: must be string`, `autoCloseDon: unknown key`). It also writes a `"$schema"` key pointing at that file, so editors autocomplete and flag typos as you type. After changing the `Config` type, run `npm run schema`.
+
 ```json
 {
   "projects": [

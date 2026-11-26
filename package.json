@@ -10,11 +10,13 @@
   "scripts": {
     "dev": "tsx src/cli.tsx",
     "typecheck": "tsc --noEmit",
-    "demo": "tsx scripts/demo.ts"
+    "demo": "tsx scripts/demo.ts",
+    "schema": "ts-json-schema-generator --path src/config.ts --type ConfigFile --tsconfig tsconfig.json --no-type-check --out config.schema.json"
   },
   "dependencies": {
     "@linear/sdk": "^101.1.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "ajv": "^8.20.0",
     "execa": "^10.2.1",
     "ink": "^8.0.0",
     "react": "^19.3.1"
@@ -22,6 +24,7 @@
   "devDependencies": {
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
+    "ts-json-schema-generator": "^2.10.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   },

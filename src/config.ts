@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Ajv } from "ajv";
 
 export type ProjectConfig = {
   /** Linear team key, e.g. "ENG" */
@@ -76,6 +78,12 @@ export type Config = {
   demoMode: boolean;
 };
 
+/** config.json as written: every key optional (defaults fill the rest). `npm run schema` generates config.schema.json from it. */
+export type ConfigFile = Partial<Config> & {
+  /** JSON Schema for editor autocomplete; alto sets it */
+  $schema?: string;
+};
+
 const home = homedir();
 export const CONFIG_PATH = join(process.env.XDG_CONFIG_HOME ?? join(home, ".config"), "alto", "config.json");
 export const STATE_DIR = join(process.env.XDG_STATE_HOME ?? join(home, ".local", "state"), "alto");
@@ -109,31 +117,74 @@ export const findBin = (bin: string) =>
 
 export const expandHome = (p: string) => (p.startsWith("~/") ? join(home, p.slice(2)) : p);
 
-/** What the first run writes: only what's about you. Other settings stay defaults in code, so improved defaults reach existing configs. */
-const STARTER = { projects: [] };
+/** Shipped beside src/; an absolute path because editors resolve a relative `$schema` against the config's folder. */
+export const SCHEMA_PATH = fileURLToPath(new URL("../config.schema.json", import.meta.url));
 
+const writeConfigFile = (file: ConfigFile) => {
+  const { $schema: _, ...rest } = file;
+  mkdirSync(dirname(CONFIG_PATH), { recursive: true });
+  writeFileSync(CONFIG_PATH, JSON.stringify({ $schema: SCHEMA_PATH, ...rest }, null, 2) + "\n");
+};
+
+const readConfigFile = (): ConfigFile => (existsSync(CONFIG_PATH) ? JSON.parse(readFileSync(CONFIG_PATH, "utf8")) : {});
+
+/** Each problem as `path: message`, e.g. `projects[0].team: must be string`; empty when the file is valid. */
+export function configErrors(file: unknown): string[] {
+  const validate = new Ajv({ allErrors: true }).compile(JSON.parse(readFileSync(SCHEMA_PATH, "utf8")));
+  if (validate(file)) return [];
+  return (validate.errors ?? []).map((e) => {
+    const path = e.instancePath
+      .split("/")
+      .slice(1)
+      .map((k) => (/^\d+$/.test(k) ? `[${k}]` : `.${k}`))
+      .join("")
+      .replace(/^\./, "");
+    const where = (key: string) => (path ? `${path}.${key}` : key);
+    if (e.keyword === "additionalProperties") return `${where(e.params.additionalProperty)}: unknown key`;
+    if (e.keyword === "required") return `${where(e.params.missingProperty)}: required`;
+    const allowed = e.keyword === "enum" ? ` (${e.params.allowedValues.map((v: unknown) => JSON.stringify(v)).join(", ")})` : "";
+    return `${path || "config"}: ${e.message}${allowed}`;
+  });
+}
+
+/** What the first run writes: only what's about you. Other settings stay defaults in code, so improved defaults reach existing configs. */
+const STARTER: ConfigFile = { projects: [] };
+
+/** The config merged over defaults. An invalid file prints each bad field and exits, since nothing downstream checks types. */
 export function loadConfig(): Config {
   if (!existsSync(CONFIG_PATH)) {
-    mkdirSync(dirname(CONFIG_PATH), { recursive: true });
-    writeFileSync(CONFIG_PATH, JSON.stringify(STARTER, null, 2) + "\n");
+    writeConfigFile(STARTER);
     return DEFAULT_CONFIG;
   }
-  return { ...DEFAULT_CONFIG, ...JSON.parse(readFileSync(CONFIG_PATH, "utf8")) };
+  let file: ConfigFile;
+  try {
+    file = readConfigFile();
+  } catch (e) {
+    console.error(`${CONFIG_PATH}: ${(e as Error).message}`);
+    process.exit(1);
+  }
+  const errors = configErrors(file);
+  if (errors.length) {
+    console.error(`${CONFIG_PATH} is invalid:\n${errors.map((e) => `  ${e}`).join("\n")}`);
+    process.exit(1);
+  }
+  const { $schema: _, ...rest } = file;
+  return { ...DEFAULT_CONFIG, ...rest };
 }
 
 /** Writes `patch` into config.json, keeping the file's other keys as written. A key set back to its default is dropped, so it follows future defaults. */
 export function saveConfig(patch: Partial<Config>): Config {
-  const next = { ...(existsSync(CONFIG_PATH) ? JSON.parse(readFileSync(CONFIG_PATH, "utf8")) : {}), ...patch };
+  const next: ConfigFile = { ...readConfigFile(), ...patch };
   for (const key of Object.keys(patch) as (keyof Config)[]) {
     if (key !== "projects" && JSON.stringify(next[key]) === JSON.stringify(DEFAULT_CONFIG[key])) delete next[key];
   }
-  mkdirSync(dirname(CONFIG_PATH), { recursive: true });
-  writeFileSync(CONFIG_PATH, JSON.stringify(next, null, 2) + "\n");
-  return { ...DEFAULT_CONFIG, ...next };
+  writeConfigFile(next);
+  const { $schema: _, ...rest } = next;
+  return { ...DEFAULT_CONFIG, ...rest };
 }
 
 /** Projects as written in config.json (not the defaults); empty when there's no config yet. */
-export const configuredProjects = (): ProjectConfig[] => (existsSync(CONFIG_PATH) ? (JSON.parse(readFileSync(CONFIG_PATH, "utf8")).projects ?? []) : []);
+export const configuredProjects = (): ProjectConfig[] => readConfigFile().projects ?? [];
 
 /** Most specific match wins: team+project, then team alone. */
 export function projectFor(config: Config, team: string, project?: string | null): ProjectConfig | undefined {

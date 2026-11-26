@@ -1,0 +1,164 @@
+{
+  "$ref": "#/definitions/ConfigFile",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "ConfigFile": {
+      "additionalProperties": false,
+      "description": "config.json as written: every key optional (defaults fill the rest). `npm run schema` generates config.schema.json from it.",
+      "properties": {
+        "$schema": {
+          "description": "JSON Schema for editor autocomplete; alto sets it",
+          "type": "string"
+        },
+        "agentCommand": {
+          "description": "Command run in new agent tabs; {prompt} is replaced. The Settings tab sets it from AGENTS",
+          "type": "string"
+        },
+        "autoCloseDone": {
+          "description": "Close an agent's pane (or its tab) once its issue is Done or Canceled",
+          "type": "boolean"
+        },
+        "autoLog": {
+          "description": "Write yesterday's log and last week's/month's rollups in the background when missing",
+          "type": "boolean"
+        },
+        "autoOpenReview": {
+          "description": "When a launched issue's PR syncs to Linear, open its review page in a terminal-browser split beside the agent, once per PR",
+          "type": "boolean"
+        },
+        "briefModel": {
+          "description": "Model that writes the Today brief; a stronger writer is worth the wait (it's cached daily)",
+          "type": "string"
+        },
+        "captureAutoStart": {
+          "description": "Quick capture starts work on the new issues in the background (like `b`); `tab` flips it per note",
+          "type": "boolean"
+        },
+        "captureModel": {
+          "description": "Model for quick capture (`n`); a small one keeps it fast",
+          "type": "string"
+        },
+        "cleanWorktrees": {
+          "description": "Remove a finished issue's worktree and local branch once its work is merged and nothing is open in it",
+          "type": "boolean"
+        },
+        "demoMode": {
+          "description": "Issues, Backlog, Sessions and Today show only projects with `demo: true`. Background work (autoclose, cleanup) still covers every project",
+          "type": "boolean"
+        },
+        "editor": {
+          "description": "Command that opens a worktree from Rex (cmd+shift+e), e.g. \"cursor\"; unset opens Finder",
+          "type": "string"
+        },
+        "groupIcons": {
+          "description": "Status icon before each group title (In Progress, Working…); false for a more minimal view",
+          "type": "boolean"
+        },
+        "guidelines": {
+          "description": "Extra guideline files inlined into the capture prompt after the built-in workflow (title style, team table…); ~ is expanded",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "homeKeys": {
+          "description": "Extra Rex keys that jump back to alto, on top of ctrl+0 and hyper+1, e.g. [\"cmd+p\", \"cmd+enter\"]. Read by rex/alto.lua",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "logModel": {
+          "description": "Model that writes the daily log and its weekly/monthly rollups",
+          "type": "string"
+        },
+        "prTarget": {
+          "$ref": "#/definitions/PrTarget",
+          "description": "Where PRs open: \"github\", \"linear\" (its review page) or \"terminal\" (like \"linear\", in a terminal-browser split beside the agent)"
+        },
+        "projects": {
+          "items": {
+            "$ref": "#/definitions/ProjectConfig"
+          },
+          "type": "array"
+        },
+        "staleWorktreeDays": {
+          "description": "Days a worktree with no issue (made by `claude -w`, an agent, by hand) sits idle before it's removed (no commits ahead) or listed as stale",
+          "type": "number"
+        },
+        "subIssuesOnly": {
+          "description": "Issues and Backlog start with sub-issues only: each parent swapped for its open sub-issues assigned to me (`f` flips it)",
+          "type": "boolean"
+        },
+        "zoomBrowser": {
+          "description": "terminal-browser splits (the PR with prTarget \"terminal\", the worktree preview) open maximized; cmd+shift+option+r opens the PR the other way",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "PrTarget": {
+      "description": "Where `O` and PR rows open a pull request: GitHub, Linear's review page for it, or that review page in a terminal-browser split.",
+      "enum": [
+        "github",
+        "linear",
+        "terminal"
+      ],
+      "type": "string"
+    },
+    "ProjectConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "briefCommands": {
+          "description": "Shell commands run in the repo when the Today brief is written; their output is added to the project's facts (traffic, revenue, error counts…)",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "demo": {
+          "description": "Shown alone when `demoMode` is on, for recording a walkthrough",
+          "type": "boolean"
+        },
+        "linctl": {
+          "description": "The repo runs dev stacks with `linctl dev`; Sessions shows each pane's local app URL and `o` opens it",
+          "type": "boolean"
+        },
+        "project": {
+          "description": "Linear project name; omit to match any issue in the team",
+          "type": "string"
+        },
+        "repo": {
+          "description": "Repo path; ~ is expanded",
+          "type": "string"
+        },
+        "session": {
+          "description": "Rex session label for this project",
+          "type": "string"
+        },
+        "setup": {
+          "description": "Shell command run in a new worktree before the agent starts, e.g. \"./bootstrap-worktree.sh\"; reused worktrees skip it",
+          "type": "string"
+        },
+        "team": {
+          "description": "Linear team key, e.g. \"ENG\"",
+          "type": "string"
+        },
+        "teardown": {
+          "description": "Shell command run in a worktree before alto removes it or closes its finished agent, e.g. \"linctl dev stop\"",
+          "type": "string"
+        },
+        "worktrees": {
+          "description": "false → agents work in the main checkout instead of a per-issue worktree",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "team",
+        "repo",
+        "session"
+      ],
+      "type": "object"
+    }
+  }
+}
