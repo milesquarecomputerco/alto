@@ -38,6 +38,8 @@ export type Config = {
   projects: ProjectConfig[];
   /** Command that opens a worktree from Rex (cmd+shift+e), e.g. "cursor"; unset opens Finder */
   editor?: string;
+  /** Extra Rex keys that jump back to alto, on top of ctrl+0 and hyper+1, e.g. ["cmd+p", "cmd+enter"]. Read by rex/alto.lua */
+  homeKeys?: string[];
   /** Command run in new agent tabs; {prompt} is replaced. The Settings tab sets it from AGENTS */
   agentCommand: string;
   /** Where PRs open: "github", "linear" (its review page) or "terminal" (like "linear", in a terminal-browser split beside the agent) */

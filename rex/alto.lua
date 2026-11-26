@@ -1,5 +1,5 @@
 -- alto: Rex integration. Loaded from init.lua with require("alto").
--- ctrl+0 or hyper+1 jumps back to the alto command center from any session.
+-- ctrl+0 or hyper+1 jumps back to the alto command center from any session; "homeKeys" in alto's config adds more.
 
 local function find_alto()
   local list = rex.call("session.list")
@@ -356,5 +356,8 @@ rex.bind("cmd+t", "alto_new_tab")
 rex.bind("ctrl+0", "alto_home")
 -- Hyper (Raycast caps lock, with shift) = cmd+ctrl+alt+shift
 rex.bind("cmd+ctrl+alt+shift+1", "alto_home")
-rex.bind("cmd+p", "alto_home")
-rex.bind("cmd+enter", "alto_home") -- overrides the app's New Session shortcut
+-- Opt-in extra keys for alto_home, e.g. "homeKeys": ["cmd+p", "cmd+enter"]. They can replace Rex's own shortcuts
+-- (cmd+enter is New Session), so none are bound by default. Read at load: run `rex config reload` after a change.
+for _, key in ipairs(read_config().homeKeys or {}) do
+  if type(key) == "string" then rex.bind(key, "alto_home") end
+end

@@ -26,7 +26,7 @@ mkdir -p ~/.config/alto && echo 'LINEAR_API_KEY=lin_api_…' > ~/.config/alto/.e
 # b) No API keys allowed (e.g. a work workspace): sign in through Linear's MCP server
 alto login
 
-# cmd+p, cmd+enter, ctrl+0 or hyper+1 → back to alto, from anywhere in Rex
+# ctrl+0 or hyper+1 → back to alto (more with "homeKeys", see Config), from anywhere in Rex
 # cmd+t in a project's session → new tab in the project's repo
 ln -s "$PWD/rex/alto.lua" ~/.config/rex/alto.lua
 echo 'require("alto")' >> ~/.config/rex/init.lua
@@ -91,7 +91,7 @@ It stays on until the Rex server restarts. Run `rex server tailscale on` again a
 | `1`-`7` / `tab` | Switch view: Issues, Backlog, Sessions, Today, Log, Stats, Settings | |
 | `r` / `q` | Refresh / quit | |
 | `?` | List every key, including the Rex ones (`/` searches them, `esc` closes) | |
-| `cmd+p` / `cmd+enter` / `ctrl+0` / `hyper+1` | (in Rex) back to alto | |
+| `ctrl+0` / `hyper+1` | (in Rex) back to alto; add keys with `"homeKeys"` | |
 | `cmd+t` | (in Rex) new tab in the session's project repo; a normal new tab in other sessions | |
 | `cmd+shift+i` / `r` / `e` / `g` | (in an agent pane) open its issue, its PR, its worktree in your editor, or lazygit in a split beside it | |
 | `cmd+shift+m` | (in an agent pane) merge its PR, after showing it and asking y/N | |
@@ -210,6 +210,11 @@ Status groups (Issues, and Sessions grouped by agent or Linear status) show an i
 `"subIssuesOnly": true` starts Issues and Backlog with sub-issues only (`f` flips it). Each parent is swapped for its open sub-issues assigned to you, flat under their own status; a parent with none, or a paused one, stays as it is.
 
 `"editor": "cursor"` sets what `cmd+shift+e` opens a worktree with (Finder if unset).
+
+`"homeKeys"` adds Rex keys that jump back to alto, on top of `ctrl+0` and hyper+1 (cmd+ctrl+option+shift+1). None are bound by default because they can replace Rex's own shortcuts. Run `rex config reload` after changing it. For example:
+
+- `"cmd+p"`: replaces any app shortcut on cmd+p
+- `"cmd+enter"`: replaces Rex's New Session shortcut
 
 ## Prompts
 

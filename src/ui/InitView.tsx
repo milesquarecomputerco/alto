@@ -376,7 +376,7 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
       <Box flexDirection="column" paddingX={1} width={width}>
         {title}
         <Text bold>Install the Rex keybindings?</Text>
-        <Text dimColor>cmd+p, cmd+enter, ctrl+0 or hyper+1 jump back to alto from anywhere in Rex; cmd+t opens a tab in the project's repo.</Text>
+        <Text dimColor>ctrl+0 or hyper+1 jump back to alto from anywhere in Rex; cmd+t opens a tab in the project's repo.</Text>
         <Text dimColor>Links rex/alto.lua into ~/.config/rex and adds require("alto") to init.lua.</Text>
         {status}
         <Hint>y install · n skip</Hint>

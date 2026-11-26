@@ -1436,7 +1436,7 @@ export function App({ config: initialConfig }: { config: Config }) {
         ) : flash ? (
           <Text color={flash.color}>{flash.text}</Text>
         ) : (
-          <Text dimColor wrap="truncate-end">? keys · g go to · p+1-9 session · 1-7 / tab switch view · n new issue · r refresh · q quit · cmd+p back to alto</Text>
+          <Text dimColor wrap="truncate-end">? keys · g go to · p+1-9 session · 1-7 / tab switch view · n new issue · r refresh · q quit · ctrl+0 back to alto</Text>
         )}
       </Box>
     </Box>

@@ -112,8 +112,8 @@ export const KEY_SECTIONS: Section[] = [
   {
     title: "Rex",
     keys: [
-      ["cmd+p / cmd+enter", "back to alto"],
       ["ctrl+0 / hyper+1", "back to alto"],
+      ["homeKeys (config)", "your own keys back to alto"],
       ["cmd+t", "new tab in project repo"],
     ],
   },
