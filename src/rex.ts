@@ -111,6 +111,11 @@ export async function splitRun(sessionId: string, anchorBlockId: string, label: 
   return r.block_ids[0]!;
 }
 
+/** Maximizes a pane over its tab (display only; Rex's zoom toggles it back). */
+export async function zoom(sessionId: string, blockId: string) {
+  await rex(["zoom", "-s", sessionId, "-b", blockId, "--on"]);
+}
+
 /** Types a command into a block's shell and presses Enter, so the shell survives when the command exits. */
 export async function runInBlock(sessionId: string, blockId: string, command: string) {
   await rex(["send", "-s", sessionId, "-b", blockId, command]);

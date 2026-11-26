@@ -174,14 +174,37 @@ local function read_config()
   return read_json((os.getenv("XDG_CONFIG_HOME") or (home .. "/.config")) .. "/alto/config.json") or {}
 end
 
--- Looks up the PR (else the branch) URL in the pane itself, so a slow `gh` doesn't hold up the split, and opens
--- Linear's review page for it once Linear has synced the PR.
-local TERMINAL_PR_SCRIPT = [[
-cd "$1" || exit 1
+-- terminal-browser in a split right of the agent, opening the URL a shell snippet sets in $url ($1 = worktree).
+-- The snippet runs in the pane, so a slow lookup doesn't hold up the split. zoom maximizes the split (Rex's zoom
+-- toggles it back); the zoomBrowser setting picks the default. terminal-browser's ctrl+g sends a picked element to the agent pane in the same tab.
+local BROWSER_SCRIPT = [[
+export PATH="$HOME/.local/bin:$PATH"
+fail() { [ -n "$1" ] && printf '%s\n' "$1"; printf '\npress enter to close'; read -r _; exit 0; }
+command -v terminal-browser >/dev/null || fail "terminal-browser isn't installed (brew install terminal-browser)"
+]]
+
+local function browser_split(name, label, find_url, l, ctx, zoom)
+  local r, err = rex.call("session.new_split", {
+    session_id = ctx.session_id,
+    anchor_id = ctx.block_id,
+    direction = "horizontal",
+    side = "after",
+    focus = true,
+    layout = { block = { flavor = "com.superlogical.terminal.shell", label = label, options = {
+      cwd = l.worktree,
+      command = { "/bin/sh", "-c", BREW_PATH .. BROWSER_SCRIPT .. find_url .. '\nexec terminal-browser open "$url"\n', "sh", l.worktree },
+    } } },
+  })
+  if err then return rex.log("warn", name .. ": " .. tostring(err)) end
+  local block_id = r and r.block_ids and r.block_ids[1]
+  if zoom and block_id then rex.call("session.zoom_block", { session_id = ctx.session_id, block_id = block_id, zoom = true }) end
+end
+
+-- The PR (else the branch) on GitHub, as Linear's review page once Linear has synced the PR.
+local PR_URL = [[
 url=$(gh pr view --json url -q .url 2>/dev/null || gh browse --no-browser --branch "$(git branch --show-current)")
-[ -n "$url" ] || { printf '\nNo PR or branch on GitHub.\n\npress enter to close'; read -r _; exit 0; }
-review=$("$HOME/.local/bin/alto" review-url "$url" 2>/dev/null)
-exec terminal-browser open "${review:-$url}"
+[ -n "$url" ] || fail "No PR or branch on GitHub."
+review=$(alto review-url "$url" 2>/dev/null) && [ -n "$review" ] && url=$review
 ]]
 
 -- The branch's PR, or the branch on GitHub when there's no PR yet. With prTarget "terminal", in a terminal-browser
@@ -192,25 +215,21 @@ rex.action{
   category = "Alto",
   keywords = "alto pull request pr github terminal browser",
   run = with_launch("alto_issue_pr", function(l, _, ctx)
-    if read_config().prTarget == "terminal" then
-      if not which("terminal-browser") then
-        return rex.log("warn", "alto_issue_pr: terminal-browser isn't installed (brew install terminal-browser)")
-      end
-      local _, err = rex.call("session.new_split", {
-        session_id = ctx.session_id,
-        anchor_id = ctx.block_id,
-        direction = "horizontal",
-        side = "after",
-        focus = true,
-        layout = { block = { flavor = "com.superlogical.terminal.shell", label = "pr", options = {
-          cwd = l.worktree,
-          command = { "/bin/sh", "-c", BREW_PATH .. TERMINAL_PR_SCRIPT, "sh", l.worktree },
-        } } },
-      })
-      if err then rex.log("warn", "alto_issue_pr: " .. tostring(err)) end
-      return
-    end
+    local config = read_config()
+    if config.prTarget == "terminal" then return browser_split("alto_issue_pr", "pr", PR_URL, l, ctx, config.zoomBrowser) end
     spawn("cd " .. sh_quote(l.worktree) .. " && (gh pr view --web || gh browse --branch \"$(git branch --show-current)\")")
+  end),
+}
+
+-- The PR in a terminal-browser split whatever prTarget is, the other way from zoomBrowser: maximized when splits
+-- normally open beside the agent, and beside it when they normally open maximized.
+rex.action{
+  name = "alto_issue_pr_flip",
+  title = "Alto: Open Issue's PR (Other Split Mode)",
+  category = "Alto",
+  keywords = "alto pull request pr github terminal browser zoom maximize split",
+  run = with_launch("alto_issue_pr_flip", function(l, _, ctx)
+    browser_split("alto_issue_pr_flip", "pr", PR_URL, l, ctx, not read_config().zoomBrowser)
   end),
 }
 
@@ -272,6 +291,18 @@ rex.action{
       layout = layout,
     })
     if err then rex.log("warn", "alto_issue_lazygit_float: " .. tostring(err)) end
+  end),
+}
+
+-- The worktree's running preview (linctl or portless, via `alto preview`).
+rex.action{
+  name = "alto_issue_preview",
+  title = "Alto: Open Worktree Preview Beside Agent",
+  category = "Alto",
+  keywords = "alto preview portless browser dev server localhost split",
+  run = with_launch("alto_issue_preview", function(l, _, ctx)
+    browser_split("alto_issue_preview", "preview", 'url=$(alto preview "$1") || fail # alto preview already said why', l, ctx,
+      read_config().zoomBrowser)
   end),
 }
 
@@ -349,9 +380,11 @@ rex.bind("cmd+shift+m", "alto_issue_merge")
 rex.bind("cmd+shift+x", "alto_issue_close")
 rex.bind("cmd+shift+i", "alto_issue_open")
 rex.bind("cmd+shift+r", "alto_issue_pr")
+rex.bind("cmd+shift+alt+r", "alto_issue_pr_flip")
 rex.bind("cmd+shift+e", "alto_issue_worktree")
 rex.bind("cmd+shift+g", "alto_issue_lazygit")
 rex.bind("cmd+shift+alt+g", "alto_issue_lazygit_float")
+rex.bind("cmd+shift+b", "alto_issue_preview")
 rex.bind("cmd+t", "alto_new_tab")
 rex.bind("ctrl+0", "alto_home")
 -- Hyper (Raycast caps lock, with shift) = cmd+ctrl+alt+shift

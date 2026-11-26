@@ -30,7 +30,7 @@ import { accent, type AgentInfo, COMPACT_W } from "./theme.tsx";
 import { Header } from "./Header.tsx";
 import { KeysOverlay, keysMaxScroll } from "./KeysOverlay.tsx";
 import { CaptureModal, type Draft, dropMention, editDraft, emptyDraft, mentionAt } from "./CaptureModal.tsx";
-import { PR_TARGETS, SettingsFooter, settingsRows, SettingsView } from "./SettingsView.tsx";
+import { BROWSER_SPLITS, PR_TARGETS, SettingsFooter, settingsRows, SettingsView } from "./SettingsView.tsx";
 import { briefCutoff, type TodayData, type TodayRow, todayRows, todaySummary, TodayView } from "./TodayView.tsx";
 
 type Tab = "issues" | "backlog" | "sessions" | "today" | "log" | "stats" | "settings";
@@ -675,6 +675,7 @@ export function App({ config: initialConfig }: { config: Config }) {
       const blockId = await rex.splitRun(sessionId, anchor, "pr", [bin, "open", url]);
       // Splitting beside alto keeps alto's tab in front; an agent's tab has to be brought forward.
       if (agent?.block) await rex.jumpTo(sessionId, agent.windowId, blockId);
+      if (config.zoomBrowser) await rex.zoom(sessionId, blockId);
       return warning;
     });
   };
@@ -687,7 +688,13 @@ export function App({ config: initialConfig }: { config: Config }) {
     const n = row.options.length;
     const i = row.selected < 0 ? 0 : (row.selected + delta + n) % n;
     const patch =
-      row.id === "agent" ? { agentCommand: AGENTS[i]!.command } : row.id === "pr" ? { prTarget: PR_TARGETS[i]!.id } : { autoOpenReview: i === 1 };
+      row.id === "agent"
+        ? { agentCommand: AGENTS[i]!.command }
+        : row.id === "pr"
+          ? { prTarget: PR_TARGETS[i]!.id }
+          : row.id === "zoom"
+            ? { zoomBrowser: BROWSER_SPLITS[i]!.zoom }
+            : { autoOpenReview: i === 1 };
     // Turning auto-open on shouldn't open every PR that's already up; only ones that appear from now on.
     if (row.id === "review" && i === 1) seedOpenedReviews(issues);
     try {

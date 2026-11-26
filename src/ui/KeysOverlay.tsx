@@ -122,9 +122,11 @@ export const KEY_SECTIONS: Section[] = [
     keys: [
       ["cmd+shift+i", "open issue"],
       ["cmd+shift+r", "open PR"],
+      ["cmd+shift+option+r", "PR split, other zoom"],
       ["cmd+shift+e", "open worktree in editor"],
       ["cmd+shift+g", "lazygit in a split"],
       ["cmd+shift+option+g", "lazygit popup"],
+      ["cmd+shift+b", "preview in a split"],
       ["cmd+shift+m", "merge PR"],
       ["cmd+shift+x", "close agent, remove worktree"],
     ],

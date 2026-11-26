@@ -46,6 +46,8 @@ export type Config = {
   prTarget: PrTarget;
   /** When a launched issue's PR syncs to Linear, open its review page in a terminal-browser split beside the agent, once per PR */
   autoOpenReview: boolean;
+  /** terminal-browser splits (the PR with prTarget "terminal", the worktree preview) open maximized; cmd+shift+option+r opens the PR the other way */
+  zoomBrowser: boolean;
   /** Close an agent's pane (or its tab) once its issue is Done or Canceled */
   autoCloseDone: boolean;
   /** Status icon before each group title (In Progress, Working…); false for a more minimal view */
@@ -78,6 +80,7 @@ const DEFAULT_CONFIG: Config = {
   agentCommand: "claude {prompt}",
   prTarget: "github",
   autoOpenReview: false,
+  zoomBrowser: false,
   autoCloseDone: true,
   groupIcons: true,
   subIssuesOnly: false,

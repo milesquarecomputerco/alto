@@ -37,7 +37,7 @@ Or run `alto init` after `npm install` and the symlink (it also opens on first l
 
 `alto doctor` runs the same prerequisite checks plus a Linear connection check (an API key gets one live call), prints the fix for anything missing, and exits 1 when a required one fails.
 
-Optional: show the issue ID, its Linear status and these keys in an agent's Claude Code status line (`SIDE-35 · In Progress · ⌘⇧ i issue · r PR · e editor · g lazygit · m merge · x close`). Link the helper, then call it from your status line script with the session ID from its stdin:
+Optional: show the issue ID, its Linear status and these keys in an agent's Claude Code status line (`SIDE-35 · In Progress · ⌘⇧ i issue · r PR · e editor · g lazygit · b preview · m merge · x close`). Link the helper, then call it from your status line script with the session ID from its stdin:
 
 ```sh
 ln -s "$PWD/bin/alto-statusline" ~/.local/bin/alto-statusline
@@ -97,6 +97,8 @@ It stays on until the Rex server restarts. Run `rex server tailscale on` again a
 | `cmd+shift+m` | (in an agent pane) merge its PR, after showing it and asking y/N | |
 | `cmd+shift+x` | (in an agent pane) close and clean up, like `X`, after a y/N | |
 | `cmd+shift+option+g` | (in an agent pane) lazygit in a popup | |
+| `cmd+shift+option+r` | (in an agent pane) its PR in a terminal-browser split, the other way from **Browser splits**: maximized by default, beside the agent when that's set to Maximized | |
+| `cmd+shift+b` | (in an agent pane) its worktree's running preview in [terminal-browser](docs/terminal-browser.md), split beside it; `ctrl+g` there sends a picked element to the agent | |
 
 ## Launching
 
@@ -177,6 +179,7 @@ Tab 7 changes a few options in place; each change is saved to `config.json` righ
 - **Default agent:** Claude Code (`claude`), Codex (`codex`), Pi (`pi`) or OpenCode (`opencode --prompt`). Sets `agentCommand`; any other command shows as Custom. Resume and pane status only work with Claude Code.
 - **Open PRs in:** GitHub, Linear's review page (`"prTarget": "linear"`), or Linear's review page in a [terminal-browser](https://github.com/zenbu-labs/terminal-browser) split beside the issue's agent (`"prTarget": "terminal"`; beside alto when there's no agent). Applies to `O` and PR rows in Today. A PR Linear hasn't synced opens on GitHub. `cmd+shift+r` in Rex opens GitHub, or with `terminal`, the split.
 - **Auto-open review:** off by default (`"autoOpenReview": true`). When an agent's issue gets a PR and Linear has synced it, alto opens Linear's review page in a terminal-browser split beside the agent, without taking focus. Once per PR, recorded in `state.json`; PRs already up when you turn it on are skipped.
+- **Browser splits:** Beside agent, or Maximized over the tab (`"zoomBrowser": true`; Rex's zoom toggles it back). Applies to the PR with Terminal browser and to `cmd+shift+b`'s preview.
 
 ## Linear sign-in
 

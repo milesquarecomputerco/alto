@@ -85,6 +85,17 @@ async function closeCommand(args: string[]) {
   console.log(await closeIssue(config, tree, id, agent?.blockId, w));
 }
 
+/** `alto preview <worktree>`: print the worktree's running preview URL. Rex's cmd+shift+b opens it beside the agent. */
+async function previewCommand(args: string[]) {
+  const { previewUrl } = await import("./preview.ts");
+  const worktree = args[0];
+  if (!worktree) return console.error("Usage: alto preview <worktree path>");
+  const url = await previewUrl(loadConfig(), worktree);
+  if (url) return console.log(url);
+  process.exitCode = 1;
+  console.error("No preview running in this worktree. Start its dev server with portless (`portless run next dev`) first.");
+}
+
 /** The setup screen; true once it wrote the config. */
 async function initCommand(): Promise<boolean> {
   const { InitView } = await import("./ui/InitView.tsx");
@@ -114,6 +125,7 @@ else if (process.argv[2] === "close") await closeCommand(process.argv.slice(3)).
     process.exitCode = 1;
     console.error(e.message);
   });
+else if (process.argv[2] === "preview") await previewCommand(process.argv.slice(3));
 // For Rex's cmd+shift+r: prints a GitHub PR's Linear review page, or nothing when Linear hasn't synced it.
 else if (process.argv[2] === "review-url") {
   const { linearReviewUrl } = await import("./linear.ts");

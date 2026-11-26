@@ -8,6 +8,11 @@ export const PR_TARGETS: { id: PrTarget; label: string }[] = [
   { id: "terminal", label: "Terminal browser" },
 ];
 
+export const BROWSER_SPLITS = [
+  { zoom: false, label: "Beside agent" },
+  { zoom: true, label: "Maximized" },
+];
+
 const PR_HELP: Record<PrTarget, string> = {
   github: "O and PR rows open the PR on GitHub",
   linear: "O and PR rows open Linear's review page; GitHub when Linear hasn't synced the PR",
@@ -15,7 +20,7 @@ const PR_HELP: Record<PrTarget, string> = {
 };
 
 export type SettingRow = {
-  id: "agent" | "pr" | "review";
+  id: "agent" | "pr" | "review" | "zoom";
   label: string;
   options: string[];
   /** Index into options; -1 when the config holds a value no option matches (a custom agentCommand). */
@@ -48,6 +53,13 @@ export function settingsRows(config: Config): SettingRow[] {
       help: prHelp,
     },
     { id: "review", label: "Auto-open review", options: ["Off", "On"], selected: config.autoOpenReview ? 1 : 0, help: reviewHelp },
+    {
+      id: "zoom",
+      label: "Browser splits",
+      options: BROWSER_SPLITS.map((s) => s.label),
+      selected: config.zoomBrowser ? 1 : 0,
+      help: [{ text: "How the PR (with Terminal browser) and cmd+shift+b's preview open. cmd+shift+option+r opens the PR the other way" }],
+    },
   ];
 }
 

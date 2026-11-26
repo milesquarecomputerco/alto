@@ -33,7 +33,7 @@ Two ways to trigger it:
 
 ## Other uses
 
-- **`prTarget: "terminal"`:** a third setting beside GitHub and Linear. `O`, PR rows and `cmd+shift+r` open the page in a split instead of the system browser.
+- **PR in a split:** built. `prTarget: "terminal"` (SIDE-174) opens it beside the agent from `O`, PR rows and `cmd+shift+r`; `"zoomBrowser": true` maximizes these splits; `cmd+shift+option+r` opens the PR the other way.
 - **Worktree previews:** open the issue's portless preview URL beside the agent; `ctrl+g` sends a broken element straight to it.
 - **Agent self-check:** with `action`, the agent can snapshot its own preview and click through the change before opening the PR.
 
