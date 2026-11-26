@@ -1,0 +1,350 @@
+#!/usr/bin/env node
+// Zooms a screen recording into each action, like Screen Studio: finds where the screen changes, then eases in, holds and eases out.
+// With a key log from scripts/record (<name>.keys.jsonl, or --keys), it zooms only on changes that follow a keypress and shows the keys.
+// Usage: scripts/autozoom <video> [--keys <file>] [--no-badges] [--area x,y,w,h] [--ignore x,y,w,h]... [--zoom <max>] [--hold <s>] [-o <out.mp4>] [--check]
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+const EASE = 0.6; // seconds to zoom in, out, or pan
+const SAMPLE_FPS = 10; // detection frame rate
+const SAMPLE_W = 480; // detection width; height follows the aspect ratio
+const THRESHOLD = 24; // grey-level change that counts as a changed pixel
+const MIN_SHARE = 0.0003; // smaller changes (a blinking cursor) aren't actions
+const MAX_SHARE = 0.5; // bigger ones (switching tabs, scrolling) zoom out instead
+const MIN_ZOOM = 1.3; // a smaller zoom just looks like a wobble, so zoom out instead
+const NOISY = 0.05; // pixels changing in more than this share of frames (spinners, clocks) are ignored
+const GROUP_S = 0.4; // changes this close together are one action
+const SETTLE_S = 0.5; // an action's area is everything that changes this long after it starts
+const BAND_GAP = 6; // unchanged sample rows that split an action's changes into separate bands (about a terminal line)
+const SMALL = 0.15; // bands shorter than this share of the frame height can be chrome
+const CHROME = 0.3;
+const STAGE = 0.3; // columns and rows changing on this share of actions make up the app being recorded // a band changing in the same place on this share of actions is chrome, not the action
+const DWELL = 1.5; // skip a zoom in that would have to zoom back out sooner than this
+const BADGE_GAP = 1.0; // keys closer than this share a badge
+const BADGE_S = 1.2; // how long a badge stays after its last key
+const FADE_S = 0.15;
+const PAD = 0.02; // margin around the changed area, as a share of the frame width
+
+const argv = process.argv.slice(2);
+const opt = (name) => {
+  const i = argv.indexOf(name);
+  return i < 0 ? undefined : argv.splice(i, 2)[1];
+};
+const opts = (name) => {
+  const all = [];
+  for (let v; (v = opt(name)) !== undefined; ) all.push(v.split(",").map(Number));
+  return all;
+};
+const flag = (name) => (argv.includes(name) ? (argv.splice(argv.indexOf(name), 1), true) : false);
+const out = opt("-o");
+const areaArg = opt("--area");
+const ignore = opts("--ignore");
+const maxZoom = Number(opt("--zoom") ?? 2.2);
+const hold = Number(opt("--hold") ?? 2.5);
+const keysArg = opt("--keys");
+const noBadges = flag("--no-badges");
+const check = flag("--check");
+const [video] = argv;
+if (!video) {
+  console.error("Usage: scripts/autozoom <video> [--keys <file>] [--no-badges] [--area x,y,w,h] [--ignore x,y,w,h]... [--zoom <max>] [--hold <s>] [-o <out.mp4>] [--check]");
+  process.exit(1);
+}
+// scripts/record writes <name>.keys.jsonl beside <name>.mov.
+const keyLog = keysArg ?? [video.replace(/\.\w+$/, ".keys.jsonl")].find(existsSync);
+
+const probe = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,avg_frame_rate:format=duration", "-of", "json", video], { encoding: "utf8" }));
+const { width: W, height: H, avg_frame_rate } = probe.streams[0];
+const [fn, fd] = avg_frame_rate.split("/").map(Number);
+const fps = fn / (fd || 1);
+const duration = Number(probe.format.duration);
+const aspect = W / H;
+
+// Detection: small greyscale frames, diffed one to the next.
+const sw = SAMPLE_W, sh = Math.round((SAMPLE_W / aspect) / 2) * 2, scale = W / sw;
+const raw = spawnSync("ffmpeg", ["-v", "error", "-i", video, "-vf", `fps=${SAMPLE_FPS},scale=${sw}:${sh},format=gray`, "-f", "rawvideo", "-"], { maxBuffer: 2 ** 32 }).stdout;
+const n = sw * sh, frames = Math.floor(raw.length / n);
+// Only look inside --area, and never inside --ignore boxes (video pixels).
+const watch = new Uint8Array(n).fill(areaArg ? 0 : 1);
+const mark = ([x, y, w, h], v) => {
+  for (let j = Math.max(0, Math.floor(y / scale)); j < Math.min(sh, Math.ceil((y + h) / scale)); j++)
+    for (let i = Math.max(0, Math.floor(x / scale)); i < Math.min(sw, Math.ceil((x + w) / scale)); i++) watch[j * sw + i] = v;
+};
+if (areaArg) mark(areaArg.split(",").map(Number), 1);
+for (const box of ignore) mark(box, 0);
+
+const changes = [];
+const counts = new Uint16Array(n);
+for (let f = 1; f < frames; f++) {
+  const a = raw.subarray((f - 1) * n, f * n), b = raw.subarray(f * n, (f + 1) * n);
+  const px = [];
+  for (let i = 0; i < n; i++) if (watch[i] && Math.abs(a[i] - b[i]) > THRESHOLD) px.push(i), counts[i]++;
+  changes.push({ t: f / SAMPLE_FPS, px });
+}
+// Pixels that change all the time are noise, not actions.
+const noisy = (i) => counts[i] > Math.max(3, NOISY * frames);
+const frameBox = (px) => {
+  let x0 = sw, y0 = sh, x1 = -1, y1 = -1, k = 0;
+  for (const i of px) {
+    if (noisy(i)) continue;
+    const x = i % sw, y = (i / sw) | 0;
+    x0 = Math.min(x0, x), x1 = Math.max(x1, x), y0 = Math.min(y0, y), y1 = Math.max(y1, y), k++;
+  }
+  return k < MIN_SHARE * n ? null : { k, box: [x0, y0, x1 + 1, y1 + 1] };
+};
+const union = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+
+// Actions: runs of changing frames; the area is what changed in the first SETTLE_S of each.
+const actions = [];
+let cur = null;
+for (const { t, px } of changes) {
+  if (!frameBox(px)) continue;
+  const kept = px.filter((i) => !noisy(i));
+  if (cur && t - cur.last <= GROUP_S) {
+    cur.last = t;
+    if (t - cur.t <= SETTLE_S) cur.px.push(...kept);
+    continue;
+  }
+  cur = { t: t - 1 / SAMPLE_FPS, last: t, px: kept };
+  actions.push(cur);
+}
+
+/** Splits changed pixels into horizontal bands [x0, y0, x1, y1] separated by unchanged rows: a moved highlight, a footer, a new panel. */
+function bands(px) {
+  const lo = new Int32Array(sh).fill(sw), hi = new Int32Array(sh).fill(-1);
+  for (const i of px) {
+    const x = i % sw, y = (i / sw) | 0;
+    lo[y] = Math.min(lo[y], x), hi[y] = Math.max(hi[y], x);
+  }
+  const out = [];
+  let b = null, gap = 0;
+  for (let y = 0; y < sh; y++) {
+    if (hi[y] < 0) {
+      if (b && ++gap > BAND_GAP) out.push(b), (b = null);
+      continue;
+    }
+    gap = 0;
+    if (b) (b[0] = Math.min(b[0], lo[y])), (b[2] = Math.max(b[2], hi[y] + 1)), (b[3] = y + 1);
+    else b = [lo[y], y, hi[y] + 1, y + 1];
+  }
+  if (b) out.push(b);
+  // Specks (a menu bar clock ticking over) aren't part of the action.
+  return out.filter(([x0, y0, x1, y1]) => (x1 - x0) * (y1 - y0) >= MIN_SHARE * n);
+}
+const small = (b) => b[3] - b[1] < SMALL * sh;
+/** Band a sits mostly inside b's rows, and they share columns. */
+const within = (a, b) => Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 0.5 * (a[3] - a[1]) && Math.min(a[2], b[2]) > Math.max(a[0], b[0]);
+// A band that changes in the same place on many actions is UI chrome (a footer or status line that follows the selection),
+// so each action zooms on its other bands.
+for (const a of actions) a.bands = bands(a.px);
+// Only small bands can be chrome; a big one is the screen changing (a new view), which is content.
+const chrome = (band) => small(band) && actions.filter((a) => a.bands.some((o) => small(o) && within(band, o))).length >= Math.max(3, CHROME * actions.length);
+for (const a of actions) {
+  const own = a.bands.filter((b) => !chrome(b));
+  const use = own.length ? own : a.bands;
+  a.box = use.length ? use.reduce(union) : null;
+}
+// Nothing left but specks: not an action.
+actions.splice(0, actions.length, ...actions.filter((a) => a.box));
+
+// With a key log, only changes that follow a keypress are actions: an agent finishing or a popup fading isn't.
+// The log's clock and the video's differ by however long the recorder took to start, so find the offset
+// that lines up the most keys with changes.
+let presses = [], recorded = null;
+if (keyLog) {
+  const lines = readFileSync(keyLog, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  const head = lines[0];
+  recorded = lines.find((l) => l.window);
+  presses = lines.filter((l) => l.key).map((k) => ({ t: (k.t - head.start) / 1000, key: k.key }));
+  const follows = (a, k, shift, late = 0.8) => a.t >= k.t + shift - 0.15 && a.t <= k.t + shift + late;
+  // A redraw lands within a few frames of its key, so the right offset lines keys up tightly.
+  let best = { shift: 0, hits: -1, lag: Infinity };
+  for (let shift = -4; shift <= 2; shift += 0.05) {
+    const lags = presses.flatMap((k) => actions.filter((a) => follows(a, k, shift, 0.35)).map((a) => Math.abs(a.t - k.t - shift)).slice(0, 1));
+    const lag = lags.reduce((x, y) => x + y, 0);
+    if (lags.length > best.hits || (lags.length === best.hits && lag < best.lag)) best = { shift, hits: lags.length, lag };
+  }
+  for (const k of presses) k.t += best.shift;
+  actions.splice(0, actions.length, ...actions.filter((a) => presses.some((k) => follows(a, k, 0))));
+  console.log(`${presses.length} keys, offset ${best.shift.toFixed(2)}s, ${best.hits} matched a change`);
+}
+
+// The stage is the app: the columns and rows that change on many actions. A one-off change (a new sidebar entry,
+// a notification) doesn't stretch it. The crop stays inside it, and big changes rest on it instead of the whole screen.
+function stageOf() {
+  if (actions.length < 3) return [0, 0, W, H];
+  const cols = new Uint16Array(sw), rows = new Uint16Array(sh);
+  for (const a of actions) {
+    const c = new Uint8Array(sw), r = new Uint8Array(sh);
+    for (const i of a.px) (c[i % sw] = 1), (r[(i / sw) | 0] = 1);
+    c.forEach((v, i) => (cols[i] += v)), r.forEach((v, i) => (rows[i] += v));
+  }
+  const min = Math.max(2, STAGE * actions.length);
+  const span = (counts) => [counts.findIndex((v) => v >= min), counts.findLastIndex((v) => v >= min) + 1];
+  const [x0, x1] = span(cols), [y0, y1] = span(rows);
+  return x0 < 0 || y0 < 0 ? [0, 0, W, H] : [x0 * scale, y0 * scale, x1 * scale, y1 * scale];
+}
+// scripts/record notes the front window (in screen points) when recording starts; that's the app, exactly.
+const stage = areaArg
+  ? (([x, y, w, h]) => [x, y, x + w, y + h])(areaArg.split(",").map(Number))
+  : recorded?.window
+    ? recorded.window.map((v) => v * (W / recorded.screen[0]))
+    : stageOf();
+
+let REST_W = W;
+/** The zoom box [cx, cy, w] around a sample-space box, at the video's aspect ratio and inside the frame; null when too big to zoom. */
+function zoomFor([x0, y0, x1, y1]) {
+  if ((x1 - x0) * (y1 - y0) > MAX_SHARE * n) return null;
+  const pad = PAD * W;
+  const bw = (x1 - x0) * scale + 2 * pad, bh = (y1 - y0) * scale + 2 * pad;
+  const w = Math.min(W, Math.max(bw, bh * aspect, W / maxZoom));
+  if (REST_W / w < MIN_ZOOM) return null;
+  const h = w / aspect;
+  /** Centers on the action, within the stage when the crop fits it, else on the stage. */
+  const fit = (c, size, lo, hi, max) => {
+    const inStage = hi - lo >= size ? Math.min(hi - size / 2, Math.max(lo + size / 2, c)) : (lo + hi) / 2;
+    return Math.min(max - size / 2, Math.max(size / 2, inStage));
+  };
+  return [fit(((x0 + x1) / 2) * scale, w, stage[0], stage[2], W), fit(((y0 + y1) / 2) * scale, h, stage[1], stage[3], H), w];
+}
+/** The action's area sits well inside the view, so the camera can stay put. */
+function inView([x0, y0, x1, y1], [cx, cy, w]) {
+  const h = w / aspect, m = 0.08 * w;
+  return x0 * scale >= cx - w / 2 + m && x1 * scale <= cx + w / 2 - m && y0 * scale >= cy - h / 2 + m && y1 * scale <= cy + h / 2 - m;
+}
+
+/** The resting view: the stage, framed at the video's aspect ratio. Big changes return here instead of the whole screen. */
+const REST = (() => {
+  const [x0, y0, x1, y1] = stage, m = PAD * W;
+  const w = Math.min(W, Math.max(x1 - x0 + 2 * m, (y1 - y0 + 2 * m) * aspect));
+  const h = w / aspect;
+  return [Math.min(W - w / 2, Math.max(w / 2, (x0 + x1) / 2)), Math.min(H - h / 2, Math.max(h / 2, (y0 + y1) / 2)), w];
+})();
+const FULL = REST;
+REST_W = REST[2];
+// Keyframes [time, box]. Zoom in when an action starts; while the next ones land inside the view, stay put;
+// pan when one doesn't; zoom out after `hold` seconds without one, or when the whole screen changes.
+const keys = [[0, FULL]];
+let view = null, lastT = 0;
+const at = (t, box) => keys.push([Math.max(keys.at(-1)[0], t), box]);
+const zoomOut = (by = Infinity) => {
+  if (!view) return;
+  const end = Math.max(lastT, Math.min(lastT + hold, by - EASE));
+  at(end, view), at(end + EASE, FULL), (view = null);
+};
+for (const [i, a] of actions.entries()) {
+  const z = zoomFor(a.box);
+  if (!z) {
+    zoomOut(a.t);
+    continue;
+  }
+  // Looking ahead: a zoom that a whole-screen change would undo within DWELL seconds is just a flicker.
+  if (!view && actions.slice(i + 1).some((b) => b.t - a.t < DWELL && !zoomFor(b.box))) continue;
+  if (view && a.t - lastT > hold) zoomOut();
+  if (view && inView(a.box, view)) {
+    lastT = a.t;
+    continue;
+  }
+  at(a.t - 0.1, view ?? FULL), at(a.t - 0.1 + EASE, z);
+  view = z, lastT = a.t;
+}
+zoomOut();
+
+const ease = (x) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
+function boxAt(t) {
+  const j = keys.findIndex(([kt]) => kt > t);
+  if (j < 0) return keys.at(-1)[1];
+  if (j === 0) return keys[0][1];
+  const [t0, a] = keys[j - 1], [t1, b] = keys[j];
+  const k = t1 > t0 ? ease((t - t0) / (t1 - t0)) : 1;
+  return a.map((v, i) => v + (b[i] - v) * k);
+}
+
+const even = (v) => Math.max(2, Math.round(v / 2) * 2);
+function crop([cx, cy, w]) {
+  const cw = even(Math.min(W, w)), ch = even(Math.min(H, cw / aspect));
+  return [cw, ch, Math.round(Math.min(W - cw, Math.max(0, cx - cw / 2))), Math.round(Math.min(H - ch, Math.max(0, cy - ch / 2)))];
+}
+
+for (const a of actions) console.log(`${a.t.toFixed(1).padStart(6)}s  ${zoomFor(a.box) ? "zoom" : "whole app"}`);
+if (!actions.length) console.error("No actions found. Try --area to point at the part of the screen that matters.");
+
+if (check) {
+  // One frame per action with the changed area (cyan) and the zoom box (red), to tune options before a full render.
+  const base = out?.replace(/\.\w+$/, "") ?? video.replace(/\.\w+$/, "");
+  for (const [i, a] of actions.entries()) {
+    const [x0, y0, x1, y1] = a.box.map((v) => Math.round(v * scale));
+    const z = zoomFor(a.box);
+    const draw = [`drawbox=${x0}:${y0}:${x1 - x0}:${y1 - y0}:color=cyan:t=4`];
+    if (z) {
+      const [w, h, x, y] = crop(z);
+      draw.push(`drawbox=${x}:${y}:${w}:${h}:color=red:t=6`);
+    }
+    const png = `${base}.check-${i + 1}.png`;
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-ss", String(a.t + SETTLE_S), "-i", video, "-frames:v", "1", "-vf", draw.join(","), png]);
+    console.log(png);
+  }
+  process.exit(0);
+}
+
+// One crop per frame, sent with sendcmd; scale brings each back to full size.
+const lines = [];
+let last = "";
+for (let i = 0; i / fps <= duration; i++) {
+  const [w, h, x, y] = crop(boxAt(i / fps));
+  const cmd = `crop w ${w}, crop h ${h}, crop x ${x}, crop y ${y}`;
+  if (cmd !== last) lines.push(`${(i / fps).toFixed(4)} ${cmd};`);
+  last = cmd;
+}
+const tmp = join(tmpdir(), `autozoom-${process.pid}`);
+mkdirSync(tmp, { recursive: true });
+const cmds = join(tmp, "crop.txt");
+writeFileSync(cmds, lines.join("\n") + "\n");
+
+// Keystroke badges, drawn after the zoom so they stay on screen. Keys pressed close together share a badge,
+// and a repeated key shows a count (j ×3).
+const runs = [];
+for (const k of presses) {
+  const run = runs.at(-1);
+  if (run && k.t - run.at(-1).t < BADGE_GAP) run.push(k);
+  else runs.push([k]);
+}
+function text(keys) {
+  // One key pressed over and over shows a count (j ×3). Typed characters read as a word (/autozoom); other keys get spaces.
+  if (keys.length > 1 && keys.every((k) => k.key === keys[0].key)) return `${keys[0].key} ×${keys.length}`;
+  const typed = (key) => /^[\x21-\x7e]$/.test(key);
+  return keys.slice(-12).reduce((s, { key }, i, all) => s + (i && !(typed(key) && typed(all[i - 1].key)) ? "  " : "") + key, "");
+}
+// One segment per key: its run's text so far, until the next key or BADGE_S after the last. Badges fade in when
+// a run starts and out when it ends, and change in place in between.
+const segments = (noBadges ? [] : runs).flatMap((run) =>
+  run.map((k, i) => ({ text: text(run.slice(0, i + 1)), from: k.t, to: Math.min(i + 1 < run.length ? run[i + 1].t : k.t + BADGE_S, duration), first: i === 0, last: i === run.length - 1 })),
+).filter((g) => g.to > g.from && g.from >= 0);
+// Badges are drawn natively (SF Pro Rounded, like CleanShot) by scripts/badge.swift, compiled once and cached.
+const pngs = new Map();
+if (segments.length) {
+  const src = join(dirname(new URL(import.meta.url).pathname), "badge.swift");
+  const bin = join(homedir(), ".cache", "alto", "badge");
+  if (!existsSync(bin) || statSync(bin).mtimeMs < statSync(src).mtimeMs) {
+    mkdirSync(dirname(bin), { recursive: true });
+    execFileSync("swiftc", ["-O", src, "-o", bin], { stdio: "inherit" });
+  }
+  [...new Set(segments.map((g) => g.text))].forEach((t, i) => pngs.set(t, join(tmp, `badge-${i}.png`)));
+  const input = [...pngs].map(([t, png]) => `${png}\t${t}`).join("\n") + "\n";
+  execFileSync(bin, [String(Math.round(H * 0.038))], { input });
+}
+const inputs = [], graph = [`[0:v]sendcmd=f=${cmds},crop=${W}:${H}:0:0:exact=1,scale=${W}:${H}:flags=lanczos[v0]`];
+segments.forEach((g, i) => {
+  const d = g.to - g.from;
+  inputs.push("-loop", "1", "-framerate", String(fps), "-t", d.toFixed(3), "-i", pngs.get(g.text));
+  const fades = [g.first && `fade=in:st=0:d=${FADE_S}:alpha=1`, g.last && `fade=out:st=${Math.max(0, d - FADE_S).toFixed(3)}:d=${FADE_S}:alpha=1`].filter(Boolean);
+  graph.push(`[${i + 1}:v]format=rgba,${[...fades, `setpts=PTS-STARTPTS+${g.from.toFixed(3)}/TB`].join(",")}[b${i}]`);
+  graph.push(`[v${i}][b${i}]overlay=x=(W-w)/2:y=H-h-${Math.round(H * 0.06)}:eof_action=pass[v${i + 1}]`);
+});
+const filter = join(tmp, "filter.txt");
+writeFileSync(filter, graph.join(";\n"));
+const dest = out ?? video.replace(/(\.\w+)?$/, ".zoomed.mp4");
+execFileSync("ffmpeg", ["-v", "warning", "-y", "-i", video, ...inputs, "-/filter_complex", filter, "-map", `[v${segments.length}]`, "-map", "0:a?", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "copy", dest], { stdio: "inherit" });
+rmSync(tmp, { recursive: true });
+console.log(dest);

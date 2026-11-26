@@ -298,6 +298,25 @@ Rex's server can join your tailnet as its own device (`rex`), so the Mac doesn't
 
 It stays on until the Rex server restarts. Run `rex server tailscale on` again after that; the node keeps its sign-in. Below 72 columns alto switches to a compact layout: a one-line header, and Issues and Sessions rows show just the ID or pane name, title and agent icon. The footer under the list has the rest.
 
+## Recording videos
+
+`scripts/record` records the screen and the keys you press. `scripts/autozoom` then zooms into each action, like Screen Studio, and shows the keys as badges. Both need ffmpeg; `record` also needs Xcode's command line tools (for `swiftc`) and your terminal allowed under Screen Recording and Input Monitoring.
+
+```sh
+scripts/record demo             # ctrl+c to stop → demo.mov, demo.keys.jsonl
+scripts/autozoom demo.mov --check   # one frame per action: changed area in cyan, zoom in red
+scripts/autozoom demo.mov           # → demo.zoomed.mp4
+```
+
+With the key log, only changes that follow a keypress count, so an agent finishing or a notification doesn't move the camera. A change that fills the screen (a new view, switching tabs) shows the whole window; a local one (moving through a list) zooms in, and the camera stays put while the next actions land in view. The key log holds everything typed while recording, passwords included.
+
+Without a key log, `autozoom` works on any recording by guessing actions from what changes.
+
+- `--no-badges`: zoom without showing keys
+- `--area x,y,w,h`: only look for actions here, in video pixels, and frame it
+- `--ignore x,y,w,h`: skip changes here (repeatable)
+- `--zoom` (max scale, default 2.2), `--hold` (seconds before zooming back out, default 2.5), `-o` (output path)
+
 ## Docs
 
 - [Rex features](docs/rex-features.md): what Rex can automate and what alto uses

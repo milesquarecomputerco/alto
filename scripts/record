@@ -1,0 +1,51 @@
+#!/usr/bin/env node
+// Records the main screen and every key pressed, for scripts/autozoom: <name>.mov and <name>.keys.jsonl.
+// Usage: scripts/record <name> [--seconds <n>]    (ctrl+c stops)
+// The key log holds everything typed while it runs, passwords included; record only what you'd show.
+import { execFileSync, spawn } from "node:child_process";
+import { createWriteStream, existsSync, mkdirSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+
+const argv = process.argv.slice(2);
+const i = argv.indexOf("--seconds");
+const seconds = i < 0 ? undefined : Number(argv.splice(i, 2)[1]);
+const [name] = argv;
+if (!name) {
+  console.error("Usage: scripts/record <name> [--seconds <n>]");
+  process.exit(1);
+}
+
+// The key logger is compiled once and cached.
+const src = join(dirname(new URL(import.meta.url).pathname), "keylog.swift");
+const bin = join(homedir(), ".cache", "alto", "keylog");
+if (!existsSync(bin) || statSync(bin).mtimeMs < statSync(src).mtimeMs) {
+  mkdirSync(dirname(bin), { recursive: true });
+  execFileSync("swiftc", ["-O", src, "-o", bin], { stdio: "inherit" });
+}
+
+// avfoundation numbers screens after the cameras, so find "Capture screen 0" by name.
+const devices = spawn("ffmpeg", ["-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""]);
+let list = "";
+devices.stderr.on("data", (d) => (list += d));
+await new Promise((r) => devices.on("close", r));
+const screen = list.match(/\[(\d+)\] Capture screen 0/)?.[1];
+if (!screen) {
+  console.error("No screen to record. Allow your terminal in System Settings → Privacy & Security → Screen Recording.");
+  process.exit(1);
+}
+
+const keys = createWriteStream(`${name}.keys.jsonl`);
+const logger = spawn(bin, [], { stdio: ["ignore", "pipe", "inherit"] });
+logger.stdout.pipe(keys);
+logger.on("exit", (code) => code === 2 && process.exit(2));
+
+// The first line is when recording started; autozoom fine-tunes it from the video itself.
+keys.write(JSON.stringify({ start: Date.now() }) + "\n");
+const ffmpeg = spawn("ffmpeg", ["-v", "error", "-y", "-f", "avfoundation", "-capture_cursor", "0", "-framerate", "30", "-pixel_format", "nv12", "-i", `${screen}:none`, ...(seconds ? ["-t", String(seconds)] : []), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-pix_fmt", "yuv420p", `${name}.mov`], { stdio: ["pipe", "inherit", "inherit"] });
+console.error(seconds ? `Recording for ${seconds}s…` : "Recording… ctrl+c to stop");
+process.on("SIGINT", () => ffmpeg.stdin.write("q")); // q lets ffmpeg finish the file
+ffmpeg.on("exit", () => {
+  logger.kill();
+  keys.end(() => console.log(`${name}.mov\n${name}.keys.jsonl`));
+});
