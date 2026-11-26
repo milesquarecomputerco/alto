@@ -24,7 +24,7 @@ export async function openNewReviews(agents: Map<string, AgentInfo>, issues: Iss
     if (!review) continue;
     // Recorded first: a failed split isn't retried every poll.
     markReviewOpened(issue.identifier, [pr]);
-    await rex.splitRun(agent.sessionId, agent.block.blockId, "pr", [bin, "open", review], false).catch(() => {});
+    await rex.splitRun(agent.sessionId, agent.block.blockId, rex.PR_PANE, [bin, "open", review], false).catch(() => {});
     opened.push(issue.identifier);
   }
   return opened;

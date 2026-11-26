@@ -49,11 +49,15 @@ async function closeIfFinished(config: Config, agents: Map<string, AgentInfo>, t
   return closed;
 }
 
-/** Closes an agent's tab when it's the tab's only pane; otherwise just the pane, keeping neighbors (e.g. a dev server). */
+/**
+ * Closes an agent's pane and the PR panes beside it. Closes the whole tab when nothing else is in it; otherwise just
+ * those panes, keeping neighbors (e.g. a dev server).
+ */
 export async function closeAgentPane(agent: AgentInfo, tree: rex.RexSession[]) {
   const { sessionId, block } = agent;
   if (!sessionId || !block) return;
   const window = tree.find((s) => s.sessionId === sessionId)?.windows.find((w) => w.windowId === agent.windowId);
-  if (window && window.blocks.length === 1) await rex.closeWindow(sessionId, window.windowId);
-  else await rex.closeBlock(sessionId, block.blockId);
+  const prs = window?.blocks.filter((b) => b.label === rex.PR_PANE && b.blockId !== block.blockId && b.blockId !== rex.currentBlock()) ?? [];
+  if (window && window.blocks.length === 1 + prs.length) return rex.closeWindow(sessionId, window.windowId);
+  for (const b of [block, ...prs]) await rex.closeBlock(sessionId, b.blockId);
 }

@@ -5,7 +5,7 @@ import { type Config, expandHome } from "./config.ts";
 import { teardownWorktree } from "./devservers.ts";
 import { defaultBranch, git } from "./launch.ts";
 import { fetchStateTypes, isFinished } from "./linear.ts";
-import { closeBlock, closeWindow, currentBlock, type RexBlock, type RexSession } from "./rex.ts";
+import { closeBlock, closeWindow, currentBlock, PR_PANE, type RexBlock, type RexSession } from "./rex.ts";
 import { type Launch, markClosed, readState, writeState } from "./state.ts";
 
 const MARKER = "/.claude/worktrees/";
@@ -264,7 +264,7 @@ export function closePrompt(issue: string, agentState: string | undefined, w: Is
 }
 
 /**
- * Manual close: shuts every pane open in the issue's worktree (agent, dev server, lazygit) plus the agent's own pane,
+ * Manual close: shuts every pane open in the issue's worktree (agent, dev server, lazygit) plus the agent's own pane and its PR pane,
  * then removes the worktree, keeping the branch when it has unmerged commits. A tab whose panes all close goes with them.
  * Never touches alto's own pane. The conversation stays resumable: resume rebuilds the worktree.
  */
@@ -274,7 +274,9 @@ export async function closeIssue(config: Config, tree: RexSession[], issue: stri
   let panes = 0;
   for (const s of tree)
     for (const win of s.windows) {
-      const blocks = win.blocks.filter(closing);
+      // A PR pane opened beside the agent goes with it.
+      const hasAgent = win.blocks.some((b) => b.blockId === agentBlock);
+      const blocks = win.blocks.filter((b) => closing(b) || (hasAgent && b.label === PR_PANE && b.blockId !== self));
       if (!blocks.length) continue;
       if (blocks.some((b) => b.blockId === self)) throw new Error(`alto's own pane is in ${issue}'s worktree`);
       if (blocks.length === win.blocks.length) await closeWindow(s.sessionId, win.windowId);

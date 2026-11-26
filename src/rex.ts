@@ -105,6 +105,9 @@ export async function splitBeside(sessionId: string, anchorBlockId: string, labe
   return { sessionId, windowId: info.block.window_id, blockId };
 }
 
+/** Label of the terminal-browser panes alto opens for a PR; they close with the agent pane they sit beside. */
+export const PR_PANE = "pr";
+
 /** Runs argv as a new pane's process, right of the anchor; the pane closes when it exits. Returns the pane's block ID. */
 export async function splitRun(sessionId: string, anchorBlockId: string, label: string, argv: string[], focus = true) {
   const r = await rexJson<Created>(["split", "-s", sessionId, "-b", anchorBlockId, "--label", label, `--focus=${focus}`, "--json", "--", ...argv]);

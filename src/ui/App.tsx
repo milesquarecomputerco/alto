@@ -672,7 +672,7 @@ export function App({ config: initialConfig }: { config: Config }) {
     const anchor = agent?.block?.blockId ?? rex.currentBlock();
     if (!sessionId || !anchor) return void execa("open", [url]);
     void run(label, async () => {
-      const blockId = await rex.splitRun(sessionId, anchor, "pr", [bin, "open", url]);
+      const blockId = await rex.splitRun(sessionId, anchor, rex.PR_PANE, [bin, "open", url]);
       // Splitting beside alto keeps alto's tab in front; an agent's tab has to be brought forward.
       if (agent?.block) await rex.jumpTo(sessionId, agent.windowId, blockId);
       if (config.zoomBrowser) await rex.zoom(sessionId, blockId);
