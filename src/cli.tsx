@@ -95,7 +95,20 @@ async function initCommand(): Promise<boolean> {
   return wrote;
 }
 
+/** `alto doctor`: print each prerequisite and the fix for anything missing; exits 1 when a required one fails. */
+async function doctorCommand() {
+  const { styleText } = await import("node:util");
+  const { linear, runChecks } = await import("./checks.ts");
+  const checks = (await Promise.all([runChecks(), linear()])).flat();
+  for (const c of checks) {
+    const mark = c.ok ? styleText("green", "✓") : c.required ? styleText("red", "✗") : styleText("yellow", "!");
+    console.log(`${mark} ${c.name.padEnd(12)} ${styleText("dim", c.detail)}`);
+  }
+  if (checks.some((c) => !c.ok && c.required)) process.exitCode = 1;
+}
+
 if (process.argv[2] === "init") await initCommand();
+else if (process.argv[2] === "doctor") await doctorCommand();
 else if (process.argv[2] === "log") await logCommand(process.argv.slice(3));
 else if (process.argv[2] === "close") await closeCommand(process.argv.slice(3)).catch((e: Error) => {
     process.exitCode = 1;

@@ -1,5 +1,7 @@
-// Prerequisite checks, shown by `alto init`.
+// Prerequisite checks, shown by `alto init` and `alto doctor`.
+import { AuthenticationLinearError, LinearClient } from "@linear/sdk";
 import { execa } from "execa";
+import { hasLogin } from "./linear-mcp.ts";
 
 export type Check = { name: string; ok: boolean; /** What was found, or how to fix it */ detail: string; /** false → alto still runs without it */ required: boolean };
 
@@ -39,4 +41,22 @@ export async function runChecks(): Promise<Check[]> {
     gh(),
     Promise.resolve(node()),
   ]);
+}
+
+/** `alto doctor` only: `alto init` connects Linear in its own step. An API key gets one `viewer` call. */
+export async function linear(): Promise<Check> {
+  const name = "Linear";
+  const key = process.env.LINEAR_API_KEY;
+  if (!key)
+    return hasLogin()
+      ? { name, ok: true, required: true, detail: "signed in (MCP)" }
+      : { name, ok: false, required: true, detail: "not connected: run `alto login`, or add LINEAR_API_KEY=… to ~/.config/alto/.env" };
+  try {
+    const viewer = await new LinearClient({ apiKey: key }).viewer;
+    return { name, ok: true, required: true, detail: `API key (${viewer.name})` };
+  } catch (e) {
+    return e instanceof AuthenticationLinearError
+      ? { name, ok: false, required: true, detail: "LINEAR_API_KEY was rejected: make a new one (Linear → Settings → Security & access) and put it in ~/.config/alto/.env" }
+      : { name, ok: false, required: true, detail: `couldn't reach Linear: ${(e as Error).message}` };
+  }
 }
