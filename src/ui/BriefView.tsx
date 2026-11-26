@@ -1,7 +1,7 @@
 import { Box, Text } from "ink";
 import { accent } from "./theme.tsx";
 
-type Line = { text: string; style: "h1" | "h2" | "body" | "dek" | "blank"; indent: number };
+type Line = { text: string; style: "h1" | "h2" | "h3" | "body" | "dek" | "blank"; indent: number };
 
 function wrap(text: string, width: number): string[] {
   const out: string[] = [];
@@ -35,6 +35,11 @@ export function briefLines(md: string, width: number): Line[] {
     if (t.startsWith("## ")) {
       if (lines.at(-1)?.style !== "blank") lines.push({ text: "", style: "blank", indent: 0 });
       lines.push({ text: t.slice(3).toUpperCase(), style: "h2", indent: 0 });
+      continue;
+    }
+    if (t.startsWith("### ")) {
+      if (lines.at(-1)?.style !== "blank") lines.push({ text: "", style: "blank", indent: 0 });
+      lines.push({ text: t.slice(4), style: "h3", indent: 0 });
       continue;
     }
     const bullet = /^[-*] /.test(t);
@@ -78,6 +83,10 @@ export function BriefView({ lines, offset, height, status }: Props) {
           </Text>
         ) : l.style === "h2" ? (
           <Text key={i} bold color="gray">
+            {l.text}
+          </Text>
+        ) : l.style === "h3" ? (
+          <Text key={i} bold>
             {l.text}
           </Text>
         ) : l.style === "dek" ? (

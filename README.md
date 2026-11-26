@@ -67,6 +67,7 @@ It stays on until the Rex server restarts. Run `rex server tailscale on` again a
 | `x` | Mark an issue; with any marked, `enter` / `S` / `b` launch them all (`esc` clears) | Close tab or pane, or remove a stale worktree (asks first) |
 | `space` / `e` | Show or hide sub-issues | |
 | `f` | Sub-issues only: list your open sub-issues in place of their parents | |
+| `i` | Issue details: description, sub-issues and comments, without leaving alto (`j`/`k` scroll, `enter` launch, `o` open in Linear, `esc` close) | Same, for the pane's issue |
 | `o` | Open in Linear | |
 | `O` | Open the issue's PR (newest), on GitHub or Linear per Settings | |
 | `P` | Move the issue to another project in its team (or none) | |

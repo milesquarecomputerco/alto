@@ -36,6 +36,7 @@ export const KEY_SECTIONS: Section[] = [
       ["esc", "clear marks or filter"],
       ["space / e", "show or hide sub-issues"],
       ["f", "sub-issues only, without parents"],
+      ["i", "issue details: description, comments"],
       ["o", "open in Linear"],
       ["O", "open PR (GitHub or Linear, per Settings)"],
       ["P", "move to another project"],
@@ -54,6 +55,7 @@ export const KEY_SECTIONS: Section[] = [
     tab: "sessions",
     keys: [
       ["enter", "jump to session, tab, pane"],
+      ["i", "the pane's issue details"],
       ["o", "open local app (linctl), else issue"],
       ["x", "close tab/pane, remove worktree"],
       ["z", "pause or unpause the pane's issue"],
@@ -72,6 +74,7 @@ export const KEY_SECTIONS: Section[] = [
       ["← → / h l", "brief or list"],
       ["enter", "launch/focus issue, open PR"],
       ["S", "launch in a split"],
+      ["i", "issue details"],
       ["o", "open in Linear or GitHub"],
       ["R", "rewrite brief"],
     ],

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { execa } from "execa";
 import { homedir } from "node:os";
 import { AGENTS, CONFIG_PATH, type Config, projectFor, saveConfig } from "../config.ts";
-import { fetchDoneSince, fetchIssues, fetchTeamProjects, fetchTeamStates, isFinished, type Issue, type IssueState, linearReviewUrl, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
+import { fetchDoneSince, fetchIssueDetail, fetchIssues, fetchTeamProjects, fetchTeamStates, isFinished, type Issue, type IssueState, linearReviewUrl, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
 import { closeAgentPane, closeFinishedAgents } from "../autoclose.ts";
 import { type DevServer, devServerFor, fetchDevServers } from "../devservers.ts";
 import { cleanupWorktrees, closeIssue, closePrompt, issueWorktree, removeStaleWorktree, removeWorktrees, type StaleWorktree } from "../cleanup.ts";
@@ -15,6 +15,7 @@ import { METRICS, type StatsGroup, StatsFooter, statsRows, StatsView } from "./S
 import { captureIssues } from "../capture.ts";
 import { type Brief, briefFacts, loadBrief, writeBrief } from "../brief.ts";
 import { BriefView, briefLines } from "./BriefView.tsx";
+import { detailMarkdown } from "./IssueDetail.ts";
 import { runBriefCommands } from "../brief-commands.ts";
 import { catchUp, type Counts, countFacts, countsLine, factsFor, factsHash, factsText, type LogEntry, loadLog, paceFor, type Period, type PeriodKind, periodOf, shiftPeriod, writeLog } from "../log.ts";
 import { claudeSessionFor, fixConflictsPrompt, launch, resume, type LaunchMode } from "../launch.ts";
@@ -34,7 +35,7 @@ import { briefCutoff, type TodayData, type TodayRow, todayRows, todaySummary, To
 type Tab = "issues" | "backlog" | "sessions" | "today" | "log" | "stats" | "settings";
 const TABS: Tab[] = ["issues", "backlog", "sessions", "today", "log", "stats", "settings"];
 const LOG_KINDS: PeriodKind[] = ["day", "week", "month"];
-type Mode = "normal" | "palette" | "filter" | "capture" | "jump" | "confirm" | "keys";
+type Mode = "normal" | "palette" | "filter" | "capture" | "jump" | "confirm" | "keys" | "detail";
 type Flash = { text: string; color: string };
 
 const REX_POLL_MS = 3_000;
@@ -72,6 +73,9 @@ export function App({ config: initialConfig }: { config: Config }) {
   const [keysScroll, setKeysScroll] = useState(0);
   const [keysQuery, setKeysQuery] = useState("");
   const [keysTyping, setKeysTyping] = useState(false);
+  /** The issue shown by `i`; `text` is null while its description and comments load. */
+  const [detail, setDetail] = useState<{ issue: Issue; text: string | null; error?: string } | null>(null);
+  const [detailScroll, setDetailScroll] = useState(0);
   const [issues, setIssues] = useState<Issue[]>([]);
   const [tree, setTree] = useState<rex.RexSession[]>([]);
   const [issueCursor, setIssueCursor] = useState(1);
@@ -635,6 +639,18 @@ export function App({ config: initialConfig }: { config: Config }) {
   };
 
   /** `focus: false` launches in the background and stays on alto. */
+  const showDetail = (issue: Issue) => {
+    setDetail({ issue, text: null });
+    setDetailScroll(0);
+    setMode("detail");
+    // Drop a late reply if another issue was opened meanwhile.
+    const settle = (next: { issue: Issue; text: string | null; error?: string }) => setDetail((cur) => (cur?.issue.id === issue.id ? next : cur));
+    fetchIssueDetail(issue.identifier).then(
+      (d) => settle({ issue, text: detailMarkdown(issue, d) }),
+      (e: Error) => settle({ issue, text: null, error: `Couldn't load ${issue.identifier}: ${e.message}` }),
+    );
+  };
+
   const openIssue = (issue: Issue, mode: LaunchMode, focus = true) => {
     const agent = agents.get(issue.identifier);
     const resuming = resumable(issue);
@@ -854,6 +870,19 @@ export function App({ config: initialConfig }: { config: Config }) {
       return;
     }
 
+    if (mode === "detail") {
+      const max = Math.max(0, detailLines.length - listHeight);
+      const page = Math.max(1, listHeight - 2);
+      if (key.downArrow || input === "j") return setDetailScroll((s) => Math.min(max, s + 1));
+      if (key.upArrow || input === "k") return setDetailScroll((s) => Math.max(0, s - 1));
+      if (input === " " || key.pageDown) return setDetailScroll((s) => Math.min(max, s + page));
+      if (key.pageUp) return setDetailScroll((s) => Math.max(0, s - page));
+      if (input === "o" && detail) return void execa("open", [detail.issue.url]);
+      if (key.return && detail) return (setMode("normal"), setDetail(null), void openIssue(detail.issue, "tab"));
+      if (key.escape || input === "i" || input === "q") return (setMode("normal"), setDetail(null));
+      return;
+    }
+
     if (mode === "capture") {
       if (key.escape) return (setNote(emptyDraft), setMode("normal"));
       const mention = mentionAt(note, captureProjects);
@@ -1011,6 +1040,7 @@ export function App({ config: initialConfig }: { config: Config }) {
       if (!row || row.kind === "group") return;
       if (row.kind === "pr" && (input === "o" || key.return)) return void openPr(row.pr.url);
       if (input === "o" && row.kind === "issue") return void execa("open", [row.issue.url]);
+      if (input === "i" && row.kind === "issue") return showDetail(row.issue);
       if (row.kind === "issue" && key.return) return void openIssue(row.issue, "tab");
       if (row.kind === "issue" && input === "S") return void openIssue(row.issue, "split");
       return;
@@ -1037,6 +1067,7 @@ export function App({ config: initialConfig }: { config: Config }) {
       if (input === "b") return void openIssue(selectedIssue, "tab", false);
       if (input === " " || input === "e") return toggleExpanded();
       if (input === "o") return void execa("open", [selectedIssue.url]);
+      if (input === "i") return showDetail(selectedIssue);
       if (input === "P") return void pickProject(selectedIssue);
       if (input === "s") return void pickStatus(selectedIssue);
       if (input === "z") return togglePause(selectedIssue);
@@ -1090,6 +1121,7 @@ export function App({ config: initialConfig }: { config: Config }) {
       if (input === "z") return togglePause(row.issue);
       if (input === "X") return closeAndClean(row.issue.identifier);
       if (input === "o") return void execa("open", [row.issue.url]);
+      if (input === "i") return showDetail(row.issue);
       return;
     }
     if (row.kind === "worktree") {
@@ -1126,6 +1158,10 @@ export function App({ config: initialConfig }: { config: Config }) {
       if (row.kind === "window") return void jump(row.session.sessionId, row.window.windowId);
       return void jump(row.session.sessionId, row.window.windowId, row.block.blockId);
     }
+    if (input === "i" && row.kind !== "session") {
+      const issue = issueOf(row.kind === "window" ? primaryBlock(row.window) : row.block)?.issue;
+      return issue ? showDetail(issue) : say("No open issue for this pane", "yellow");
+    }
     if (input === "o" && row.kind !== "session") {
       const block = row.kind === "window" ? primaryBlock(row.window) : row.block;
       const dev = devOf(block);
@@ -1155,6 +1191,7 @@ export function App({ config: initialConfig }: { config: Config }) {
   const working = [...agents.values()].filter((a) => a.block?.status?.state === "working").length;
   const blocked = [...agents.values()].filter((a) => a.block?.status?.state === "blocked").length;
   const treeRow = tRows[treeCursor];
+  const detailLines = detail?.text ? briefLines(detail.text, width - 4) : [];
 
   return (
     <Box flexDirection="column" paddingX={1} height={termRows}>
@@ -1213,19 +1250,21 @@ export function App({ config: initialConfig }: { config: Config }) {
                   ? `written ${brief.writtenAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })} · j/k scroll · R rewrite · ←→ list`
                   : "Gathering Linear + GitHub…"
               : today
-                ? `${todaySummary(dRows)} · enter launch · o open · ←→ brief`
+                ? `${todaySummary(dRows)} · enter launch · i details · o open · ←→ brief`
                 : "Loading…"
             : tab === "sessions"
-            ? `${sessionFilter ?? `${tree.length} sessions`} · enter jump · ←→ session · s group · c Claude only · x close · z pause · ? keys`
+            ? `${sessionFilter ?? `${tree.length} sessions`} · enter jump · ←→ session · s group · c Claude only · i details · x close · z pause · ? keys`
             : loading
               ? "Loading Linear…"
               : marked.size
               ? `${marked.size} marked · enter launch all · S split all · b background all · x unmark · esc clear`
-              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · enter launch · / filter · ←→ project · space expand · f subs only · S split · b background · x mark · z pause · o open · O PR · P move · ? keys`
+              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · enter launch · / filter · ←→ project · space expand · f subs only · S split · b background · x mark · z pause · i details · o open · O PR · P move · ? keys`
         }
       />
       <Box flexDirection="column" height={listHeight} marginTop={1}>
-        {mode === "capture" ? (
+        {mode === "detail" && detail ? (
+          <BriefView lines={detailLines} offset={detailScroll} height={listHeight} status={detail.error ?? `Loading ${detail.issue.identifier}…`} />
+        ) : mode === "capture" ? (
           <CaptureModal draft={note} target={captureTarget} projects={captureProjects} cursor={mentionCursor} start={captureStart} width={Math.min(width, 100)} />
         ) : mode === "keys" ? (
           <KeysOverlay tab={tab} width={width} height={listHeight} offset={keysScroll} query={keysQuery} typing={keysTyping} />
@@ -1324,6 +1363,8 @@ export function App({ config: initialConfig }: { config: Config }) {
           </Text>
         ) : mode === "confirm" && confirm ? (
           <Text color="yellow">{confirm.message} y/n</Text>
+        ) : mode === "detail" ? (
+          <Text dimColor wrap="truncate-end">j/k scroll · space page · enter launch · o open in Linear · esc close</Text>
         ) : flash ? (
           <Text color={flash.color}>{flash.text}</Text>
         ) : (
