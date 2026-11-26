@@ -186,7 +186,7 @@ Tab 7 changes a few options in place; each change is saved to `config.json` righ
 - **Auto-open review:** off by default (`"autoOpenReview": true`). When an agent's issue gets a PR and Linear has synced it, alto opens Linear's review page in a terminal-browser split beside the agent, without taking focus. Once per PR, recorded in `state.json`; PRs already up when you turn it on are skipped.
 - **Auto-fix conflicts:** off by default (`"autoFixConflicts": true`). On each Linear poll (every minute) alto checks your open PRs; when one has merge conflicts, it sends the issue's agent the same prompt as `C`, without taking focus. No agent open: it starts one in a background tab. Once per conflict, recorded in `state.json` and cleared when GitHub reads the PR as mergeable again. Skips paused and finished issues, panes not running Claude, and agents waiting on you (retried on the next poll).
 - **Browser splits:** Beside agent, or Maximized over the tab (`"zoomBrowser": true`; Rex's zoom toggles it back). Applies to the PR with Terminal browser, to `cmd+shift+b`'s preview, and to auto-opened reviews unless the agent's tab is the active one in its session.
-- **Demo mode:** off by default (`"demoMode": true`). Issues, Backlog, Sessions, Today, `g` and the `@` picker in quick capture show only projects marked `"demo": true` in `projects`, for recording a walkthrough; with it off they hide those projects. Today shows the list without the brief. Stats, Log and background work (autoclose, cleanup, auto-open review, auto-fix conflicts) still cover every project. See [Walkthrough video](docs/demo-video.md).
+- **Demo mode:** off by default (`"demoMode": true`). Issues, Backlog, Sessions, Today, `g` and the `@` picker in quick capture show only projects marked `"demo": true` in `projects`, for recording a walkthrough; with it off they hide those projects. Today shows the list without the brief. Stats, Log and background work (autoclose, cleanup, auto-open review, auto-fix conflicts) still cover every project. See [Demo videos](docs/demo-video.md).
 
 ## Linear sign-in
 
@@ -324,4 +324,4 @@ Without a key log, `autozoom` works on any recording by guessing actions from wh
 - [Issue sessions](docs/issue-sessions.md): shortcuts from an agent pane, plus worktree previews (portless) and env files
 - [Open-sourcing](docs/open-source.md): what it would take to publish alto
 - [terminal-browser](docs/terminal-browser.md): what a browser in a Rex pane could do for alto
-- [Walkthrough video](docs/demo-video.md): script and a repeatable demo (`npm run demo`)
+- [Demo videos](docs/demo-video.md): walkthrough and short-cut scripts, and a repeatable demo (`npm run demo`)

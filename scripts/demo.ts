@@ -2,46 +2,51 @@
 //
 //   npm run demo -- setup      first time: demo repo + GitHub remote, Linear project, config row, issues
 //   npm run demo -- reset      before each take: cancel leftover issues, close PRs, rewind main, reseed
+//   npm run demo -- serve      during a take: the page at http://localhost:4321, live-reloading as PRs merge
 //   npm run demo -- teardown   cancel demo issues and drop the config row (repo and project are kept)
 //
 // Env: DEMO_TEAM (default SIDE), DEMO_REPO (default ~/Projects/personal/alto-demo).
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createServer, type ServerResponse } from "node:http";
+import { basename, dirname, extname, join, normalize } from "node:path";
 import { LinearClient } from "@linear/sdk";
 import { CONFIG_PATH, expandHome } from "../src/config.ts";
 
 const envFile = join(dirname(CONFIG_PATH), ".env");
 if (existsSync(envFile)) process.loadEnvFile(envFile);
-if (!process.env.LINEAR_API_KEY) throw new Error(`demo needs LINEAR_API_KEY (in ${envFile})`);
 
 const TEAM = process.env.DEMO_TEAM ?? "SIDE";
 const PROJECT = "Alto Demo";
 const SESSION = "Demo";
 const REPO_CONFIG = process.env.DEMO_REPO ?? "~/Projects/personal/alto-demo";
+const PORT = 4321;
 const REPO = expandHome(REPO_CONFIG);
 const SEED_TAG = "demo-seed";
 
 type Seed = { title: string; description: string; label?: string; backlog?: boolean; children?: Seed[] };
 
-const SMALL = "\n\nDemo task: make the smallest change that works.";
+const section = (name: string, what: string) =>
+  `${what}\n\nOnly edit \`sections/${name}.js\` and \`sections/${name}.css\`; other agents are building the other sections at the same time.`;
 
-/** Order matters: Linear lists newest first within a status, so the scene-1 issue is created last. */
+/** Order matters: Linear lists newest first within a status, so the landing page is created last and tops Todo. */
 const SEEDS: Seed[] = [
-  { title: "Play a sound when the timer ends", description: "A short chime so you notice the end of a session in another tab." + SMALL, label: "Feature", backlog: true },
-  { title: "Remember the last timer length", description: "Save the chosen length in localStorage and restore it on load." + SMALL, label: "Improvement", backlog: true },
+  { title: "Translate the site to Spanish", description: "A language switch in the header with a Spanish version of every section.", label: "Feature", backlog: true },
+  { title: "Add a gift subscription option", description: "Let people buy 3 or 6 months for someone else.", label: "Feature", backlog: true },
+  { title: "Add a newsletter signup", description: "An email field above the footer. No backend yet: show a thank-you message on submit.", label: "Feature" },
+  { title: "Fix the stretched logo in the header", description: "The logo is squashed wide. It should keep its proportions.", label: "Bug" },
   {
-    title: "Launch v1",
-    description: "Everything left before sharing Tempo.",
+    title: "Build the Kettle & Comet landing page",
+    description: "Fill in each section of the page. One sub-issue per section, so agents can build them in parallel.",
+    label: "Feature",
     children: [
-      { title: "Add a favicon", description: "An emoji tomato favicon via an inline SVG data URL." + SMALL },
-      { title: "Write the README", description: "What Tempo is and how to open it." + SMALL },
-      { title: "Add Open Graph tags", description: "Title and description for link previews." + SMALL },
+      { title: "Build the hero section", description: section("hero", "Headline, one-line pitch and a Subscribe button that scrolls to #pricing.") },
+      { title: "Build the how-it-works section", description: section("how", "Three steps: pick your roast, we roast to order, it lands every two weeks.") },
+      { title: "Build the pricing section", description: section("pricing", "Three plans as cards: Solo $18, Duo $32, Office $60 per delivery. Highlight Duo.") },
+      { title: "Build the testimonials section", description: section("testimonials", "Three short quotes from made-up customers, with first names only.") },
+      { title: "Build the FAQ section", description: section("faq", "Five questions as expandable <details>: shipping, pausing, grind, cancelling, origins.") },
     ],
   },
-  { title: "Add a keyboard shortcut to start the timer", description: "Space starts and pauses the timer." + SMALL, label: "Feature" },
-  { title: "Show today's date in the header", description: "Under the title, e.g. \"Tuesday, November 25\"." + SMALL, label: "Improvement" },
-  { title: "Add a dark mode toggle", description: "A button in the header that switches to a dark theme and remembers the choice." + SMALL, label: "Feature" },
 ];
 
 // --- Linear -------------------------------------------------------------------------------------
@@ -52,6 +57,7 @@ const gql = async <T>(query: string, vars: Record<string, unknown> = {}): Promis
 type Team = { id: string; states: { nodes: { id: string; type: string; name: string; position: number }[] }; labels: { nodes: { id: string; name: string }[] } };
 
 async function team(): Promise<Team> {
+  if (!process.env.LINEAR_API_KEY) throw new Error(`demo needs LINEAR_API_KEY (in ${envFile})`);
   const r = await gql<{ teams: { nodes: Team[] } }>(
     `query($key: String!) { teams(filter: { key: { eq: $key } }) { nodes { id states { nodes { id type name position } } labels { nodes { id name } } } } }`,
     { key: TEAM },
@@ -111,51 +117,92 @@ async function seedIssues(t: Team, projectId: string) {
 const git = (...args: string[]) => execFileSync("git", args, { cwd: REPO, encoding: "utf8" }).trim();
 const gh = (...args: string[]) => execFileSync("gh", args, { cwd: REPO, encoding: "utf8" }).trim();
 
+const SECTIONS = ["hero", "how", "pricing", "testimonials", "faq"];
+const LABELS: Record<string, string> = { hero: "Hero", how: "How it works", pricing: "Pricing", testimonials: "Testimonials", faq: "FAQ" };
+
+/**
+ * Kettle & Comet, a made-up coffee subscription. Each section is a stub in its own files, already linked from
+ * index.html, so five agents can build five sections without touching the same lines.
+ * Two planted bugs: the logo is stretched (a seeded issue) and the header's Subscribe link points at #pricng
+ * (filed live with quick capture in the video).
+ */
 const SITE: Record<string, string> = {
   "index.html": `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tempo</title>
+  <title>Kettle & Comet</title>
+  <link rel="icon" href="logo.svg">
   <link rel="stylesheet" href="style.css">
+${SECTIONS.map((s) => `  <link rel="stylesheet" href="sections/${s}.css">`).join("\n")}
 </head>
 <body>
-  <header><h1>Tempo</h1></header>
+  <header>
+    <a href="#" class="brand"><img class="logo" src="logo.svg" alt="Kettle & Comet"></a>
+
+    <nav>
+      <a href="#how">How it works</a>
+      <a href="#faq">FAQ</a>
+      <a href="#pricng" class="button">Subscribe</a>
+    </nav>
+  </header>
   <main>
-    <p id="time">25:00</p>
-    <div class="controls">
-      <button id="start">Start</button>
-      <button id="reset">Reset</button>
-    </div>
+${SECTIONS.map((s) => `    <section id="${s}"></section>`).join("\n")}
   </main>
-  <footer>A tiny focus timer.</footer>
+  <footer>Kettle & Comet · Small-batch coffee, every two weeks.</footer>
   <script src="app.js"></script>
+${SECTIONS.map((s) => `  <script src="sections/${s}.js"></script>`).join("\n")}
 </body>
 </html>
 `,
-  "style.css": `body { font-family: system-ui, sans-serif; max-width: 32rem; margin: 4rem auto; text-align: center; color: #1c1c1c; background: #fafaf7; }
-#time { font-size: 5rem; font-variant-numeric: tabular-nums; margin: 2rem 0; }
-button { font: inherit; padding: 0.5rem 1.25rem; border-radius: 0.5rem; border: 1px solid #ccc; background: white; cursor: pointer; }
-footer { margin-top: 4rem; color: #888; font-size: 0.875rem; }
+  "logo.svg": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" preserveAspectRatio="none">
+  <circle cx="24" cy="24" r="22" fill="#2b1d14"/>
+  <path d="M14 20h18v8a9 9 0 0 1-18 0z" fill="#f4e9dc"/>
+  <path d="M32 22h3a3 3 0 0 1 0 6h-3" fill="none" stroke="#f4e9dc" stroke-width="2"/>
+  <circle cx="34" cy="12" r="2.5" fill="#f2a541"/>
+</svg>
 `,
-  "app.js": `const LENGTH = 25 * 60;
-let left = LENGTH, timer = null;
-const time = document.getElementById("time");
-const start = document.getElementById("start");
-const render = () => (time.textContent = \`\${String(Math.floor(left / 60)).padStart(2, "0")}:\${String(left % 60).padStart(2, "0")}\`);
-start.onclick = () => {
-  if (timer) { clearInterval(timer); timer = null; start.textContent = "Start"; return; }
-  timer = setInterval(() => { left = Math.max(0, left - 1); render(); }, 1000);
-  start.textContent = "Pause";
-};
-document.getElementById("reset").onclick = () => { left = LENGTH; render(); };
+  "style.css": `:root {
+  --bg: #fbf7f2;
+  --ink: #2b1d14;
+  --muted: #7a6a5d;
+  --accent: #f2a541;
+  --card: #ffffff;
+  --radius: 14px;
+  font-family: ui-rounded, system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+body { margin: 0; }
+header { display: flex; align-items: center; justify-content: space-between; padding: 1rem 2rem; }
+.logo { width: 160px; height: 44px; display: block; }
+nav { display: flex; gap: 1.5rem; align-items: center; }
+nav a { color: var(--ink); text-decoration: none; }
+.button { background: var(--ink); color: var(--bg) !important; padding: 0.55rem 1.1rem; border-radius: 999px; }
+main { max-width: 64rem; margin: 0 auto; padding: 0 2rem; }
+section { margin: 2rem 0; }
+.placeholder { border: 2px dashed #d9cbbd; border-radius: var(--radius); padding: 3rem; text-align: center; color: var(--muted); }
+footer { text-align: center; color: var(--muted); padding: 3rem 2rem; font-size: 0.875rem; }
 `,
-  "CLAUDE.md": `# Tempo
+  "app.js": `/** Fills a section. Each sections/<name>.js calls this once with its HTML. */
+function section(id, html) {
+  document.getElementById(id).innerHTML = html;
+}
+`,
+  ...Object.fromEntries(
+    SECTIONS.flatMap((s) => [
+      [`sections/${s}.js`, `// ${LABELS[s]}: a stub. Replace the HTML with the real section.\nsection("${s}", \`<div class="placeholder">${LABELS[s]}</div>\`);\n`],
+      [`sections/${s}.css`, `/* ${LABELS[s]} styles. Scope rules under #${s}. */\n`],
+    ]),
+  ),
+  "CLAUDE.md": `# Kettle & Comet
 
-Demo repo for recording alto. A static page: index.html, style.css, app.js. No build, no tests.
+Demo repo for recording alto: a landing page for a made-up coffee subscription. Static: index.html, style.css, app.js, logo.svg, and one \`sections/<name>.js\` + \`.css\` per section. No build, no tests.
 
-- Make the smallest change that works. Don't ask questions; pick a sensible default
+- Make the change and open the PR quickly. Don't ask questions; pick a sensible default
+- A section issue edits only its own \`sections/<name>.js\` and \`.css\`. Other agents build the other sections at the same time
+- Use the colors and radius in style.css's \`:root\`. Warm, simple, generous spacing
 - Commit, push and open the PR as soon as the change is in. Skip screenshots and previews
 `,
   ".claude/settings.json": JSON.stringify(
@@ -174,7 +221,7 @@ function createRepo() {
   }
   git("init", "-b", "main");
   git("add", "-A");
-  git("commit", "-m", "Tempo: a tiny focus timer");
+  git("commit", "-m", "Kettle & Comet: landing page skeleton");
   git("tag", SEED_TAG);
   gh("repo", "create", basename(REPO), "--private", "--source", ".", "--push");
   git("push", "origin", SEED_TAG);
@@ -201,6 +248,51 @@ function resetRepo() {
   console.log("Repo back at the seed commit");
 }
 
+// --- Preview ------------------------------------------------------------------------------------
+
+const TYPES: Record<string, string> = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml" };
+const RELOAD = `<script>new EventSource("/__reload").onmessage = () => location.reload();</script>`;
+
+/**
+ * Serves the demo repo's main checkout on localhost and reloads open pages when it changes. Every few seconds
+ * it fast-forwards main from origin, so each merged PR shows up on the page by itself.
+ */
+function serve() {
+  if (!existsSync(join(REPO, ".git"))) throw new Error(`${REPO} doesn't exist; run setup first`);
+  const clients = new Set<ServerResponse>();
+  createServer((req, res) => {
+    const path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
+    if (path === "/__reload") {
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+      clients.add(res);
+      req.on("close", () => clients.delete(res));
+      return;
+    }
+    const file = normalize(join(REPO, path === "/" ? "index.html" : path));
+    if (!file.startsWith(REPO + "/") || !existsSync(file) || statSync(file).isDirectory()) return res.writeHead(404).end();
+    const type = TYPES[extname(file)] ?? "application/octet-stream";
+    const body = readFileSync(file);
+    res.writeHead(200, { "content-type": type, "cache-control": "no-store" });
+    res.end(type === "text/html" ? body.toString().replace("</body>", `${RELOAD}\n</body>`) : body);
+  }).listen(PORT, () => console.log(`Serving ${REPO} at http://localhost:${PORT} (ctrl+c to stop)`));
+
+  let head = git("rev-parse", "HEAD");
+  setInterval(() => {
+    try {
+      const quiet = { cwd: REPO, stdio: "pipe" } as const;
+      execFileSync("git", ["fetch", "-q", "origin", "main"], quiet);
+      execFileSync("git", ["merge", "-q", "--ff-only", "origin/main"], quiet);
+    } catch {
+      return; // offline, or main isn't checked out: try again next tick
+    }
+    const now = git("rev-parse", "HEAD");
+    if (now === head) return;
+    head = now;
+    console.log(`main → ${git("log", "-1", "--format=%h %s")}`);
+    for (const c of clients) c.write("data: reload\n\n");
+  }, 3000);
+}
+
 // --- Config -------------------------------------------------------------------------------------
 
 /** Edits config.json in place (through its symlink), keeping every other key as written. */
@@ -216,24 +308,28 @@ function setConfigRow(on: boolean) {
 // --- Commands -----------------------------------------------------------------------------------
 
 const cmd = process.argv[2];
-const t = await team();
-if (cmd === "setup") {
+if (cmd === "serve") {
+  serve();
+} else if (cmd === "setup") {
+  const t = await team();
   createRepo();
   const p = (await project(t, true))!;
   setConfigRow(true);
   await cancelOpenIssues(t, p);
   await seedIssues(t, p);
 } else if (cmd === "reset") {
+  const t = await team();
   const p = await project(t, false);
   if (!p) throw new Error(`No Linear project ${PROJECT}; run setup first`);
   await cancelOpenIssues(t, p);
   resetRepo();
   await seedIssues(t, p);
 } else if (cmd === "teardown") {
+  const t = await team();
   const p = await project(t, false);
   if (p) await cancelOpenIssues(t, p);
   setConfigRow(false);
 } else {
-  console.log("usage: npm run demo -- setup | reset | teardown");
+  console.log("usage: npm run demo -- setup | reset | serve | teardown");
   process.exit(1);
 }
