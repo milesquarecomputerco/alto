@@ -251,8 +251,13 @@ export function App({ config: initialConfig }: { config: Config }) {
       const list = fresh;
       if (config.autoCloseDone) await autoClose(() => closeFinishedAgents(config, agentsRef.current, treeRef.current, list));
       if (config.autoOpenReview) {
-        const opened = await openNewReviews(agentsRef.current, list, config.zoomBrowser).catch(() => []);
-        if (opened.length) say(`Opened PR review beside ${opened.join(", ")}`, "green");
+        const { opened, skipped } = await openNewReviews(agentsRef.current, list, config.zoomBrowser).catch(() => ({ opened: [], skipped: [] }));
+        if (opened.length || skipped.length) {
+          say(
+            [opened.length && `Opened PR review beside ${opened.join(", ")}`, skipped.length && `couldn't open PR review for ${skipped.join(", ")}`].filter(Boolean).join(" · "),
+            skipped.length ? "yellow" : "green",
+          );
+        }
       }
       if (config.autoFixConflicts) void autoFixConflicts(list, prs?.filter((p) => !p.mergedAt));
       // Wait for the Rex tree to load: an empty tree would hide panes still open in a worktree.
