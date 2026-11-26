@@ -222,3 +222,4 @@ Every prompt alto sends to Claude is a file in [`prompts/`](prompts): `launch` (
 - [Decisions](docs/decisions.md): what was built and why
 - [Issue sessions](docs/issue-sessions.md): shortcuts from an agent pane, plus worktree previews (portless) and env files
 - [Open-sourcing](docs/open-source.md): what it would take to publish alto
+- [terminal-browser](docs/terminal-browser.md): what a browser in a Rex pane could do for alto
