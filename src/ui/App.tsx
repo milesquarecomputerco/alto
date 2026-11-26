@@ -421,21 +421,28 @@ export function App({ config: initialConfig }: { config: Config }) {
     [config, say, refreshIssues, refreshTree],
   );
   const projectOf = useCallback((i: Issue) => projectFor(config, i.team, i.project)?.session ?? i.project ?? i.team, [config]);
-  // Demo mode: the views below see only demo projects' issues, sessions and PRs. Background work keeps using `issues`.
-  const demoSessions = useMemo(() => (config.demoMode ? new Set(config.projects.filter((p) => p.demo).map((p) => p.session)) : null), [config]);
-  const shownIssues = useMemo(() => (demoSessions ? issues.filter((i) => demoSessions.has(projectOf(i))) : issues), [issues, demoSessions, projectOf]);
+  // The views below see demo projects alone in demo mode, and everything but them otherwise. Background work keeps using `issues`.
+  const shownProject = useMemo(() => {
+    const demos = new Set(config.projects.filter((p) => p.demo).map((p) => p.session));
+    return (project: string) => demos.has(project) === config.demoMode;
+  }, [config]);
+  const shownIssues = useMemo(() => issues.filter((i) => shownProject(projectOf(i))), [issues, shownProject, projectOf]);
   const shownToday = useMemo<TodayData | null>(() => {
-    if (!today || !demoSessions) return today;
-    const done = today.done.filter((i) => demoSessions.has(projectOf(i)));
-    const ids = new Set([...shownIssues.flatMap((i) => [i, ...i.children]), ...done].map((i) => i.identifier));
-    const ours = (p: PR) => !!p.issue && ids.has(p.issue);
-    return { done, open: today.open.filter(ours), merged: today.merged.filter(ours) };
-  }, [today, demoSessions, shownIssues, projectOf]);
-  const shownIds = useMemo(
-    () => new Set([...shownIssues.flatMap((i) => [i, ...i.children]), ...(shownToday?.done ?? [])].map((i) => i.identifier)),
-    [shownIssues, shownToday],
-  );
-  const captureProjects = useMemo(() => config.projects.map((p) => p.session).filter((p) => !demoSessions || demoSessions.has(p)), [config, demoSessions]);
+    if (!today) return today;
+    const byId = new Map([...issues.flatMap((i) => [i, ...i.children]), ...today.done].map((i) => [i.identifier, i]));
+    // A PR whose issue isn't loaded shows outside demo mode only.
+    const ours = (p: PR) => {
+      const i = p.issue && byId.get(p.issue);
+      return i ? shownProject(projectOf(i)) : !config.demoMode;
+    };
+    return { done: today.done.filter((i) => shownProject(projectOf(i))), open: today.open.filter(ours), merged: today.merged.filter(ours) };
+  }, [today, issues, shownProject, projectOf, config.demoMode]);
+  const captureProjects = useMemo(() => config.projects.map((p) => p.session).filter(shownProject), [config, shownProject]);
+  // Header counts: agents in shown sessions.
+  const shownAgents = useMemo(() => {
+    const sessions = new Set(tree.filter((s) => shownProject(s.label)).map((s) => s.sessionId));
+    return [...agents.values()].filter((a) => !!a.sessionId && sessions.has(a.sessionId));
+  }, [tree, agents, shownProject]);
   const tabIssues = useMemo(
     // Sub-issues only: each one lands in the tab of its own status, not its parent's.
     () => (subsOnly ? subIssuesOnly(shownIssues, paused) : shownIssues).filter((i) => (tab === "backlog" ? i.state.type === "backlog" : i.state.type !== "backlog")),
@@ -474,7 +481,8 @@ export function App({ config: initialConfig }: { config: Config }) {
     try {
       await catchingUp.current;
       const yesterday = loadLog(shiftPeriod(periodOf("day"), -1));
-      const facts = briefFacts(issues, today, agents, projectOf, config, await runBriefCommands(config));
+      // Written from what Today shows (never demo projects: the brief is hidden in demo mode).
+      const facts = briefFacts(shownIssues, shownToday ?? today, agents, projectOf, config, await runBriefCommands(config));
       setBrief(await writeBrief(yesterday ? `${facts}\n\n## Yesterday's log (context; don't repeat it)\n${yesterday.text}` : facts, config));
       setBriefScroll(0);
     } catch (e) {
@@ -483,7 +491,7 @@ export function App({ config: initialConfig }: { config: Config }) {
       writing.current = false;
       setBriefWriting(false);
     }
-  }, [today, issues, agents, projectOf, config, say]);
+  }, [today, shownToday, shownIssues, agents, projectOf, config, say]);
 
   // First visit of the day writes the brief once both Linear and GitHub data are in; after that it's cached.
   useEffect(() => {
@@ -537,7 +545,7 @@ export function App({ config: initialConfig }: { config: Config }) {
   }, [tab, logPeriod, loadPeriodLog]);
 
   // Chips skip sessions that only hold alto itself (e.g. Command Center).
-  const shownTree = useMemo(() => (demoSessions ? tree.filter((s) => demoSessions.has(s.label)) : tree), [tree, demoSessions]);
+  const shownTree = useMemo(() => tree.filter((s) => shownProject(s.label)), [tree, shownProject]);
   const sessionLabels = useMemo(
     () => shownTree.filter((s) => s.windows.some((w) => w.blocks.some((b) => b.label !== "alto"))).map((s) => s.label),
     [shownTree],
@@ -556,11 +564,11 @@ export function App({ config: initialConfig }: { config: Config }) {
     const sessions = sessionFilter ? shownTree.filter((s) => s.label === sessionFilter) : shownTree;
     const panes = sessionsBy === "linear" ? linearRows(sessions, issueOf, claudeOnly) : (sessionsBy === "status" ? statusRows : treeRows)(sessions, claudeOnly);
     // Stale worktrees aren't panes: hidden when showing only Claude panes.
-    const inView = (project: string) => (sessionFilter ? project === sessionFilter : !demoSessions || demoSessions.has(project));
+    const inView = (project: string) => (sessionFilter ? project === sessionFilter : shownProject(project));
     const worktrees = claudeOnly ? [] : staleRows(stale.filter((w) => inView(w.project)));
     const pausedList = issues.flatMap((i) => [i, ...i.children]).filter((i) => paused.has(i.identifier) && inView(projectOf(i)));
     return [...panes, ...pausedTreeRows(pausedList, projectOf, showPaused), ...worktrees];
-  }, [shownTree, sessionsBy, sessionFilter, demoSessions, issueOf, claudeOnly, stale, issues, paused, projectOf, showPaused]);
+  }, [shownTree, sessionsBy, sessionFilter, shownProject, issueOf, claudeOnly, stale, issues, paused, projectOf, showPaused]);
 
   // Keep cursors in range and off group headers as data changes.
   useEffect(() => {
@@ -1313,7 +1321,6 @@ export function App({ config: initialConfig }: { config: Config }) {
   const listWidth = compact ? Math.max(20, columns - 2) : width;
   // The full header is 4 lines (tabs, rule, chips, hint); compact is 1.
   const listHeight = Math.max(5, termRows - 12 + (compact ? 3 : 0));
-  const shownAgents = [...agents].filter(([id]) => !demoSessions || shownIds.has(id)).map(([, a]) => a);
   const working = shownAgents.filter((a) => a.block?.status?.state === "working").length;
   const blocked = shownAgents.filter((a) => a.block?.status?.state === "blocked").length;
   const treeRow = tRows[treeCursor];

@@ -43,7 +43,7 @@
           "type": "boolean"
         },
         "demoMode": {
-          "description": "Issues, Backlog, Sessions and Today show only projects with `demo: true`. Background work (autoclose, cleanup) still covers every project",
+          "description": "Issues, Backlog, Sessions and Today show only projects with `demo: true` (and hide them when off). Background work (autoclose, cleanup) still covers every project",
           "type": "boolean"
         },
         "editor": {
@@ -117,7 +117,7 @@
           "type": "array"
         },
         "demo": {
-          "description": "Shown alone when `demoMode` is on, for recording a walkthrough",
+          "description": "Shown alone when `demoMode` is on, for recording a walkthrough; hidden when it's off",
           "type": "boolean"
         },
         "linctl": {

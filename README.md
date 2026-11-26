@@ -186,7 +186,7 @@ Tab 7 changes a few options in place; each change is saved to `config.json` righ
 - **Auto-open review:** off by default (`"autoOpenReview": true`). When an agent's issue gets a PR and Linear has synced it, alto opens Linear's review page in a terminal-browser split beside the agent, without taking focus. Once per PR, recorded in `state.json`; PRs already up when you turn it on are skipped.
 - **Auto-fix conflicts:** off by default (`"autoFixConflicts": true`). On each Linear poll (every minute) alto checks your open PRs; when one has merge conflicts, it sends the issue's agent the same prompt as `C`, without taking focus. No agent open: it starts one in a background tab. Once per conflict, recorded in `state.json` and cleared when GitHub reads the PR as mergeable again. Skips paused and finished issues, panes not running Claude, and agents waiting on you (retried on the next poll).
 - **Browser splits:** Beside agent, or Maximized over the tab (`"zoomBrowser": true`; Rex's zoom toggles it back). Applies to the PR with Terminal browser, to `cmd+shift+b`'s preview, and to auto-opened reviews unless the agent's tab is the active one in its session.
-- **Demo mode:** off by default (`"demoMode": true`). Issues, Backlog, Sessions, Today, `g` and the `@` picker in quick capture show only projects marked `"demo": true` in `projects`, for recording a walkthrough. Today shows the list without the brief. Stats, Log and background work (autoclose, cleanup, auto-open review, auto-fix conflicts) still cover every project. See [Walkthrough video](docs/demo-video.md).
+- **Demo mode:** off by default (`"demoMode": true`). Issues, Backlog, Sessions, Today, `g` and the `@` picker in quick capture show only projects marked `"demo": true` in `projects`, for recording a walkthrough; with it off they hide those projects. Today shows the list without the brief. Stats, Log and background work (autoclose, cleanup, auto-open review, auto-fix conflicts) still cover every project. See [Walkthrough video](docs/demo-video.md).
 
 ## Linear sign-in
 
@@ -248,7 +248,7 @@ Other keys and their defaults (all in [`src/config.ts`](src/config.ts)):
 | `autoLog` | `true` | Write missing logs in the background |
 | `autoOpenReview` | `false` | Open a PR's Linear review beside its agent (Settings) |
 | `zoomBrowser` | `false` | Browser splits maximized instead of beside the agent (Settings) |
-| `demoMode` | `false` | Show only projects marked `"demo": true` (Settings) |
+| `demoMode` | `false` | Show only projects marked `"demo": true`; off hides them (Settings) |
 | `captureModel` / `briefModel` / `logModel` | `haiku` / `sonnet` / `sonnet` | Models for quick capture, the Today brief and logs |
 
 Per project: `project` (omit to match the whole team), `worktrees`, `setup`, `teardown`, `linctl`, `briefCommands` and `demo` (see [Launching](#launching) and [Today](#today)).

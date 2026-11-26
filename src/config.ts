@@ -23,7 +23,7 @@ export type ProjectConfig = {
   linctl?: boolean;
   /** Shell commands run in the repo when the Today brief is written; their output is added to the project's facts (traffic, revenue, error counts…) */
   briefCommands?: string[];
-  /** Shown alone when `demoMode` is on, for recording a walkthrough */
+  /** Shown alone when `demoMode` is on, for recording a walkthrough; hidden when it's off */
   demo?: boolean;
 };
 
@@ -76,7 +76,7 @@ export type Config = {
   autoLog: boolean;
   /** Model that writes the daily log and its weekly/monthly rollups */
   logModel: string;
-  /** Issues, Backlog, Sessions and Today show only projects with `demo: true`. Background work (autoclose, cleanup) still covers every project */
+  /** Issues, Backlog, Sessions and Today show only projects with `demo: true` (and hide them when off). Background work (autoclose, cleanup) still covers every project */
   demoMode: boolean;
 };
 

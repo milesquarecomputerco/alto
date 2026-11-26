@@ -44,7 +44,7 @@ export function settingsRows(config: Config): SettingRow[] {
   ];
   if (config.autoOpenReview && !findBin("terminal-browser")) reviewHelp.push(missing);
   const demos = config.projects.filter((p) => p.demo).map((p) => p.session);
-  const demoHelp: SettingRow["help"] = [{ text: "Issues, Backlog, Sessions and Today show only projects marked \"demo\": true in config.json" }];
+  const demoHelp: SettingRow["help"] = [{ text: "On: Issues, Backlog, Sessions and Today show only projects marked \"demo\": true in config.json. Off: they hide them" }];
   demoHelp.push(demos.length ? { text: `Demo projects: ${demos.join(", ")}` } : { text: "No project is marked \"demo\": true", color: "yellow" });
   return [
     { id: "agent", label: "Default agent", options: AGENTS.map((a) => a.label), selected: agent, help: agentHelp },
