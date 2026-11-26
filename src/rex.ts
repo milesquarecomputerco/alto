@@ -115,12 +115,13 @@ export async function splitRun(sessionId: string, anchorBlockId: string, label: 
 }
 
 /**
- * argv for a pane that runs `terminal-browser open <url>` once a Rex client shows the pane. Until then Rex gives it
+ * argv for a pane that runs `terminal-browser open <url>` once a Rex client has sized the pane. Until then Rex gives it
  * 80x24 with 8x16 cells, and terminal-browser scales page zoom by the cell-size change when the real size lands
- * (200%+ on Retina). Same wait as BROWSER_SCRIPT in rex/alto.lua.
+ * (200%+ on Retina), then keeps that zoom for the site. A pane can get an owner before any size, so this waits for a
+ * size request too. Same wait as WAIT_FOR_CLIENT in rex/alto.lua.
  */
 export function browserArgv(bin: string, url: string) {
-  const wait = `rex="\${REX_BIN_DIR:+$REX_BIN_DIR/}rex"; while "$rex" block call size 2>/dev/null | grep -q '"owner":null'; do sleep 0.2; done`;
+  const wait = `rex="\${REX_BIN_DIR:+$REX_BIN_DIR/}rex"; while "$rex" block call size 2>/dev/null | grep -qE '"owner":null|"desired":\\[\\]'; do sleep 0.2; done`;
   return ["/bin/sh", "-c", `${wait}; exec "$0" open "$1"`, bin, url];
 }
 
