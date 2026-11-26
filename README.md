@@ -180,6 +180,7 @@ Tab 7 changes a few options in place; each change is saved to `config.json` righ
 - **Open PRs in:** GitHub, Linear's review page (`"prTarget": "linear"`), or Linear's review page in a [terminal-browser](https://github.com/zenbu-labs/terminal-browser) split beside the issue's agent (`"prTarget": "terminal"`; beside alto when there's no agent). Applies to `O` and PR rows in Today. A PR Linear hasn't synced opens on GitHub. `cmd+shift+r` in Rex opens GitHub, or with `terminal`, the split.
 - **Auto-open review:** off by default (`"autoOpenReview": true`). When an agent's issue gets a PR and Linear has synced it, alto opens Linear's review page in a terminal-browser split beside the agent, without taking focus. Once per PR, recorded in `state.json`; PRs already up when you turn it on are skipped.
 - **Browser splits:** Beside agent, or Maximized over the tab (`"zoomBrowser": true`; Rex's zoom toggles it back). Applies to the PR with Terminal browser and to `cmd+shift+b`'s preview.
+- **Demo mode:** off by default (`"demoMode": true`). Issues, Backlog, Sessions, Today, `g` and the `@` picker in quick capture show only projects marked `"demo": true` in `projects`, for recording a walkthrough. Today shows the list without the brief. Stats, Log and background work (autoclose, cleanup, auto-open review) still cover every project. See [Walkthrough video](docs/demo-video.md).
 
 ## Linear sign-in
 
@@ -232,3 +233,4 @@ Every prompt alto sends to Claude is a file in [`prompts/`](prompts): `launch` (
 - [Issue sessions](docs/issue-sessions.md): shortcuts from an agent pane, plus worktree previews (portless) and env files
 - [Open-sourcing](docs/open-source.md): what it would take to publish alto
 - [terminal-browser](docs/terminal-browser.md): what a browser in a Rex pane could do for alto
+- [Walkthrough video](docs/demo-video.md): script and a repeatable demo (`npm run demo`)

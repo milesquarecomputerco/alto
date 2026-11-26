@@ -20,7 +20,7 @@ const PR_HELP: Record<PrTarget, string> = {
 };
 
 export type SettingRow = {
-  id: "agent" | "pr" | "review" | "zoom";
+  id: "agent" | "pr" | "review" | "zoom" | "demo";
   label: string;
   options: string[];
   /** Index into options; -1 when the config holds a value no option matches (a custom agentCommand). */
@@ -43,6 +43,9 @@ export function settingsRows(config: Config): SettingRow[] {
     { text: "When a launched issue's PR syncs to Linear, open its review page in a terminal-browser split beside the agent, once per PR" },
   ];
   if (config.autoOpenReview && !findBin("terminal-browser")) reviewHelp.push(missing);
+  const demos = config.projects.filter((p) => p.demo).map((p) => p.session);
+  const demoHelp: SettingRow["help"] = [{ text: "Issues, Backlog, Sessions and Today show only projects marked \"demo\": true in config.json" }];
+  demoHelp.push(demos.length ? { text: `Demo projects: ${demos.join(", ")}` } : { text: "No project is marked \"demo\": true", color: "yellow" });
   return [
     { id: "agent", label: "Default agent", options: AGENTS.map((a) => a.label), selected: agent, help: agentHelp },
     {
@@ -60,6 +63,7 @@ export function settingsRows(config: Config): SettingRow[] {
       selected: config.zoomBrowser ? 1 : 0,
       help: [{ text: "How the PR (with Terminal browser) and cmd+shift+b's preview open. cmd+shift+option+r opens the PR the other way" }],
     },
+    { id: "demo", label: "Demo mode", options: ["Off", "On"], selected: config.demoMode ? 1 : 0, help: demoHelp },
   ];
 }
 

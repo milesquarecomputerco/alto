@@ -21,6 +21,8 @@ export type ProjectConfig = {
   linctl?: boolean;
   /** Shell commands run in the repo when the Today brief is written; their output is added to the project's facts (traffic, revenue, error counts…) */
   briefCommands?: string[];
+  /** Shown alone when `demoMode` is on, for recording a walkthrough */
+  demo?: boolean;
 };
 
 /** Where `O` and PR rows open a pull request: GitHub, Linear's review page for it, or that review page in a terminal-browser split. */
@@ -70,6 +72,8 @@ export type Config = {
   autoLog: boolean;
   /** Model that writes the daily log and its weekly/monthly rollups */
   logModel: string;
+  /** Issues, Backlog, Sessions and Today show only projects with `demo: true`. Background work (autoclose, cleanup) still covers every project */
+  demoMode: boolean;
 };
 
 const home = homedir();
@@ -92,6 +96,7 @@ const DEFAULT_CONFIG: Config = {
   briefModel: "sonnet",
   autoLog: true,
   logModel: "sonnet",
+  demoMode: false,
   projects: [],
 };
 

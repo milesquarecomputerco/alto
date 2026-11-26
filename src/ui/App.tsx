@@ -124,7 +124,9 @@ export function App({ config: initialConfig }: { config: Config }) {
   const [loading, setLoading] = useState(true);
   const [today, setToday] = useState<TodayData | null>(null);
   const [todayCursor, setTodayCursor] = useState(1);
-  const [todayView, setTodayView] = useState<"brief" | "list">("brief");
+  const [todayChoice, setTodayView] = useState<"brief" | "list">("brief");
+  // The brief is written from every project, so demo mode shows only the list.
+  const todayView = config.demoMode ? "list" : todayChoice;
   const [brief, setBrief] = useState<Brief | null>(() => loadBrief());
   const [briefScroll, setBriefScroll] = useState(0);
   const writing = useRef(false);
@@ -381,13 +383,26 @@ export function App({ config: initialConfig }: { config: Config }) {
     },
     [config, say, refreshIssues, refreshTree],
   );
-  const captureProjects = useMemo(() => config.projects.map((p) => p.session), [config]);
-
   const projectOf = useCallback((i: Issue) => projectFor(config, i.team, i.project)?.session ?? i.project ?? i.team, [config]);
+  // Demo mode: the views below see only demo projects' issues, sessions and PRs. Background work keeps using `issues`.
+  const demoSessions = useMemo(() => (config.demoMode ? new Set(config.projects.filter((p) => p.demo).map((p) => p.session)) : null), [config]);
+  const shownIssues = useMemo(() => (demoSessions ? issues.filter((i) => demoSessions.has(projectOf(i))) : issues), [issues, demoSessions, projectOf]);
+  const shownToday = useMemo<TodayData | null>(() => {
+    if (!today || !demoSessions) return today;
+    const done = today.done.filter((i) => demoSessions.has(projectOf(i)));
+    const ids = new Set([...shownIssues.flatMap((i) => [i, ...i.children]), ...done].map((i) => i.identifier));
+    const ours = (p: PR) => !!p.issue && ids.has(p.issue);
+    return { done, open: today.open.filter(ours), merged: today.merged.filter(ours) };
+  }, [today, demoSessions, shownIssues, projectOf]);
+  const shownIds = useMemo(
+    () => new Set([...shownIssues.flatMap((i) => [i, ...i.children]), ...(shownToday?.done ?? [])].map((i) => i.identifier)),
+    [shownIssues, shownToday],
+  );
+  const captureProjects = useMemo(() => config.projects.map((p) => p.session).filter((p) => !demoSessions || demoSessions.has(p)), [config, demoSessions]);
   const tabIssues = useMemo(
     // Sub-issues only: each one lands in the tab of its own status, not its parent's.
-    () => (subsOnly ? subIssuesOnly(issues, paused) : issues).filter((i) => (tab === "backlog" ? i.state.type === "backlog" : i.state.type !== "backlog")),
-    [issues, tab, subsOnly, paused],
+    () => (subsOnly ? subIssuesOnly(shownIssues, paused) : shownIssues).filter((i) => (tab === "backlog" ? i.state.type === "backlog" : i.state.type !== "backlog")),
+    [shownIssues, tab, subsOnly, paused],
   );
   // Chips for projects that have issues in this tab, in config order.
   const projects = useMemo(() => {
@@ -413,7 +428,7 @@ export function App({ config: initialConfig }: { config: Config }) {
     [statsData, statsRange, config, issues, projectOf],
   );
   const sRows = useMemo(() => (stats ? statsRows(stats, statsMetric, statsGroup) : []), [stats, statsMetric, statsGroup]);
-  const dRows = useMemo<TodayRow[]>(() => (today ? todayRows(issues, today, agents) : []), [issues, today, agents]);
+  const dRows = useMemo<TodayRow[]>(() => (shownToday ? todayRows(shownIssues, shownToday, agents) : []), [shownIssues, shownToday, agents]);
 
   const rewriteBrief = useCallback(async () => {
     if (writing.current || !today) return;
@@ -485,9 +500,10 @@ export function App({ config: initialConfig }: { config: Config }) {
   }, [tab, logPeriod, loadPeriodLog]);
 
   // Chips skip sessions that only hold alto itself (e.g. Command Center).
+  const shownTree = useMemo(() => (demoSessions ? tree.filter((s) => demoSessions.has(s.label)) : tree), [tree, demoSessions]);
   const sessionLabels = useMemo(
-    () => tree.filter((s) => s.windows.some((w) => w.blocks.some((b) => b.label !== "alto"))).map((s) => s.label),
-    [tree],
+    () => shownTree.filter((s) => s.windows.some((w) => w.blocks.some((b) => b.label !== "alto"))).map((s) => s.label),
+    [shownTree],
   );
   // Pane → Linear issue: agent panes by launch record or label, resolved against open issues (and today's done ones).
   const issueOf = useMemo<IssueOf>(() => {
@@ -500,13 +516,14 @@ export function App({ config: initialConfig }: { config: Config }) {
   }, [issues, today, agents]);
   const devOf = useCallback((b?: rex.RexBlock) => devServerFor(devServers, b?.process?.cwd), [devServers]);
   const tRows = useMemo(() => {
-    const sessions = sessionFilter ? tree.filter((s) => s.label === sessionFilter) : tree;
+    const sessions = sessionFilter ? shownTree.filter((s) => s.label === sessionFilter) : shownTree;
     const panes = sessionsBy === "linear" ? linearRows(sessions, issueOf, claudeOnly) : (sessionsBy === "status" ? statusRows : treeRows)(sessions, claudeOnly);
     // Stale worktrees aren't panes: hidden when showing only Claude panes.
-    const worktrees = claudeOnly ? [] : staleRows(sessionFilter ? stale.filter((w) => w.project === sessionFilter) : stale);
-    const pausedList = issues.flatMap((i) => [i, ...i.children]).filter((i) => paused.has(i.identifier) && (!sessionFilter || projectOf(i) === sessionFilter));
+    const inView = (project: string) => (sessionFilter ? project === sessionFilter : !demoSessions || demoSessions.has(project));
+    const worktrees = claudeOnly ? [] : staleRows(stale.filter((w) => inView(w.project)));
+    const pausedList = issues.flatMap((i) => [i, ...i.children]).filter((i) => paused.has(i.identifier) && inView(projectOf(i)));
     return [...panes, ...pausedTreeRows(pausedList, projectOf, showPaused), ...worktrees];
-  }, [tree, sessionsBy, sessionFilter, issueOf, claudeOnly, stale, issues, paused, projectOf, showPaused]);
+  }, [shownTree, sessionsBy, sessionFilter, demoSessions, issueOf, claudeOnly, stale, issues, paused, projectOf, showPaused]);
 
   // Keep cursors in range and off group headers as data changes.
   useEffect(() => {
@@ -694,7 +711,9 @@ export function App({ config: initialConfig }: { config: Config }) {
           ? { prTarget: PR_TARGETS[i]!.id }
           : row.id === "zoom"
             ? { zoomBrowser: BROWSER_SPLITS[i]!.zoom }
-            : { autoOpenReview: i === 1 };
+            : row.id === "demo"
+              ? { demoMode: i === 1 }
+              : { autoOpenReview: i === 1 };
     // Turning auto-open on shouldn't open every PR that's already up; only ones that appear from now on.
     if (row.id === "review" && i === 1) seedOpenedReviews(issues);
     try {
@@ -855,14 +874,14 @@ export function App({ config: initialConfig }: { config: Config }) {
 
   const paletteItems = useMemo<PaletteItem[]>(
     () => pick ? pick.items : [
-      ...tree.map((s) => ({ key: s.sessionId, label: s.label, detail: "session", run: () => jump(s.sessionId) })),
-      ...tree.flatMap((s) =>
+      ...shownTree.map((s) => ({ key: s.sessionId, label: s.label, detail: "session", run: () => jump(s.sessionId) })),
+      ...shownTree.flatMap((s) =>
         s.windows.map((w) => ({ key: w.windowId, label: windowName(w), detail: `tab · ${s.label}`, run: () => jump(s.sessionId, w.windowId) })),
       ),
-      ...issues.flatMap((i) => [i, ...i.children]).map((i) => ({ key: i.id, label: `${i.identifier} ${i.title}`, detail: i.state.name, run: () => void openIssue(i, "tab") })),
+      ...shownIssues.flatMap((i) => [i, ...i.children]).map((i) => ({ key: i.id, label: `${i.identifier} ${i.title}`, detail: i.state.name, run: () => void openIssue(i, "tab") })),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tree, issues, agents, pick],
+    [shownTree, shownIssues, agents, pick],
   );
   const paletteMatches = useMemo(() => filterItems(paletteItems, query), [paletteItems, query]);
 
@@ -1263,8 +1282,9 @@ export function App({ config: initialConfig }: { config: Config }) {
   const listWidth = compact ? Math.max(20, columns - 2) : width;
   // The full header is 4 lines (tabs, rule, chips, hint); compact is 1.
   const listHeight = Math.max(5, termRows - 12 + (compact ? 3 : 0));
-  const working = [...agents.values()].filter((a) => a.block?.status?.state === "working").length;
-  const blocked = [...agents.values()].filter((a) => a.block?.status?.state === "blocked").length;
+  const shownAgents = [...agents].filter(([id]) => !demoSessions || shownIds.has(id)).map(([, a]) => a);
+  const working = shownAgents.filter((a) => a.block?.status?.state === "working").length;
+  const blocked = shownAgents.filter((a) => a.block?.status?.state === "blocked").length;
   const treeRow = tRows[treeCursor];
   const detailLines = detail?.text ? briefLines(detail.text, width - 4) : [];
 
@@ -1283,7 +1303,7 @@ export function App({ config: initialConfig }: { config: Config }) {
             {!compact && <Text bold>alto</Text>}
           </>
         }
-        chips={tab === "settings" ? undefined : tab === "stats" ? RANGES.map((r) => r.label) : tab === "log" ? ["Day", "Week", "Month"] : tab === "today" ? ["Brief", "List"] : tab === "sessions" ? ["All", ...sessionLabels] : ["All", ...projects]}
+        chips={tab === "settings" ? undefined : tab === "stats" ? RANGES.map((r) => r.label) : tab === "log" ? ["Day", "Week", "Month"] : tab === "today" ? (config.demoMode ? ["List"] : ["Brief", "List"]) : tab === "sessions" ? ["All", ...sessionLabels] : ["All", ...projects]}
         chip={tab === "stats" ? RANGES.find((r) => r.id === statsRange)!.label : tab === "log" ? logPeriod.kind[0]!.toUpperCase() + logPeriod.kind.slice(1) : tab === "today" ? (todayView === "brief" ? "Brief" : "List") : tab === "sessions" ? (sessionFilter ?? "All") : (project ?? "All")}
         chipsRight={
           tab === "stats" ? (

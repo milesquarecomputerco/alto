@@ -9,7 +9,8 @@
   },
   "scripts": {
     "dev": "tsx src/cli.tsx",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "demo": "tsx scripts/demo.ts"
   },
   "dependencies": {
     "@linear/sdk": "^101.1.0",
