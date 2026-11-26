@@ -96,6 +96,8 @@ export function App({ config: initialConfig }: { config: Config }) {
   const [capturing, setCapturing] = useState(0);
   /** Quick capture launches the new issues in the background once created; `tab` flips it per note. */
   const [captureStart, setCaptureStart] = useState(config.captureAutoStart);
+  /** Last note that failed to file; `n` reopens it to retry. */
+  const [failedCapture, setFailedCapture] = useState<{ text: string; target: string | null; start: boolean } | null>(null);
   /** Issue IDs whose sub-issues are shown. */
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   /** Paused issue IDs (state.json): their panes are closed and they sit in a Paused section until resumed. */
@@ -338,7 +340,8 @@ export function App({ config: initialConfig }: { config: Config }) {
           void refreshTree();
         }
       } catch (e) {
-        say((e as Error).message, "red");
+        setFailedCapture({ text, target, start });
+        say(`${(e as Error).message} · n to retry`, "red");
       } finally {
         setCapturing((n) => n - 1);
       }
@@ -942,8 +945,16 @@ export function App({ config: initialConfig }: { config: Config }) {
     if (input === "q") return exit();
     if (input === "?") return (setKeysScroll(0), setKeysQuery(""), setKeysTyping(false), setMode("keys"));
     if (input === "n") {
-      setCaptureStart(config.captureAutoStart);
-      setCaptureTarget(project && captureProjects.includes(project) ? project : null);
+      // After a failure, reopen the failed note as it was sent, once.
+      if (failedCapture) {
+        setNote({ text: failedCapture.text, caret: failedCapture.text.length });
+        setCaptureStart(failedCapture.start);
+        setCaptureTarget(failedCapture.target);
+        setFailedCapture(null);
+      } else {
+        setCaptureStart(config.captureAutoStart);
+        setCaptureTarget(project && captureProjects.includes(project) ? project : null);
+      }
       setMentionCursor(0);
       return setMode("capture");
     }

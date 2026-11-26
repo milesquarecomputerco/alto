@@ -79,7 +79,7 @@ It stays on until the Rex server restarts. Run `rex server tailscale on` again a
 | `W` | | Clean up worktrees: check now, then remove every stale or finished worktree after one y/n that names them and what's lost (only the filtered session's, when filtered) |
 | `Z` | Show or hide the Paused section | Show or hide the Paused section |
 | `/` | Filter | |
-| `n` | Quick capture: write a note in a panel (type `@` to pick the project; it starts at the project filter, and backspace at the start of the note clears it), Claude files it as a Linear issue in the background. Files dragged into the note are uploaded and embedded in the issue. `tab` also starts work on it, like `b` | |
+| `n` | Quick capture: write a note in a panel (type `@` to pick the project; it starts at the project filter, and backspace at the start of the note clears it), Claude files it as a Linear issue in the background. Files dragged into the note are uploaded and embedded in the issue. `tab` also starts work on it, like `b`. If filing fails, the next `n` reopens the note to retry | |
 | `g` | Go-to palette: sessions, tabs, issues | |
 | `p` `1-9` | Jump to the Nth Rex session | |
 | `←` `→` / `h` `l` | Filter by project (Stats: range) | Filter by session |
