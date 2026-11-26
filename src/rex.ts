@@ -114,6 +114,16 @@ export async function splitRun(sessionId: string, anchorBlockId: string, label: 
   return r.block_ids[0]!;
 }
 
+/**
+ * argv for a pane that runs `terminal-browser open <url>` once a Rex client shows the pane. Until then Rex gives it
+ * 80x24 with 8x16 cells, and terminal-browser scales page zoom by the cell-size change when the real size lands
+ * (200%+ on Retina). Same wait as BROWSER_SCRIPT in rex/alto.lua.
+ */
+export function browserArgv(bin: string, url: string) {
+  const wait = `rex="\${REX_BIN_DIR:+$REX_BIN_DIR/}rex"; while "$rex" block call size 2>/dev/null | grep -q '"owner":null'; do sleep 0.2; done`;
+  return ["/bin/sh", "-c", `${wait}; exec "$0" open "$1"`, bin, url];
+}
+
 /** Maximizes a pane over its tab (display only; Rex's zoom toggles it back). */
 export async function zoom(sessionId: string, blockId: string) {
   await rex(["zoom", "-s", sessionId, "-b", blockId, "--on"]);

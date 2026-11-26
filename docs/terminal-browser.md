@@ -16,6 +16,7 @@ Chromium (Electron offscreen rendering) drawn in a terminal pane with the kitty 
 
 - **Persistent profile:** cookies live in a fixed `userData` dir under app data, so signing in to Linear once should stick. Signing in worked in a Rex split and stayed signed in after the browser closed. Several browsers at once share one daemon.
 - **Claude Code plugin:** `/browser` draws the browser inside Claude Code itself. Needs experimental function hooks (`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS`) and unicode placeholders; the README lists ghostty and kitty, not Rex. Tried in Rex: `/browser` didn't work well; a pane split did.
+- **Page zoom follows cell size:** when a pane's cell size changes, terminal-browser scales page zoom by the same ratio. Rex panes start at 80x24 with 8x16 cells until a client shows them, so a browser opened in an unseen pane jumps to 200%+ (SIDE-187). alto's splits wait for a client before starting it.
 - **Costs:** telemetry on by default (`terminal-browser config set telemetry.usage off`), a background Swift app reads OS input events, and it's an Electron process per machine.
 
 ## Opening the PR in Linear when it's ready
