@@ -6,6 +6,11 @@ while [ -L "$self" ]; do
   case "$target" in /*) self="$target" ;; *) self="$(dirname "$self")/$target" ;; esac
 done
 root=$(cd "$(dirname "$self")/.." && pwd)
+# A fresh checkout or worktree has no node_modules; say so instead of a raw exec error.
+if [ ! -x "$root/node_modules/.bin/tsx" ]; then
+  echo "alto: dependencies not installed. Run \`npm install\` in $root" >&2
+  exit 1
+fi
 # With mise and no global node, the shim picks node from the current repo's pin, and
 # alto runs from tabs in any repo. Ask mise for alto's own Node instead.
 if command -v mise >/dev/null 2>&1; then
