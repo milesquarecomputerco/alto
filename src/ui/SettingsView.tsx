@@ -1,5 +1,5 @@
 import { Box, Text } from "ink";
-import { AGENTS, type Config, findBin, type PrTarget } from "../config.ts";
+import { AGENTS, type Config, findBin, type PrTarget, type ProjectConfig } from "../config.ts";
 import { accent, selectedBg } from "./theme.tsx";
 
 export const PR_TARGETS: { id: PrTarget; label: string }[] = [
@@ -80,7 +80,8 @@ export function settingsRows(config: Config): SettingRow[] {
 
 const LABEL_WIDTH = 18;
 
-export function SettingsView({ rows, cursor, width }: { rows: SettingRow[]; cursor: number; width: number }) {
+/** `projects`: listed under the settings, with `a` to add one. */
+export function SettingsView({ rows, cursor, width, projects }: { rows: SettingRow[]; cursor: number; width: number; projects: ProjectConfig[] }) {
   return (
     <Box flexDirection="column">
       {rows.map((r, i) => {
@@ -103,6 +104,22 @@ export function SettingsView({ rows, cursor, width }: { rows: SettingRow[]; curs
           </Box>
         );
       })}
+      <Box marginTop={1}>
+        <Text bold>{"  Projects".padEnd(LABEL_WIDTH + 2)}</Text>
+        <Text dimColor>a add</Text>
+      </Box>
+      {projects.map((p) => (
+        <Box key={`${p.team}/${p.project ?? ""}`} width={width}>
+          <Text>{"  "}</Text>
+          <Box width={LABEL_WIDTH}>
+            <Text>{p.session}</Text>
+          </Box>
+          <Text dimColor>
+            {p.project ? `${p.team} / ${p.project}` : `${p.team} (team)`} · {p.repo}
+          </Text>
+        </Box>
+      ))}
+      {!projects.length && <Text dimColor>{"  "}None yet: a adds one</Text>}
     </Box>
   );
 }

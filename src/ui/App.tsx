@@ -3,7 +3,9 @@ import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { execa } from "execa";
 import { homedir } from "node:os";
-import { AGENTS, CONFIG_PATH, type Config, findBin, projectFor, saveConfig } from "../config.ts";
+import { AGENTS, CONFIG_PATH, type Config, configuredProjects, findBin, projectFor, saveConfig } from "../config.ts";
+import { browseAll, cloneRepo, cloneTarget, completePath, fetchSetupData, findRepos, isRepo, type Pick, pickKey, pickLabel, recommend, spotlightRepos, suggestRepo, toProject } from "../init.ts";
+import { type AddProject, AddProjectModal, cloneableRepo } from "./AddProjectModal.tsx";
 import { fetchDoneSince, fetchIssueDetail, fetchIssues, fetchProjects, fetchTeamStates, isFinished, type Issue, type IssueState, linearReviewUrl, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
 import { closeAgentPane, closeFinishedAgents, closeFinishedNow } from "../autoclose.ts";
 import { pendingConflicts, runConflictFixes, sendConflictFix } from "../autofix.ts";
@@ -37,8 +39,9 @@ import { briefCutoff, type TodayData, type TodayRow, todayRows, todaySummary, To
 type Tab = "issues" | "backlog" | "sessions" | "today" | "log" | "stats" | "settings";
 const TABS: Tab[] = ["issues", "backlog", "sessions", "today", "log", "stats", "settings"];
 const LOG_KINDS: PeriodKind[] = ["day", "week", "month"];
-type Mode = "normal" | "palette" | "filter" | "capture" | "jump" | "confirm" | "keys" | "detail";
+type Mode = "normal" | "palette" | "filter" | "capture" | "jump" | "confirm" | "keys" | "detail" | "add";
 type Flash = { text: string; color: string };
+const draftOf = (text: string): Draft => ({ text, caret: text.length });
 
 const REX_POLL_MS = 3_000;
 const REX_FAILS_BEFORE_WARN = 3;
@@ -117,6 +120,8 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
   const [paletteCursor, setPaletteCursor] = useState(0);
   /** Set while the palette is a picker (P project, s status); null = go-to palette. */
   const [pick, setPick] = useState<{ prompt: string; items: PaletteItem[] } | null>(null);
+  /** The project being added (Settings `a`, palette): its repo and session, after the palette picked it. */
+  const [adding, setAdding] = useState<AddProject | null>(null);
   /** `label` is the progress text once confirmed; `run` may return a message to flash instead of "<label> ✓". */
   const [confirm, setConfirm] = useState<{ message: string; label: string; run: () => Promise<string | void> } | null>(null);
   /** Worktrees cleanup kept (unmerged or uncommitted work), listed at the bottom of Sessions. */
@@ -963,6 +968,54 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
       })),
     );
 
+  /** Step 1 of adding a project: the palette lists teams and projects not yet configured, the ones with my issues first. */
+  const addProject = () =>
+    openPicker("teams and projects", "add project", async () => {
+      const data = await fetchSetupData();
+      const configured = configuredProjects();
+      const have = new Set(configured.map(pickKey));
+      const recs = recommend(data);
+      const rows = [...recs, ...browseAll(data, recs)].filter((p, i, a) => !have.has(pickKey(p)) && a.findIndex((o) => pickKey(o) === pickKey(p)) === i);
+      if (!rows.length) throw new Error("Every team and project is already in alto");
+      // A team row reads "other issues" when the team has project rows, here or already configured.
+      const projectTeams = new Set([...rows, ...configured].filter((p) => p.project).map((p) => p.team));
+      return rows.map((p) => ({
+        key: pickKey(p),
+        label: pickLabel(p, projectTeams),
+        detail: p.open || p.done ? `${p.open} open${p.done ? ` · ${p.done} done in 30d` : ""}` : p.teamName,
+        run: () => void confirmRepo(p, pickLabel(p, projectTeams)),
+      }));
+    });
+
+  /** Step 2: find the pick's repo (its PRs' clone, else a folder named like it), then confirm it and the session. */
+  const confirmRepo = async (p: Pick, label: string) => {
+    say("Looking for its repo…", "cyan");
+    const local = findRepos();
+    const extra = p.repos.length ? await spotlightRepos(p.repos, local).catch(() => []) : [];
+    const suggested = suggestRepo(p, [...local, ...extra]);
+    const path = suggested?.path ?? "";
+    setFlash(null);
+    setAdding({ pick: p, label, repo: draftOf(path), session: draftOf(p.project ?? p.teamName), field: "repo", suggested, canClone: !!findBin("gh") });
+    setMode("add");
+  };
+
+  /** Writes the new project to config.json; issues in it show up on the next render, no refetch needed. */
+  const saveAdded = (a: AddProject) => {
+    // Tab completion leaves a trailing slash.
+    const repo = a.repo.text.trim().replace(/(.)\/+$/, "$1");
+    const session = a.session.text.trim();
+    if (!isRepo(repo)) return (setAdding({ ...a, field: "repo" }), say("No git repo at that path", "red"));
+    if (!session) return (setAdding({ ...a, field: "session" }), say("Needs a Rex session label", "red"));
+    try {
+      setConfig(saveConfig({ projects: [...configuredProjects(), toProject(a.pick, repo, session)] }));
+      setAdding(null);
+      setMode("normal");
+      say(`Added ${a.label} · session ${session}`, "green");
+    } catch (e) {
+      say(`Couldn't save config: ${(e as Error).message}`, "red");
+    }
+  };
+
   const paletteItems = useMemo<PaletteItem[]>(
     () => pick ? pick.items : [
       ...shownTree.map((s) => ({ key: s.sessionId, label: s.label, detail: "session", run: () => jump(s.sessionId) })),
@@ -970,6 +1023,8 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
         s.windows.map((w) => ({ key: w.windowId, label: windowName(w), detail: `tab · ${s.label}`, run: () => jump(s.sessionId, w.windowId) })),
       ),
       ...shownIssues.flatMap((i) => [i, ...i.children]).map((i) => ({ key: i.id, label: `${i.identifier} ${i.title}`, detail: i.state.name, run: () => void openIssue(i, "tab") })),
+      // Last, so an empty query still starts on the sessions.
+      { key: "add-project", label: "Add a project", detail: "settings", run: () => void addProject() },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [shownTree, shownIssues, agents, pick],
@@ -1092,6 +1147,32 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
       return;
     }
 
+    if (mode === "add" && adding) {
+      const a = adding;
+      if (key.escape) return (setAdding(null), setMode("normal"));
+      if (key.return) return saveAdded(a);
+      // In the repo field tab completes; once it's a repo, tab moves on to the session.
+      if (key.tab) {
+        if (a.field === "repo" && !isRepo(a.repo.text)) {
+          const done = completePath(a.repo.text);
+          if (done !== a.repo.text) return setAdding({ ...a, repo: draftOf(done) });
+          if (a.repo.text.trim()) return;
+        }
+        return setAdding({ ...a, field: a.field === "repo" ? "session" : "repo" });
+      }
+      const gh = cloneableRepo(a);
+      if (a.field === "repo" && gh && input === "c") {
+        say(`Cloning ${gh} into ${cloneTarget(gh)}…`, "cyan");
+        return void cloneRepo(gh).then(
+          (path) => (setAdding((cur) => cur && { ...cur, repo: draftOf(path), suggested: { path, source: "cloned" } }), say(`Cloned ${gh}`, "green")),
+          (e: Error) => say(e.message, "red"),
+        );
+      }
+      const next = editDraft(a[a.field], input, key);
+      if (next) setAdding({ ...a, [a.field]: next });
+      return;
+    }
+
     if (mode === "palette" || mode === "filter") {
       const setText = mode === "palette" ? setQuery : setFilter;
       if (key.escape) {
@@ -1100,9 +1181,11 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
         return setMode("normal");
       }
       if (key.return) {
-        if (mode === "palette") paletteMatches[paletteCursor]?.run();
+        // Reset first: a run that opens another mode (add project's repo step) sets it after this.
         setPick(null);
-        return setMode("normal");
+        setMode("normal");
+        if (mode === "palette") paletteMatches[paletteCursor]?.run();
+        return;
       }
       if (mode === "palette" && (key.downArrow || (key.ctrl && input === "n")))
         return setPaletteCursor((c) => Math.min(c + 1, Math.min(paletteMatches.length, 12) - 1));
@@ -1159,6 +1242,7 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
       if (up) return setSettingsCursor((c) => Math.max(0, c - 1));
       if (key.leftArrow || input === "h") return cycleSetting(-1);
       if (key.rightArrow || input === "l" || key.return || input === " ") return cycleSetting(1);
+      if (input === "a") return void addProject();
       return;
     }
 
@@ -1411,7 +1495,7 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
         }
         hint={
           tab === "settings"
-            ? `Saved to ${CONFIG_PATH.replace(homedir(), "~")} · j/k setting · ←→ / enter change`
+            ? `Saved to ${CONFIG_PATH.replace(homedir(), "~")} · j/k setting · ←→ / enter change · a add project`
             : tab === "stats"
             ? stats
               ? "←→ range · m metric · s group · c chart · enter launch · o open"
@@ -1449,6 +1533,8 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
       <Box flexDirection="column" height={listHeight} marginTop={1}>
         {mode === "detail" && detail ? (
           <BriefView lines={detailLines} offset={detailScroll} height={listHeight} status={detail.error ?? `Loading ${detail.issue.identifier}…`} />
+        ) : mode === "add" && adding ? (
+          <AddProjectModal add={adding} width={Math.min(width, 100)} />
         ) : mode === "capture" ? (
           <CaptureModal draft={note} target={captureTarget} projects={captureProjects} cursor={mentionCursor} start={captureStart} width={Math.min(width, 100)} />
         ) : mode === "keys" ? (
@@ -1456,7 +1542,7 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
         ) : mode === "palette" ? (
           <Palette prompt={pick?.prompt} query={query} items={paletteMatches} cursor={paletteCursor} width={Math.min(width, 100)} />
         ) : tab === "settings" ? (
-          <SettingsView rows={settingRows} cursor={settingsCursor} width={width} />
+          <SettingsView rows={settingRows} cursor={settingsCursor} width={width} projects={config.projects} />
         ) : tab === "stats" ? (
           <StatsView
             stats={stats}

@@ -107,6 +107,7 @@ export const KEY_SECTIONS: Section[] = [
     keys: [
       ["← → / h l", "change value"],
       ["enter / space", "next value"],
+      ["a", "add a project"],
     ],
   },
   {

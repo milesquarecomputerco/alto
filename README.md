@@ -37,7 +37,7 @@ alto init
 alto                                       # inside a Rex tab
 ```
 
-`alto init` checks the requirements (it stops on a missing one and offers its fix command; `s` skips `gh` for now), connects Linear (API key or browser sign-in), recommends teams and projects from your assigned issues (`tab` browses all, `/` searches), and finds each one's repo: the clone its PRs came from (under `~/Projects`, `~/code`, `~/src`, `~/dev`, `~/Developer`, `~/Documents/GitHub`, `~/GitHub`, `~/repos`, `~/workspace`, the folder you run it from, or anywhere Spotlight finds it), else a folder or repo title (first heading of its README.md, CLAUDE.md or AGENTS.md) named like the project. A repo it can't find takes a typed path (`tab` completes) or `c` to clone it into `~/Projects`. Then you choose the agent (preselected from the agent CLIs on your PATH) and whether to install the Rex shortcuts, it saves the config, and on a first run ends by launching an agent on one of your issues. Rerun it to add or remove projects; other settings are kept. It also opens on first launch when there's no config.
+`alto init` checks the requirements (it stops on a missing one and offers its fix command; `s` skips `gh` for now), connects Linear (API key or browser sign-in), recommends teams and projects from your assigned issues (`tab` browses all, `/` searches), and finds each one's repo: the clone its PRs came from (under `~/Projects`, `~/code`, `~/src`, `~/dev`, `~/Developer`, `~/Documents/GitHub`, `~/GitHub`, `~/repos`, `~/workspace`, the folder you run it from, or anywhere Spotlight finds it), else a folder or repo title (first heading of its README.md, CLAUDE.md or AGENTS.md) named like the project. A repo it can't find takes a typed path (`tab` completes) or `c` to clone it into `~/Projects`. Then you choose the agent (preselected from the agent CLIs on your PATH) and whether to install the Rex shortcuts, it saves the config, and on a first run ends by launching an agent on one of your issues. Rerun it to add or remove projects; other settings are kept. To add one without leaving alto, press `a` in Settings (or pick **Add a project** in `g`): pick a team or project, confirm its repo (found the same way, `c` clones) and Rex session, `enter` saves. It also opens on first launch when there's no config.
 
 Running `alto` a second time jumps to the one that's already open. `alto doctor` reruns the checks plus a Linear connection check, prints the fix command for anything missing, and exits 1 when a required one fails.
 
@@ -110,7 +110,7 @@ While alto runs it reloads Rex's config when `rex/alto.lua` changes (and once at
 
 ## Launching
 
-Issues and Backlog list your assigned issues in configured projects (rerun `alto init` to add one), plus any issue with an agent running.
+Issues and Backlog list your assigned issues in configured projects (`a` in Settings adds one), plus any issue with an agent running.
 
 `enter` on an issue:
 
@@ -184,7 +184,7 @@ Where the numbers come from:
 
 ## Settings
 
-Tab 7 changes a few options in place; each change is saved to `config.json` right away. `j`/`k` picks a setting, `←` `→` or `enter` changes it.
+Tab 7 changes a few options in place; each change is saved to `config.json` right away. `j`/`k` picks a setting, `←` `→` or `enter` changes it. Your projects are listed below; `a` adds one.
 
 - **Default agent:** Claude Code (`claude`), Codex (`codex`), Pi (`pi`) or OpenCode (`opencode --prompt`). Sets `agentCommand`; any other command shows as Custom. Resume and pane status only work with Claude Code.
 - **Open PRs in:** GitHub, Linear's review page (`"prTarget": "linear"`), or Linear's review page in a [terminal-browser](https://github.com/zenbu-labs/terminal-browser) split beside the issue's agent (`"prTarget": "terminal"`; beside alto when there's no agent). Applies to `O` and PR rows in Today. A PR Linear hasn't synced opens on GitHub. `cmd+shift+r` in Rex opens GitHub, or with `terminal`, the split.

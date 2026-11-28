@@ -5,7 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LinearClient } from "@linear/sdk";
 import { execa } from "execa";
-import { AGENTS, CONFIG_PATH, findBin, type ProjectConfig } from "./config.ts";
+import { AGENTS, CONFIG_PATH, expandHome, findBin, type ProjectConfig } from "./config.ts";
 import * as mcp from "./linear-mcp.ts";
 import { viaMcp } from "./linear.ts";
 
@@ -256,6 +256,9 @@ export function suggestRepo(pick: Pick, repos: LocalRepo[]): RepoSuggestion | un
   const hit = repos.find((l) => words(l.name).some((w) => want.has(w)));
   return hit && { path: tildify(hit.path), source: "similar name" };
 }
+
+/** A git repo (or worktree, whose .git is a file): agents need one to branch from. */
+export const isRepo = (p: string) => !!p.trim() && existsSync(join(expandHome(p.trim()), ".git"));
 
 /** Where `c` clones a pick's repo: ~/Projects/<name>. */
 export const cloneTarget = (ghRepo: string) => `~/Projects/${ghRepo.split("/")[1]}`;

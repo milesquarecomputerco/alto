@@ -1,14 +1,12 @@
 // `alto init`: welcome (first run), check prerequisites, connect Linear, pick teams/projects, confirm repos and save,
 // then (first run) launch a first agent.
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { type Check, runChecks } from "../checks.ts";
-import { AGENTS, CONFIG_PATH, configuredAgentCommand, expandHome, findBin, loadConfig, type ProjectConfig, projectFor, saveConfig } from "../config.ts";
+import { AGENTS, CONFIG_PATH, configuredAgentCommand, findBin, loadConfig, type ProjectConfig, projectFor, saveConfig } from "../config.ts";
 import {
   browseAll, cloneRepo, cloneTarget, completePath, detectAgents, fetchSetupData, findRepos, installRexKeys, isActive, linearConnected, type LocalRepo, type Pick,
-  pickKey, pickLabel, preselectAgent, recommend, rexKeysInstalled, saveApiKey, type SetupData, spotlightRepos, suggestRepo, tildify, toProject,
+  isRepo, pickKey, pickLabel, preselectAgent, recommend, rexKeysInstalled, saveApiKey, type SetupData, spotlightRepos, suggestRepo, tildify, toProject,
 } from "../init.ts";
 import { fetchIssues, type Issue } from "../linear.ts";
 import { login } from "../linear-mcp.ts";
@@ -40,12 +38,9 @@ const RECHECK_MS = 2000;
 const FIRST_ISSUES = 5;
 
 const draft = (text = ""): Draft => ({ text, caret: text.length });
-const tildePath = (p: string) => expandHome(p.trim());
-/** A git repo (or worktree, whose .git is a file): agents need one to branch from. */
-const isRepo = (p: string) => !!p.trim() && existsSync(join(tildePath(p), ".git"));
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-function Field({ d, on, placeholder }: { d: Draft; on: boolean; placeholder?: string }) {
+export function Field({ d, on, placeholder }: { d: Draft; on: boolean; placeholder?: string }) {
   if (!on) return d.text ? <Text>{d.text}</Text> : <Text dimColor>{placeholder}</Text>;
   return (
     <Text>
@@ -406,10 +401,10 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
       if (!e) return;
       // In the repo field tab completes; it moves on to the session only once there's nothing half-typed.
       if (k.tab) {
-        if (field === "repo") {
+        if (field === "repo" && !isRepo(e.repo.text)) {
           const done = completePath(e.repo.text);
           if (done !== e.repo.text) return setEntry(cursor, { repo: draft(done) });
-          if (e.repo.text.trim() && !isRepo(e.repo.text)) return;
+          if (e.repo.text.trim()) return;
         }
         return setField((f) => (f === "repo" ? "session" : "repo"));
       }
