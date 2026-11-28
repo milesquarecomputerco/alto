@@ -15,6 +15,12 @@ import { accent, scrollOffset, selectedBg, truncate } from "./theme.tsx";
 type Step = "connect" | "load" | "pick" | "repos" | "review" | "rex" | "done";
 type Entry = { pick: Pick; repo: Draft; session: Draft };
 
+/** The two ways to connect Linear, shown as an explicit choice (SIDE-255). API key first: it's the full-featured path. */
+const METHODS = [
+  { id: "key", label: "API key (recommended)", note: "Full features. Paste a personal key from Linear → Settings → Security & access." },
+  { id: "browser", label: "Browser sign-in", note: "For workspaces that block API keys. Goes through Linear's MCP: about 2x slower, no manual sort order or status colors." },
+] as const;
+
 const draft = (text = ""): Draft => ({ text, caret: text.length });
 const tildePath = (p: string) => expandHome(p.trim());
 
@@ -50,6 +56,9 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
   const [checks, setChecks] = useState<Check[]>();
   const [connected, setConnected] = useState(linearConnected());
   const [key, setKey] = useState<Draft>(emptyDraft);
+  const [method, setMethod] = useState(0);
+  const [enteringKey, setEnteringKey] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const [loginLog, setLoginLog] = useState<string[]>([]);
   useEffect(() => void runChecks().then(setChecks), []);
 
@@ -117,25 +126,35 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
     setError(undefined);
 
     if (step === "connect") {
-      if (k.escape) return finish(false);
-      if (connected) return k.return ? load() : undefined;
-      if (k.return) {
-        const typed = key.text.trim();
-        if (typed) {
+      if (connected) return k.escape ? finish(false) : k.return ? load() : undefined;
+      if (enteringKey) {
+        if (k.escape) return (setEnteringKey(false), setKey(emptyDraft));
+        if (k.return) {
+          const typed = key.text.trim();
+          if (!typed) return setError("Paste a key, or esc to choose browser sign-in");
           setBusy("Checking the key…");
           return void saveApiKey(typed)
-            .then(() => (setConnected(true), setKey(emptyDraft)))
+            .then(() => (setConnected(true), setKey(emptyDraft), setEnteringKey(false)))
             .catch(() => setError("Linear didn't accept that key"))
             .finally(() => setBusy(undefined));
         }
+        const next = editDraft(key, input, k);
+        if (next) setKey(next);
+        return;
+      }
+      if (k.escape) return finish(false);
+      if (k.downArrow || input === "j") return setMethod((m) => Math.min(METHODS.length - 1, m + 1));
+      if (k.upArrow || input === "k") return setMethod((m) => Math.max(0, m - 1));
+      if (k.return) {
+        if (METHODS[method]!.id === "key") return setEnteringKey(true);
         setBusy("Waiting for the browser sign-in…");
+        setSigningIn(true);
+        setLoginLog([]);
         return void login((line) => setLoginLog((l) => [...l, ...line.trim().split("\n")]))
           .then(() => setConnected(true))
           .catch((e: Error) => setError(e.message))
-          .finally(() => setBusy(undefined));
+          .finally(() => (setBusy(undefined), setSigningIn(false)));
       }
-      const next = editDraft(key, input, k);
-      if (next) setKey(next);
       return;
     }
 
@@ -253,12 +272,39 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
           <Text color={connected ? "green" : "red"}>{connected ? "✓" : "✗"}</Text> {"Linear".padEnd(12)}
           <Text dimColor>{connected ? (process.env.LINEAR_API_KEY ? "API key" : "signed in (MCP)") : "not connected"}</Text>
         </Text>
-        {!connected && (
+        {!connected && !enteringKey && !signingIn && (
           <Box flexDirection="column" marginTop={1}>
-            <Text>Paste a personal API key (Linear → Settings → Security & access), or leave it empty to sign in with the browser.</Text>
+            <Text bold>How should alto connect to Linear?</Text>
+            <Box flexDirection="column" marginTop={1}>
+              {METHODS.map((m, i) => {
+                const on = i === method;
+                return (
+                  <Box key={m.id} flexDirection="column">
+                    <Box backgroundColor={on ? selectedBg : undefined} width={width - 2}>
+                      <Text color={on ? accent : undefined}>{on ? "› " : "  "}</Text>
+                      <Text bold={on} color={on ? accent : undefined}>
+                        {m.label}
+                      </Text>
+                    </Box>
+                    <Box paddingLeft={4}>
+                      <Text dimColor>{m.note}</Text>
+                    </Box>
+                  </Box>
+                );
+              })}
+            </Box>
+          </Box>
+        )}
+        {!connected && enteringKey && (
+          <Box flexDirection="column" marginTop={1}>
+            <Text>Paste a personal API key (Linear → Settings → Security & access → Personal API keys).</Text>
             <Box borderStyle="round" borderColor={accent} paddingX={1}>
               <Field d={{ ...key, text: key.text.replace(/./g, "•") }} on placeholder="lin_api_…" />
             </Box>
+          </Box>
+        )}
+        {!connected && signingIn && (
+          <Box flexDirection="column" marginTop={1}>
             {loginLog.map((l, i) => (
               <Text key={i} dimColor>
                 {l}
@@ -268,7 +314,11 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
         )}
         {step === "load" && !error && <Text color="yellow">Loading your teams and issues…</Text>}
         {status}
-        <Hint>{step === "load" ? (error ? "r retry · esc quit" : "esc quit") : connected ? "enter next · esc quit" : "enter connect · esc quit"}</Hint>
+        <Hint>
+          {step === "load"
+            ? error ? "r retry · esc quit" : "esc quit"
+            : connected ? "enter next · esc quit" : signingIn ? "ctrl+c quit" : enteringKey ? "enter connect · esc back" : "↑↓ choose · enter select · esc quit"}
+        </Hint>
       </Box>
     );
 
