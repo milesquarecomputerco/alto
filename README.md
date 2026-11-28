@@ -77,7 +77,7 @@ While alto runs it reloads Rex's config when `rex/alto.lua` changes (and once at
 | `i` | Issue details: description, sub-issues and comments, without leaving alto (`j`/`k` scroll, `enter` launch, `o` open in Linear, `esc` close) | Same, for the pane's issue |
 | `o` | Open in Linear | |
 | `O` | Open the issue's PR (newest), on GitHub or Linear per Settings | |
-| `P` | Move the issue to another project in its team (or none) | |
+| `P` | Move the issue to any active project (or none). Its team's projects are listed first | |
 | `s` | Change the issue's status (any of its team's, Backlog to Canceled) | Group by agent status → Linear status → session |
 | `M` | Merge the issue's PR (newest), after a y/n; refuses one with merge conflicts | |
 | `C` | Fix merge conflicts: tell the issue's agent to merge `main` in, resolve conflicts and push (launches or resumes one if none is open). **Auto-fix conflicts** in Settings does this on its own | |

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { execa } from "execa";
 import { homedir } from "node:os";
 import { AGENTS, CONFIG_PATH, type Config, findBin, projectFor, saveConfig } from "../config.ts";
-import { fetchDoneSince, fetchIssueDetail, fetchIssues, fetchTeamProjects, fetchTeamStates, isFinished, type Issue, type IssueState, linearReviewUrl, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
+import { fetchDoneSince, fetchIssueDetail, fetchIssues, fetchProjects, fetchTeamStates, isFinished, type Issue, type IssueState, linearReviewUrl, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
 import { closeAgentPane, closeFinishedAgents, closeFinishedNow } from "../autoclose.ts";
 import { pendingConflicts, runConflictFixes, sendConflictFix } from "../autofix.ts";
 import { openNewReviews, seedOpenedReviews } from "../autoreview.ts";
@@ -875,7 +875,7 @@ export function App({ config: initialConfig }: { config: Config }) {
 
   const moveToProject = (issue: Issue, p: Project | null) =>
     void run(`Moving ${issue.identifier} to ${p?.name ?? "no project"}`, async () => {
-      await setIssueProject(issue.id, p?.id ?? null);
+      await setIssueProject(issue, p);
       await refreshIssues();
     });
 
@@ -901,8 +901,14 @@ export function App({ config: initialConfig }: { config: Config }) {
   };
 
   const pickProject = (issue: Issue) =>
-    openPicker(`${issue.team} projects`, `move ${issue.identifier} to project`, async () => [
-      ...(await fetchTeamProjects(issue.team)).map((p) => ({ key: p.id, label: p.name, detail: p.name === issue.project ? "current" : "", run: () => moveToProject(issue, p) })),
+    openPicker("projects", `move ${issue.identifier} to project`, async () => [
+      // Other teams' projects name their teams: picking one adds the issue's team to it if Linear requires that.
+      ...(await fetchProjects(issue.team)).map((p) => ({
+        key: p.id,
+        label: p.name,
+        detail: p.name === issue.project ? "current" : p.teams.includes(issue.team) ? "" : p.teams.join(", "),
+        run: () => moveToProject(issue, p),
+      })),
       { key: "none", label: "No project", detail: issue.project ? "" : "current", run: () => moveToProject(issue, null) },
     ]);
 

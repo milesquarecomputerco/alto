@@ -224,23 +224,39 @@ export async function markInProgress(issue: Issue) {
   if (target) await linear().updateIssue(issue.id, { stateId: target.id });
 }
 
-export type Project = { id: string; name: string };
+/** `teams` holds team keys. */
+export type Project = { id: string; name: string; teams: string[] };
 
-/** The team's projects that aren't completed or canceled, in Linear's order. */
-export async function fetchTeamProjects(team: string): Promise<Project[]> {
-  type Raw = { team: { projects: { nodes: Project[] } } };
-  const res = await linear().client.rawRequest<Raw, { team: string }>(
-    /* GraphQL */ `query AltoProjects($team: String!) {
-      team(id: $team) { projects(filter: { status: { type: { nin: ["completed", "canceled"] } } }) { nodes { id name } } }
+/** The team's projects first, then everyone else's. */
+export const sortProjects = (projects: Project[], team: string) =>
+  [...projects].sort((a, b) => Number(b.teams.includes(team)) - Number(a.teams.includes(team)) || a.name.localeCompare(b.name));
+
+/** Every project that isn't completed or canceled, the given team's first. */
+export async function fetchProjects(team: string): Promise<Project[]> {
+  if (viaMcp()) return sortProjects(await mcp.fetchProjects(), team);
+  type Raw = { projects: { nodes: { id: string; name: string; teams: { nodes: { key: string }[] } }[] } };
+  const res = await linear().client.rawRequest<Raw, Record<string, never>>(
+    /* GraphQL */ `query AltoProjects {
+      projects(first: 100, filter: { status: { type: { nin: ["completed", "canceled"] } } }) { nodes { id name teams(first: 10) { nodes { key } } } }
     }`,
-    { team },
   );
-  return res.data!.team.projects.nodes;
+  return sortProjects(res.data!.projects.nodes.map((p) => ({ id: p.id, name: p.name, teams: p.teams.nodes.map((t) => t.key) })), team);
 }
 
-/** Moves the issue to a project; null removes it from its project. */
-export async function setIssueProject(issueId: string, projectId: string | null) {
-  await linear().updateIssue(issueId, { projectId });
+/**
+ * Moves the issue to a project; null removes it from its project. If Linear rejects a project outside the issue's
+ * team, the team is added to the project and the move retried.
+ */
+export async function setIssueProject(issue: Issue, project: Project | null) {
+  if (viaMcp()) return mcp.setIssueProject(issue, project);
+  const move = () => linear().updateIssue(issue.id, { projectId: project?.id ?? null });
+  if (!project || project.teams.includes(issue.team)) return void (await move());
+  await move().catch(async (e) => {
+    const [p, team] = await Promise.all([linear().project(project.id), linear().team(issue.team)]);
+    const teamIds = (await p.teams()).nodes.map((t) => t.id);
+    await linear().updateProject(project.id, { teamIds: [...teamIds, team.id] }).catch(() => Promise.reject(e));
+    await move();
+  });
 }
 
 export type IssueState = { id: string; name: string; type: string };

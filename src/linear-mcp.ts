@@ -10,7 +10,7 @@ import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } fr
 import { execa, execaSync } from "execa";
 import { otherHome } from "./config.ts";
 import type { SetupData } from "./init.ts";
-import { sortStates, type IssueCandidate, type IssueDetail, type IssueDraft, type IssueEvent, type Issue, type IssueState } from "./linear.ts";
+import { sortStates, type IssueCandidate, type IssueDetail, type IssueDraft, type IssueEvent, type Issue, type IssueState, type Project } from "./linear.ts";
 
 const SERVER = new URL("https://mcp.linear.app/mcp");
 const PORT = 8787;
@@ -278,6 +278,32 @@ export async function fetchIssueActivity(start: Date, end: Date): Promise<IssueE
 export async function markInProgress(issue: Issue) {
   if (issue.state.type === "started") return;
   await call("save_issue", { id: issue.identifier, state: "started" });
+}
+
+/** Projects that aren't completed or canceled. `id` is the project identifier (P-ALT-9), which save_issue accepts. */
+export async function fetchProjects(): Promise<Project[]> {
+  type Raw = { id: string; name: string; status: { type: string } | null; teams: { key: string }[] };
+  const out: Raw[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < 5; page++) {
+    const res = await call<{ projects: Raw[]; hasNextPage: boolean; cursor?: string }>("list_projects", { limit: 50, fields: ["name", "status", "teams"], ...(cursor && { cursor }) });
+    out.push(...res.projects);
+    if (!res.hasNextPage || !res.cursor) break;
+    cursor = res.cursor;
+  }
+  return out
+    .filter((p) => p.status?.type !== "completed" && p.status?.type !== "canceled")
+    .map((p) => ({ id: p.id, name: p.name, teams: p.teams.map((t) => t.key) }));
+}
+
+/** Same fallback as the API path: if Linear rejects a project outside the issue's team, add the team and retry. */
+export async function setIssueProject(issue: Issue, project: Project | null) {
+  const move = () => call("save_issue", { id: issue.identifier, project: project?.id ?? null });
+  if (!project || project.teams.includes(issue.team)) return void (await move());
+  await move().catch(async (e) => {
+    await call("save_project", { id: project.id, addTeams: [issue.team] }).catch(() => Promise.reject(e));
+    await move();
+  });
 }
 
 /** list_issue_statuses has no position, so statuses of one type keep the MCP's order. */
