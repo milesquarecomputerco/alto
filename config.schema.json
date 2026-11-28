@@ -18,6 +18,10 @@
           "description": "Close an agent's pane (or its tab) once its issue is Done or Canceled",
           "type": "boolean"
         },
+        "autoFixConflicts": {
+          "description": "When one of my open PRs has merge conflicts, have its issue's agent merge the default branch in and fix them (like `C`), once per conflict",
+          "type": "boolean"
+        },
         "autoLog": {
           "description": "Write yesterday's log and last week's/month's rollups in the background when missing",
           "type": "boolean"
