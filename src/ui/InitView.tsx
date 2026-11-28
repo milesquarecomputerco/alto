@@ -6,7 +6,7 @@ import { type Check, runChecks } from "../checks.ts";
 import { CONFIG_PATH, expandHome, type ProjectConfig, saveConfig } from "../config.ts";
 import {
   browseAll, fetchSetupData, findRepos, installRexKeys, linearConnected, type LocalRepo, type Pick, pickKey, pickLabel, recommend,
-  rexKeysInstalled, saveApiKey, type SetupData, suggestRepo, tildify, toProject,
+  isActive, rexKeysInstalled, saveApiKey, type SetupData, suggestRepo, tildify, toProject,
 } from "../init.ts";
 import { login } from "../linear-mcp.ts";
 import { type Draft, editDraft, emptyDraft } from "./CaptureModal.tsx";
@@ -89,7 +89,7 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
         const recs = recommend(d);
         setData(d);
         setRepos(r);
-        setSelected(new Set(existing.length ? existing.map(pickKey) : recs.filter((p) => p.open > 0).map(pickKey)));
+        setSelected(new Set(existing.length ? existing.map(pickKey) : recs.filter(isActive).map(pickKey)));
         setBrowse(recs.length === 0 && existing.length === 0);
         setStep("pick");
       })
@@ -102,7 +102,7 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
   // Configured projects stay on the recommended list even when they have no recent issues.
   const recRows = useMemo(() => {
     const keys = new Set(recs.map(pickKey));
-    const extra = existing.filter((p) => !keys.has(pickKey(p))).map((p): Pick => ({ team: p.team, teamName: teamName(p.team), project: p.project ?? null, open: 0, done: 0, repos: [] }));
+    const extra = existing.filter((p) => !keys.has(pickKey(p))).map((p): Pick => ({ team: p.team, teamName: teamName(p.team), project: p.project ?? null, open: 0, done: 0, started: 0, repos: [] }));
     return [...recs, ...extra];
   }, [recs, existing, data]);
   const q = filter.toLowerCase();
@@ -332,7 +332,7 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
         <Text bold>{browse ? "All teams and projects" : "Which projects do you work on?"}</Text>
         <Text dimColor>Each pick lists its issues in alto and gets a repo agents work in.</Text>
         <Text dimColor>Whole team: any of its issues not in a picked project.</Text>
-        <Text dimColor>{browse ? "Includes ones with nothing assigned to you yet." : "From your Linear issues; ones with open issues are preselected."}</Text>
+        <Text dimColor>{browse ? "Includes ones with nothing assigned to you yet." : "From your Linear issues; ones in progress or with work done in 30d are preselected."}</Text>
         <Text dimColor>
           {filtering || filter ? <Text color={filtering ? accent : undefined}>/{filter}{filtering ? "▏" : ""}  </Text> : null}
           {selected.size} selected

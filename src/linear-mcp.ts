@@ -384,6 +384,7 @@ export async function fetchSetupData(): Promise<SetupData> {
     teamName: teamName.get(teamKey(r.id)) ?? teamKey(r.id),
     project: r.project ?? (r.parentId ? (parents.get(r.parentId) ?? null) : null),
     open: isOpen,
+    started: r.statusType === "started",
     doneRecently: !!r.completedAt && new Date(r.completedAt) >= since,
     repos: [] as string[],
   });

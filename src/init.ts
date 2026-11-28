@@ -18,6 +18,8 @@ export type Pick = {
   open: number;
   /** Completed in the last 30 days */
   done: number;
+  /** In a started state now */
+  started: number;
   /** owner/name of GitHub repos from PR links on its recent issues, most linked first */
   repos: string[];
 };
@@ -26,7 +28,7 @@ export const pickKey = (p: { team: string; project?: string | null }) => `${p.te
 export const pickLabel = (p: { team: string; project?: string | null }) => (p.project ? `${p.team} / ${p.project}` : `${p.team} (whole team)`);
 
 /** An assigned issue, reduced to what ranking needs. */
-export type SetupIssue = { team: string; teamName: string; project: string | null; open: boolean; doneRecently: boolean; repos: string[] };
+export type SetupIssue = { team: string; teamName: string; project: string | null; open: boolean; started: boolean; doneRecently: boolean; repos: string[] };
 export type SetupTeam = { key: string; name: string; projects: string[] };
 export type SetupData = { issues: SetupIssue[]; teams: SetupTeam[] };
 
@@ -75,6 +77,7 @@ async function fetchViaApi(): Promise<SetupData> {
       teamName: n.team.name,
       project: n.project?.name ?? n.parent?.project?.name ?? null,
       open: OPEN.includes(n.state.type),
+      started: n.state.type === "started",
       doneRecently: !!n.completedAt && new Date(n.completedAt) >= since,
       repos: n.attachments.nodes.filter((a) => a.sourceType === "github").flatMap((a) => ghRepo(a.url) ?? []),
     })),
@@ -86,14 +89,18 @@ export async function fetchSetupData(): Promise<SetupData> {
   return viaMcp() ? mcp.fetchSetupData() : fetchViaApi();
 }
 
-/** Teams and projects with assigned issues, most active first; ones with open issues come preselected. */
+/** Preselected in the picker: something in progress or done in 30 days. A backlog alone doesn't count. */
+export const isActive = (p: Pick) => p.started > 0 || p.done > 0;
+
+/** Teams and projects with assigned issues, most active first. */
 export function recommend(data: SetupData): Pick[] {
   const rows = new Map<string, Pick & { counts: Map<string, number> }>();
   for (const i of data.issues) {
     if (!i.open && !i.doneRecently) continue;
     const key = pickKey(i);
-    const row = rows.get(key) ?? { team: i.team, teamName: i.teamName, project: i.project, open: 0, done: 0, repos: [], counts: new Map() };
+    const row = rows.get(key) ?? { team: i.team, teamName: i.teamName, project: i.project, open: 0, done: 0, started: 0, repos: [], counts: new Map() };
     if (i.open) row.open++;
+    if (i.started) row.started++;
     if (i.doneRecently) row.done++;
     for (const r of i.repos) row.counts.set(r, (row.counts.get(r) ?? 0) + 1);
     rows.set(key, row);
@@ -107,7 +114,7 @@ export function recommend(data: SetupData): Pick[] {
 export function browseAll(data: SetupData, recs: Pick[]): Pick[] {
   const known = new Map(recs.map((r) => [pickKey(r), r]));
   const row = (team: SetupTeam, project: string | null): Pick =>
-    known.get(pickKey({ team: team.key, project })) ?? { team: team.key, teamName: team.name, project, open: 0, done: 0, repos: [] };
+    known.get(pickKey({ team: team.key, project })) ?? { team: team.key, teamName: team.name, project, open: 0, done: 0, started: 0, repos: [] };
   return [...data.teams]
     .sort((a, b) => a.name.localeCompare(b.name))
     .flatMap((t) => [row(t, null), ...[...t.projects].sort((a, b) => a.localeCompare(b)).map((p) => row(t, p))]);
