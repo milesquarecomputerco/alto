@@ -7,7 +7,7 @@
 //   npm run demo -- site <dir> [demo]  write each seed to <dir>/<demo>, to check changes without a reset
 //   npm run demo -- teardown [demo]    cancel demo issues and drop the config row (repo and project are kept)
 //
-// [demo] is coffee or screentime; leave it out for both. Env: DEMO_TEAM (default ALT), DEMO_SIMULATOR (a simulator's
+// [demo] is coffee or screentime; leave it out for both. Env: DEMO_TEAM (default DEMO), DEMO_SIMULATOR (a simulator's
 // name or UDID for Lull; default "Alto Demo", created if missing).
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -19,7 +19,7 @@ import { CONFIG_PATH, expandHome } from "../src/config.ts";
 const envFile = join(dirname(CONFIG_PATH), ".env");
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 
-const TEAM = process.env.DEMO_TEAM ?? "ALT";
+const TEAM = process.env.DEMO_TEAM ?? "DEMO";
 const SEED_TAG = "demo-seed";
 
 type Seed = { title: string; description: string; label?: string; backlog?: boolean; children?: Seed[] };

@@ -24,7 +24,7 @@ Agents alto launches get the clean HOME too (`src/launch.ts`): Rex starts panes 
 
 ## Linear
 
-**Default: the Alto Demo team (`ALT`) in your workspace.** It holds the demo projects, seeded by `npm run demo -- reset` ([Demo videos](demo-video.md)). At **Connect Linear**, sign in as usual, then pick only that team.
+**Default: the Alto Demo team (`DEMO`) in your workspace.** It holds the demo projects, seeded by `npm run demo -- reset` ([Demo videos](demo-video.md)). At **Connect Linear**, sign in as usual, then pick only that team.
 
 It doesn't test:
 - Team suggestions for a new user: setup suggests teams from issues assigned to you, so your real teams come first

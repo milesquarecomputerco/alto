@@ -7,7 +7,7 @@ Two cuts from the same footage:
 
 The story: one person, a finished coffee site with bugs to fix and features to add, and six agents working at once. Merged PRs show up on the page live.
 
-`npm run demo` sets up the demos and resets them between takes. There are two, each a Linear project in the `ALT` team with its own repo: **Kettle & Comet**, the coffee site the script below uses, and **Lull**, an iPhone screen time app.
+`npm run demo` sets up the demos and resets them between takes. There are two, each a Linear project in the `DEMO` team with its own repo: **Kettle & Comet**, the coffee site the script below uses, and **Lull**, an iPhone screen time app.
 
 ## Real tasks or demo projects
 
@@ -62,7 +62,7 @@ Seeded issues: the three bugs; Show pickups under today's total, Show the daily 
 npm run demo -- setup
 ```
 
-For each demo, this creates its repo (`~/Projects/personal/alto-demo`, `~/Projects/personal/alto-demo-lull`) and a private GitHub repo, tagged `demo-seed`. It also creates the Linear projects `Kettle & Comet` and `Lull` in the `ALT` team (Alto Demo), adds a `config.json` row for each (session named after the project) and seeds the issues. Old demo rows in `ALT`, like `Alto Demo`, are dropped. Add `coffee` or `screentime` to any command to run it for one demo only. Then:
+For each demo, this creates its repo (`~/Projects/personal/alto-demo`, `~/Projects/personal/alto-demo-lull`) and a private GitHub repo, tagged `demo-seed`. It also creates the Linear projects `Kettle & Comet` and `Lull` in the `DEMO` team (Alto Demo), adds a `config.json` row for each (session named after the project) and seeds the issues. Old demo rows in `DEMO`, like `Alto Demo`, are dropped. Add `coffee` or `screentime` to any command to run it for one demo only. Then:
 
 - Linear → Settings → Integrations → GitHub: check the integration can see `alto-demo` and `alto-demo-lull`. Without it, PRs don't link to issues and auto-open review doesn't fire
 - Settings tab (7): **Open PRs in** Terminal browser, **Auto-open review** on, **Browser splits** Beside agent, **Auto-fix conflicts** on (in case two agents both touch `index.html` or `style.css`), **Demo mode** on (hides every project but the demos; Stats still shows them all)
@@ -70,7 +70,7 @@ For each demo, this creates its repo (`~/Projects/personal/alto-demo`, `~/Projec
 
 `npm run demo -- teardown` cancels the demo issues and removes the config rows. The repos and the Linear projects stay.
 
-Each setup or reset seeds 8 new issues per demo in `ALT` and cancels the old ones. `DEMO_TEAM=<key>` uses another team.
+Each setup or reset seeds 8 new issues per demo in `DEMO` and cancels the old ones. `DEMO_TEAM=<key>` uses another team.
 
 ## Before each take
 
