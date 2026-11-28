@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execa } from "execa";
-import { type Config, expandHome, otherHome, projectFor, STATE_DIR } from "./config.ts";
+import { type Config, expandHome, otherHome, projectFor, type ProjectConfig, STATE_DIR } from "./config.ts";
 import { fetchIssueDetail, type Issue, type IssueDetail, isFinished, markInProgress } from "./linear.ts";
 import { prompt, promptTemplate } from "./prompts.ts";
 import * as rex from "./rex.ts";
@@ -101,8 +101,21 @@ async function openAgentPane(issue: Issue, sessionLabel: string, repo: string, c
   return { target, warning };
 }
 
-function resolveProject(issue: Issue, config: Config) {
-  const project = projectFor(config, issue.team, issue.project);
+/** The configured project whose repo holds the issue's last worktree, so an issue launched via the repo picker resumes there. */
+function launchedProject(issue: Issue, config: Config): ProjectConfig | undefined {
+  const prev = readState().launches[issue.identifier];
+  if (!prev) return undefined;
+  return config.projects.find((p) => {
+    const repo = expandHome(p.repo);
+    return prev.worktree === repo || prev.worktree.startsWith(join(repo, ".claude", "worktrees") + "/");
+  });
+}
+
+/** The project an issue launches in: its config match, else the repo it was last launched in. */
+export const projectForIssue = (issue: Issue, config: Config) => projectFor(config, issue.team, issue.project) ?? launchedProject(issue, config);
+
+function resolveProject(issue: Issue, config: Config, override?: ProjectConfig) {
+  const project = override ?? projectForIssue(issue, config);
   if (!project) throw new Error(`No project in ~/.config/alto/config.json for ${issue.team}${issue.project ? ` / ${issue.project}` : ""}`);
   const repo = expandHome(project.repo);
   if (!existsSync(repo)) throw new Error(`Repo not found: ${project.repo}`);
@@ -143,10 +156,10 @@ async function launchPrompt(issue: Issue, name: "launch" | "launch-checkout", cw
 
 /**
  * Returns a warning when the agent launched but alto couldn't bring it to the front. `focus: false` leaves the new pane in the background.
- * `task` replaces the launch prompt (e.g. fixConflicts).
+ * `task` replaces the launch prompt (e.g. fixConflicts). `project` launches in that project's repo when config has none for the issue.
  */
-export async function launch(issue: Issue, config: Config, mode: LaunchMode, focus = true, task?: string): Promise<{ launch: Launch; warning?: string }> {
-  const { project, repo } = resolveProject(issue, config);
+export async function launch(issue: Issue, config: Config, mode: LaunchMode, focus = true, task?: string, override?: ProjectConfig): Promise<{ launch: Launch; warning?: string }> {
+  const { project, repo } = resolveProject(issue, config, override);
   const useWorktree = project.worktrees !== false;
   const cwd = useWorktree ? worktreePath(repo, issue) : repo;
   const fresh = useWorktree && !existsSync(cwd);

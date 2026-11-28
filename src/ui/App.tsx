@@ -20,7 +20,7 @@ import { BriefView, briefLines } from "./BriefView.tsx";
 import { detailMarkdown } from "./IssueDetail.ts";
 import { runBriefCommands } from "../brief-commands.ts";
 import { catchUp, type Counts, countFacts, countsLine, factsFor, factsHash, factsText, type LogEntry, loadLog, paceFor, type Period, type PeriodKind, periodOf, shiftPeriod, writeLog } from "../log.ts";
-import { claudeSessionFor, launch, resume, type LaunchMode } from "../launch.ts";
+import { claudeSessionFor, launch, projectForIssue, resume, type LaunchMode } from "../launch.ts";
 import * as rex from "../rex.ts";
 import { pausedIssues, readState, setPaused, syncStatuses } from "../state.ts";
 import { backlogRows, IssueFooter, IssuesList, issueRows, pausedRows, subIssuesOnly } from "./IssuesList.tsx";
@@ -801,6 +801,7 @@ export function App({ config: initialConfig }: { config: Config }) {
     }
     // Resuming doesn't move the issue back to In Progress.
     if (resuming) return run(`Resuming ${issue.identifier}`, async () => (unpause(), (await resume(issue, config, mode, focus)).warning));
+    if (!projectForIssue(issue, config)) return pickRepo(issue, mode, focus);
     return run(`Launching ${issue.identifier}`, async () => {
       unpause();
       const { warning } = await launch(issue, config, mode, focus);
@@ -808,6 +809,30 @@ export function App({ config: initialConfig }: { config: Config }) {
       void refreshIssues();
       return warning;
     });
+  };
+
+  /**
+   * No config project matches the issue's team/project: pick one of the configured repos to launch it in, once.
+   * Resume and conflict fixes find it again from the launch's worktree.
+   */
+  const pickRepo = (issue: Issue, mode: LaunchMode, focus: boolean) => {
+    const scope = `${issue.team}${issue.project ? ` / ${issue.project}` : ""}`;
+    const repos = [...new Map(config.projects.map((p) => [`${p.repo}\0${p.session}`, p])).values()];
+    if (!repos.length) return say(`No projects configured; run \`alto init\` to add one for ${scope}`, "yellow");
+    void openPicker("repos", `no repo for ${scope} · launch ${issue.identifier} in`, async () =>
+      repos.map((p) => ({
+        key: `${p.repo}\0${p.session}`,
+        label: p.session,
+        detail: p.repo,
+        run: () =>
+          void run(`Launching ${issue.identifier} in ${p.session}`, async () => {
+            if (paused.has(issue.identifier)) updatePaused([issue.identifier], false);
+            const { warning } = await launch(issue, config, mode, focus, undefined, p);
+            void refreshIssues();
+            return warning;
+          }),
+      })),
+    );
   };
 
   /** `C`: has the issue's agent fix merge conflicts now, resuming its old conversation where openIssue would. */
