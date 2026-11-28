@@ -5,7 +5,7 @@ Two cuts from the same footage:
 - **Walkthrough** (~4 min, narrated): every scene below
 - **Short** (~60s, silent, captions): scenes 1, 2, 3 and 6, sped up. For the README and sharing
 
-The story: one person, a landing page with five empty sections and two bugs, and six agents working at once. Merged PRs show up on the page live.
+The story: one person, a finished coffee site with bugs to fix and features to add, and six agents working at once. Merged PRs show up on the page live.
 
 `npm run demo` sets up the demo and resets it between takes.
 
@@ -19,14 +19,28 @@ A demo project, on your real alto with **Demo mode** on. Issues, Backlog, Sessio
 
 ## The demo app: Kettle & Comet
 
-A landing page for a made-up coffee subscription, in the GitHub repo `alto-demo`. It's static (no build, no tests), and each section is a stub in its own `sections/<name>.js` + `.css`, already linked from `index.html`. Five agents can build five sections without touching the same lines.
+The site of a made-up coffee subscription, in the GitHub repo `alto-demo`. It starts finished: a hero with a roast picker, a pricing turntable, a quote and an FAQ. Static (no build, no tests); its files live in [`scripts/demo/kettle-comet`](../scripts/demo/kettle-comet) and `setup`/`reset` copy them into the repo. To check a change without a reset, `npm run demo -- site <dir>` writes the seed to a folder.
 
-It ships with two visible bugs:
+The issues are features to add and bugs planted in the site, each in its own file, so agents work in parallel and merge in any order:
 
-- The logo is squashed wide (seeded as an issue)
-- The header's Subscribe button links to `#pricng`, so it goes nowhere (not seeded; you file it on camera in scene 3)
+| Planted bug | Where |
+|---|---|
+| Night Shift (dark roast) shows the Kochere bag | `js/roasts.js` |
+| The 1kg plan shows $32 instead of $60 | `js/pricing.js` |
+| The logo dot is squashed into an oval | `style.css` |
+| The header's Subscribe link goes to `#pricng` (not seeded: filed on camera in scene 3) | `index.html` |
 
 `npm run demo -- serve` serves the main checkout at http://localhost:4321. It pulls `main` every 3 seconds and reloads the page, so each merge shows up by itself.
+
+### Design
+
+Decided in a prototype round (SIDE-206):
+
+- **Quiet**: one idea per screen, centered, two type sizes, grey-vs-black text for hierarchy, one button in view. Helvetica throughout, a solid black dot for the logo
+- Photos are kraft bags on a flat warm-grey backdrop that matches the page (`#f5f2ed`), so the bags stand on the page. Generated with gpt-image-2 from label art rendered in HTML, so every word on the label is exact
+- Roasts switch with three dots in the roast's color; the bag cross-fades and rises in
+- Pricing is a turntable: the selected size in front, the others behind (scale 0.51, 53% tucked, faded into the page with a veil cut to the bag's outline), on a spring (600ms, bounce 0.22)
+- Rejected: a Pino-style dark video treatment (wrong target: the site, not the video), Susan Kare pixel icons (didn't read as premium), an orange-accent paper/serif look, dark "Orbit", "Shelf" catalogue, Swiss "Spec" sheet, Split sticky-photo and Gallery layouts (each more device than the page needs), and per-roast background palettes (too loud)
 
 ## Setup (once)
 
@@ -37,12 +51,12 @@ npm run demo -- setup
 This creates `~/Projects/personal/alto-demo` and its private GitHub repo, tagged `demo-seed`. It also creates the Linear project `Alto Demo` in `SIDE`, adds a `Demo` session row to `config.json` and seeds the issues. Then:
 
 - Linear → Settings → Integrations → GitHub: check the integration can see `alto-demo`. Without it, PRs don't link to issues and auto-open review doesn't fire
-- Settings tab (7): **Open PRs in** Terminal browser, **Auto-open review** on, **Browser splits** Beside agent, **Auto-fix conflicts** on (in case two section agents both touch `style.css`), **Demo mode** on (hides every project but Demo; Stats still shows them all)
+- Settings tab (7): **Open PRs in** Terminal browser, **Auto-open review** on, **Browser splits** Beside agent, **Auto-fix conflicts** on (in case two agents both touch `index.html` or `style.css`), **Demo mode** on (hides every project but Demo; Stats still shows them all)
 - Restart alto so it reads the new config row
 
 `npm run demo -- teardown` cancels the demo issues and removes the config row. The repo and the Linear project stay.
 
-Each setup or reset seeds 10 new issues in `SIDE` and cancels the old ones. To keep them out of `SIDE`, run with `DEMO_TEAM=<key>` for a throwaway team.
+Each setup or reset seeds 8 new issues in `SIDE` and cancels the old ones. To keep them out of `SIDE`, run with `DEMO_TEAM=<key>` for a throwaway team.
 
 ## Before each take
 
@@ -50,7 +64,7 @@ Each setup or reset seeds 10 new issues in `SIDE` and cancels the old ones. To k
 npm run demo -- reset
 ```
 
-This cancels leftover demo issues, so alto closes their panes. It also closes open PRs, removes worktrees and branches, force-pushes `main` back to `demo-seed` and seeds fresh issues.
+This cancels leftover demo issues, so alto closes their panes. It also closes open PRs, removes worktrees and branches, force-pushes `main` back to `demo-seed` and seeds fresh issues. If the seed in `scripts/demo/kettle-comet` changed, it's committed as the new `demo-seed` first.
 
 - In a spare Rex tab: `npm run demo -- serve`
 - In alto's tab, split right and run `terminal-browser open http://localhost:4321`. alto stays on the left, the page on the right
@@ -62,12 +76,13 @@ Seeded issues (newest first in Todo, which is the order they appear):
 
 | Issue | Status | Scene |
 |---|---|---|
-| Build the Kettle & Comet landing page | Todo | 0 |
-|   Build the hero section | Todo (sub) | 1, 5, 6 |
-|   Build the how-it-works / pricing / testimonials / FAQ section | Todo (sub) | 2, 6 |
-| Fix the stretched logo in the header | Todo | 2, 6 |
-| Add a newsletter signup | Todo | 4 |
-| Add a gift subscription option | Backlog | 4 |
+| Fix Night Shift showing the wrong bag | Todo | 1, 5, 6 |
+| Fix the 1kg plan showing the Duo price | Todo | 2, 6 |
+| Fix the squashed logo | Todo | 2, 6 |
+| Show the next roast date in the hero | Todo | 2, 6 |
+| Show the price per bag under the total | Todo | 2, 6 |
+| Add a newsletter signup above the footer | Todo | 4 |
+| Add gift subscriptions | Backlog | 4 |
 | Translate the site to Spanish | Backlog | |
 
 ## Script (~4 min)
@@ -76,47 +91,47 @@ Each scene lists what to press, then what to say. Times are cumulative.
 
 ### 0. Open: what alto is (0:00-0:25)
 
-Issues tab (1), page on the right. `space` on **Build the Kettle & Comet landing page** to show its five sections.
+Issues tab (1), page on the right. Click the dark roast dot: the wrong bag shows.
 
-> This is alto, a command center for running Claude Code agents on Linear issues. Linear is the source of truth: these are my issues, grouped by status. On the right is the site we're building, a landing page that's all placeholders, with a squashed logo.
+> This is alto, a command center for running Claude Code agents on Linear issues. Linear is the source of truth: these are my issues, grouped by status. On the right is the site, and it has bugs: the logo's squashed, and the dark roast shows the wrong bag.
 
 ### 1. Run a task (0:25-0:55)
 
-`enter` on **Build the hero section**. The tab opens in the Demo session, the worktree checks out and Claude starts. Let it run for 5 seconds, then `ctrl+0` back to alto.
+`enter` on **Fix Night Shift showing the wrong bag**. The tab opens in the Demo session, the worktree checks out and Claude starts. Let it run for 5 seconds, then `ctrl+0` back to alto.
 
 > Enter launches an agent. alto moves the issue to In Progress, makes a git worktree on the issue's branch, and opens Claude in a new tab with the issue as its prompt.
 
 ### 2. Fan out (0:55-1:25)
 
-`b` on each of the other four sections, then on **Fix the stretched logo in the header**. `3` for Sessions: six agents, all under Demo, each showing what it's doing.
+`b` on the other two bugs and the two features above the newsletter. `3` for Sessions: five agents, all under Demo, each showing what it's doing.
 
-> b starts one without leaving alto. Five more agents, one per section plus the logo bug, all running at once. Sessions organize themselves by project, and each pane shows what its agent is doing.
+> b starts one without leaving alto. Four more agents, two bugs and two features, all running at once. Sessions organize themselves by project, and each pane shows what its agent is doing.
 
 ### 3. Spot a bug, file it, start it (1:25-2:00)
 
 Click **Subscribe** on the page: nothing happens. `1`, then `n`. Type `@Alto` and pick **Alto Demo**, then: `the subscribe button in the header doesn't go anywhere`. `tab` so it shows auto-start, then `enter`. Wait for the new issue to appear and start.
 
-> That Subscribe button is dead. n is quick capture: I write a rough note, pick the project with @, and Claude files it as a proper Linear issue with a title, description and label. Tab tells alto to start an agent on it as soon as it exists. That's seven.
+> That Subscribe button is dead. n is quick capture: I write a rough note, pick the project with @, and Claude files it as a proper Linear issue with a title, description and label. Tab tells alto to start an agent on it as soon as it exists. That's six.
 
 ### 4. Triage (2:00-2:20)
 
-`s` on **Add a newsletter signup**, pick Backlog. `2` for Backlog to show it there. `P` on **Add a gift subscription option** to show the project picker, then `esc` (moving it out of Alto Demo would hide it in Demo mode).
+`s` on **Add a newsletter signup above the footer**, pick Backlog. `2` for Backlog to show it there. `P` on **Add gift subscriptions** to show the project picker, then `esc` (moving it out of Alto Demo would hide it in Demo mode).
 
 > Triage happens here too. s changes status, P moves an issue to another project, and Linear updates right away.
 
 ### 5. PR ready (2:20-2:50)
 
-`1`, then `enter` on **Build the hero section** to focus its agent. When it opens the PR, Linear's review page opens in a terminal-browser split beside it, without taking focus. Scroll the diff a little.
+`1`, then `enter` on **Fix Night Shift showing the wrong bag** to focus its agent. When it opens the PR, Linear's review page opens in a terminal-browser split beside it, without taking focus. Scroll the diff a little.
 
 > When an agent opens its PR, alto opens the review in Linear, right beside the agent, in a browser inside the terminal. I can read the diff and tell the agent what to change without switching apps.
 
 If the PR isn't up yet, cut here and resume when it is.
 
-### 6. Merge, and the page fills in (2:50-3:30)
+### 6. Merge, and the page gets fixed (2:50-3:30)
 
-In the agent pane: `cmd+shift+m`, `y`. Within about 10 seconds the issue goes Done and the tab closes. `ctrl+0`: the hero is on the page. Then merge the rest as their PRs land (cut between them): sections fill in, the logo straightens, Subscribe scrolls to pricing.
+In the agent pane: `cmd+shift+m`, `y`. Within about 10 seconds the issue goes Done and the tab closes. `ctrl+0`: the dark roast shows Night Shift. Then merge the rest as their PRs land (cut between them): the logo rounds out, the 1kg price reads $60, the next roast date and the price per bag appear, and Subscribe scrolls to pricing.
 
-> Cmd-shift-M merges the PR from the agent's pane. Linear marks the issue Done, and alto closes the agent and its tab by itself. Seven agents, seven PRs, and the page comes together. Nothing to tidy up.
+> Cmd-shift-M merges the PR from the agent's pane. Linear marks the issue Done, and alto closes the agent and its tab by itself. Six agents, six PRs, and the site is fixed and a little better. Nothing to tidy up.
 
 ### 7. Stats (3:30-3:55)
 
@@ -126,7 +141,7 @@ In the agent pane: `cmd+shift+m`, `y`. Within about 10 seconds the issue goes Do
 
 ### 8. Close (3:55-4:10)
 
-`4` for Today: everything under Done. Scroll the finished page.
+`4` for Today: everything under Done. Scroll the page.
 
 > That's alto: pick issues, hand them to agents, review and merge, and let it clean up after itself.
 
@@ -136,13 +151,13 @@ Same footage, silent, one caption per shot. Speed up the waits (agents working, 
 
 | Shot | Footage | Caption |
 |---|---|---|
-| 1 | Scene 0: the issues and the empty page | Linear issues in, a page to build |
-| 2 | Scene 1: `enter` on hero | Enter starts an agent on an issue |
-| 3 | Scene 2: `b` × 5, then Sessions | Six agents at once |
+| 1 | Scene 0: the issues and the wrong bag | Linear issues in, a site to fix |
+| 2 | Scene 1: `enter` on the wrong-bag bug | Enter starts an agent on an issue |
+| 3 | Scene 2: `b` × 4, then Sessions | Five agents at once |
 | 4 | Scene 3: dead Subscribe → `n` | Spot a bug, file it, start it |
 | 5 | Scene 5: PR review beside the agent | Review the PR beside the agent |
-| 6 | Scene 6: merges, page fills in (time-lapse) | Merge, and the session closes itself |
-| 7 | The finished page | alto |
+| 6 | Scene 6: merges, the site gets fixed (time-lapse) | Merge, and the session closes itself |
+| 7 | The fixed page | alto |
 
 ## Recording and editing
 
@@ -176,4 +191,4 @@ Captions and the voiceover are easiest in iMovie.
 
 ## Cut list if running long
 
-Drop in this order: the `P` half of scene 4, Today in scene 8, the sub-issue toggle in scene 0.
+Drop in this order: the `P` half of scene 4, Today in scene 8.

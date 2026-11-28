@@ -1,0 +1,97 @@
+/* Kettle & Comet. Quiet: one idea per screen, the product on the page, two type sizes, one button. */
+:root {
+  --bg: #f5f2ed;          /* the photos' backdrop: the bags stand on the page itself */
+  --ink: #1c1917;
+  --muted: #8a837c;
+  --line: rgba(28, 25, 23, 0.12);
+  --font: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --text: 15px;            /* everything except statements and prices */
+  --display: clamp(24px, 3vw, 34px);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --h250: clamp(200px, 30vh, 290px); /* height of a 250 g bag on the shelf */
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 var(--text) / 1.55 var(--font); -webkit-font-smoothing: antialiased; }
+p { margin: 0; text-wrap: pretty; }
+a { color: inherit; }
+button { font: inherit; color: inherit; }
+img { display: block; }
+.muted { color: var(--muted); }
+:where(a, button, summary):focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+/* The logo is a black dot. */
+.logo { display: inline-block; flex: none; width: 30px; height: 12px; border-radius: 50%; background: var(--ink); }
+
+/* Header */
+.site-header { display: flex; justify-content: space-between; align-items: center; padding: 28px 40px; font-size: 14px; }
+.brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 500; text-decoration: none; }
+.text-link { text-decoration: none; border-bottom: 1px solid rgba(28, 25, 23, 0.25); padding-bottom: 1px; transition: border-color 150ms ease-out; }
+.text-link:hover { border-color: var(--ink); }
+
+/* Button: there is only ever one in view */
+.button { display: inline-flex; align-items: center; height: 40px; padding: 0 20px; border-radius: 999px; background: var(--ink); color: #fff; text-decoration: none; font-weight: 500; font-size: 14px; transition: transform 150ms ease-out, background-color 150ms ease-out; }
+.button:hover { background: #000; }
+.button:active { transform: scale(0.96); }
+
+/* Hero: the roast photos stack; the selected one rises in as the old one fades out */
+.hero { min-height: calc(100vh - 90px); display: grid; align-content: center; justify-items: center; padding-bottom: 10vh; }
+.photos { position: relative; width: min(1000px, 100%, 112vh); aspect-ratio: 3 / 2; }
+.photos img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 78%, transparent 100%); mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 78%, transparent 100%);
+  opacity: 0; transform: translateY(14px) scale(0.985); transition: opacity 200ms ease-in, transform 200ms ease-in; }
+.photos img[data-on] { opacity: 1; transform: none; transition: opacity 460ms var(--ease-out) 90ms, transform 700ms var(--ease-out) 90ms; }
+.picker { display: grid; justify-items: center; gap: 14px; margin-top: -3vh; }
+.dots { display: flex; gap: 18px; }
+.dots button { position: relative; width: 14px; height: 14px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; background: var(--color); box-shadow: inset 0 0 0 1px rgba(28, 25, 23, 0.2); transition: box-shadow 250ms var(--ease-out), transform 150ms ease-out; }
+.dots button::before { content: ""; position: absolute; inset: -12px; }
+.dots button:active { transform: scale(0.92); }
+.dots button[aria-checked="true"] { box-shadow: inset 0 0 0 1px rgba(28, 25, 23, 0.2), 0 0 0 4px var(--bg), 0 0 0 5px var(--ink); }
+.caption { font-size: 14px; text-align: center; transition: opacity 160ms ease-in, transform 160ms ease-in; }
+.caption.out { opacity: 0; transform: translateY(4px); }
+.caption:not(.out) { transition: opacity 320ms var(--ease-out), transform 420ms var(--ease-out); }
+
+/* A sentence alone on the screen */
+.statement { padding: 26vh 24px; text-align: center; }
+.statement p { font-size: var(--display); line-height: 1.25; letter-spacing: -0.025em; max-width: 19em; margin: 0 auto; text-wrap: balance; }
+.statement cite { display: block; margin-top: 16px; font-style: normal; font-size: 14px; color: var(--muted); }
+
+/* Pricing: every size on a small turntable, the selected one in front */
+.pricing { display: grid; justify-items: center; padding: 6vh 24px 22vh; }
+.shelf { position: relative; width: min(980px, 100%); height: calc(var(--h250) * 582 / 424 + 90px); }
+.shelf .item { position: absolute; left: 50%; bottom: 40px; border: 0; padding: 0; background: none; cursor: pointer; transform-origin: 50% 100%; will-change: transform; }
+.shelf .bags { display: flex; align-items: flex-end; }
+.shelf .bag { position: relative; display: block; }
+.shelf .bag + .bag { margin-left: calc(var(--h250) * 0.05); }
+.shelf .bag img { width: auto; height: var(--h250); }
+.shelf .bag.kg img { height: calc(var(--h250) * 582 / 424); }
+/* Back bags fade into the page under a page-colored veil cut to their outline, so they still hide each other. */
+.shelf .bag::after { content: ""; position: absolute; inset: 0; background: var(--bg); -webkit-mask: var(--src) center / 100% 100% no-repeat; mask: var(--src) center / 100% 100% no-repeat; opacity: var(--veil, 0); pointer-events: none; }
+.shelf .shadow { position: absolute; left: 6%; right: 6%; bottom: -10px; height: 22px; border-radius: 50%; background: radial-gradient(closest-side, rgba(60, 45, 30, 0.28), rgba(60, 45, 30, 0)); z-index: -1; pointer-events: none; }
+.sizes { position: relative; display: flex; gap: 44px; font-size: 14px; }
+.sizes button { border: 0; background: none; cursor: pointer; color: var(--muted); padding: 10px 0; transition: color 200ms ease-out; }
+.sizes button:hover, .sizes button[aria-checked="true"] { color: var(--ink); }
+.sizes .bar { position: absolute; left: 0; bottom: 2px; width: 1px; height: 1px; background: var(--ink); transform-origin: left; }
+.amount { margin-top: 28px; height: 44px; overflow: hidden; text-align: center; }
+.amount span { display: block; font-size: 36px; line-height: 44px; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.per { font-size: 13px; margin: 4px 0 28px; }
+
+/* Questions */
+.faq { max-width: 26rem; margin: 0 auto; padding: 0 24px 26vh; }
+.faq summary { list-style: none; cursor: pointer; padding: 7px 0; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary:hover { color: var(--muted); }
+.faq details p { color: var(--muted); padding: 0 0 10px; }
+
+.site-footer { display: flex; justify-content: center; padding-bottom: 96px; }
+
+@media (max-width: 640px) {
+  .site-header { padding: 20px 24px; }
+  .sizes { gap: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition: none !important; }
+  .photos img { transform: none; }
+}

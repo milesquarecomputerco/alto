@@ -3,11 +3,12 @@
 //   npm run demo -- setup      first time: demo repo + GitHub remote, Linear project, config row, issues
 //   npm run demo -- reset      before each take: cancel leftover issues, close PRs, rewind main, reseed
 //   npm run demo -- serve      during a take: the page at http://localhost:4321, live-reloading as PRs merge
+//   npm run demo -- site <dir>  write the seed site to <dir>, to check design changes without a reset
 //   npm run demo -- teardown   cancel demo issues and drop the config row (repo and project are kept)
 //
 // Env: DEMO_TEAM (default SIDE), DEMO_REPO (default ~/Projects/personal/alto-demo).
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import { basename, dirname, extname, join, normalize } from "node:path";
 import { LinearClient } from "@linear/sdk";
@@ -26,27 +27,21 @@ const SEED_TAG = "demo-seed";
 
 type Seed = { title: string; description: string; label?: string; backlog?: boolean; children?: Seed[] };
 
-const section = (name: string, what: string) =>
-  `${what}\n\nOnly edit \`sections/${name}.js\` and \`sections/${name}.css\`; other agents are building the other sections at the same time.`;
-
-/** Order matters: Linear lists newest first within a status, so the landing page is created last and tops Todo. */
+/**
+ * The site starts finished (scripts/demo/kettle-comet). Issues are features to add and bugs planted in it to fix,
+ * each in its own corner of the code so agents can work in parallel. A fourth bug, the header's Subscribe link
+ * pointing at #pricng, isn't seeded: it's filed live with quick capture in the video.
+ * Order matters: Linear lists newest first within a status, so the first issue on screen is created last.
+ */
 const SEEDS: Seed[] = [
   { title: "Translate the site to Spanish", description: "A language switch in the header with a Spanish version of every section.", label: "Feature", backlog: true },
-  { title: "Add a gift subscription option", description: "Let people buy 3 or 6 months for someone else.", label: "Feature", backlog: true },
-  { title: "Add a newsletter signup", description: "An email field above the footer. No backend yet: show a thank-you message on submit.", label: "Feature" },
-  { title: "Fix the stretched logo in the header", description: "The logo is squashed wide. It should keep its proportions.", label: "Bug" },
-  {
-    title: "Build the Kettle & Comet landing page",
-    description: "Fill in each section of the page. One sub-issue per section, so agents can build them in parallel.",
-    label: "Feature",
-    children: [
-      { title: "Build the hero section", description: section("hero", "Headline, one-line pitch and a Subscribe button that scrolls to #pricing.") },
-      { title: "Build the how-it-works section", description: section("how", "Three steps: pick your roast, we roast to order, it lands every two weeks.") },
-      { title: "Build the pricing section", description: section("pricing", "Three plans as cards: Solo $18, Duo $32, Office $60 per delivery. Highlight Duo.") },
-      { title: "Build the testimonials section", description: section("testimonials", "Three short quotes from made-up customers, with first names only.") },
-      { title: "Build the FAQ section", description: section("faq", "Five questions as expandable <details>: shipping, pausing, grind, cancelling, origins.") },
-    ],
-  },
+  { title: "Add gift subscriptions", description: "Let people buy 3 or 6 months of deliveries for someone else.", label: "Feature", backlog: true },
+  { title: "Add a newsletter signup above the footer", description: "An email field and a button. No backend yet: show a short thank-you line on submit.", label: "Feature" },
+  { title: "Show the price per bag under the total", description: "Under the price in Pricing, e.g. \"$16 per 250g bag\". It should update with the size.", label: "Feature" },
+  { title: "Show the next roast date in the hero", description: "Under the roast caption: \"Next roast Monday, Dec 1\". Roasts are every other Monday.", label: "Feature" },
+  { title: "Fix the squashed logo", description: "The logo should be a round dot. In the header and footer it's squashed into an oval.", label: "Bug" },
+  { title: "Fix the 1kg plan showing the Duo price", description: "Picking \"One 1kg bag\" in Pricing shows $32. It should be $60.", label: "Bug" },
+  { title: "Fix Night Shift showing the wrong bag", description: "Picking the dark roast in the hero shows the Kochere bag instead of Night Shift.", label: "Bug" },
 ];
 
 // --- Linear -------------------------------------------------------------------------------------
@@ -117,111 +112,24 @@ async function seedIssues(t: Team, projectId: string) {
 const git = (...args: string[]) => execFileSync("git", args, { cwd: REPO, encoding: "utf8" }).trim();
 const gh = (...args: string[]) => execFileSync("gh", args, { cwd: REPO, encoding: "utf8" }).trim();
 
-const SECTIONS = ["hero", "how", "pricing", "testimonials", "faq"];
-const LABELS: Record<string, string> = { hero: "Hero", how: "How it works", pricing: "Pricing", testimonials: "Testimonials", faq: "FAQ" };
-
 /**
- * Kettle & Comet, a made-up coffee subscription. Each section is a stub in its own files, already linked from
- * index.html, so five agents can build five sections without touching the same lines.
- * Two planted bugs: the logo is stretched (a seeded issue) and the header's Subscribe link points at #pricng
- * (filed live with quick capture in the video).
+ * Kettle & Comet, a made-up coffee subscription: a finished one-page site with planted bugs (see SEEDS).
+ * Its files live in scripts/demo/kettle-comet and are copied into the demo repo as the seed.
  */
-const SITE: Record<string, string> = {
-  "index.html": `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Kettle & Comet</title>
-  <link rel="icon" href="logo.svg">
-  <link rel="stylesheet" href="style.css">
-${SECTIONS.map((s) => `  <link rel="stylesheet" href="sections/${s}.css">`).join("\n")}
-</head>
-<body>
-  <header>
-    <a href="#" class="brand"><img class="logo" src="logo.svg" alt="Kettle & Comet"></a>
+const SITE_DIR = join(dirname(new URL(import.meta.url).pathname), "demo", "kettle-comet");
 
-    <nav>
-      <a href="#how">How it works</a>
-      <a href="#faq">FAQ</a>
-      <a href="#pricng" class="button">Subscribe</a>
-    </nav>
-  </header>
-  <main>
-${SECTIONS.map((s) => `    <section id="${s}"></section>`).join("\n")}
-  </main>
-  <footer>Kettle & Comet · Small-batch coffee, every two weeks.</footer>
-  <script src="app.js"></script>
-${SECTIONS.map((s) => `  <script src="sections/${s}.js"></script>`).join("\n")}
-</body>
-</html>
-`,
-  "logo.svg": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" preserveAspectRatio="none">
-  <circle cx="24" cy="24" r="22" fill="#2b1d14"/>
-  <path d="M14 20h18v8a9 9 0 0 1-18 0z" fill="#f4e9dc"/>
-  <path d="M32 22h3a3 3 0 0 1 0 6h-3" fill="none" stroke="#f4e9dc" stroke-width="2"/>
-  <circle cx="34" cy="12" r="2.5" fill="#f2a541"/>
-</svg>
-`,
-  "style.css": `:root {
-  --bg: #fbf7f2;
-  --ink: #2b1d14;
-  --muted: #7a6a5d;
-  --accent: #f2a541;
-  --card: #ffffff;
-  --radius: 14px;
-  font-family: ui-rounded, system-ui, sans-serif;
-  color: var(--ink);
-  background: var(--bg);
+function writeSite(dir: string) {
+  mkdirSync(dir, { recursive: true });
+  cpSync(SITE_DIR, dir, { recursive: true });
 }
-body { margin: 0; }
-header { display: flex; align-items: center; justify-content: space-between; padding: 1rem 2rem; }
-.logo { width: 160px; height: 44px; display: block; }
-nav { display: flex; gap: 1.5rem; align-items: center; }
-nav a { color: var(--ink); text-decoration: none; }
-.button { background: var(--ink); color: var(--bg) !important; padding: 0.55rem 1.1rem; border-radius: 999px; }
-main { max-width: 64rem; margin: 0 auto; padding: 0 2rem; }
-section { margin: 2rem 0; }
-.placeholder { border: 2px dashed #d9cbbd; border-radius: var(--radius); padding: 3rem; text-align: center; color: var(--muted); }
-footer { text-align: center; color: var(--muted); padding: 3rem 2rem; font-size: 0.875rem; }
-`,
-  "app.js": `/** Fills a section. Each sections/<name>.js calls this once with its HTML. */
-function section(id, html) {
-  document.getElementById(id).innerHTML = html;
-}
-`,
-  ...Object.fromEntries(
-    SECTIONS.flatMap((s) => [
-      [`sections/${s}.js`, `// ${LABELS[s]}: a stub. Replace the HTML with the real section.\nsection("${s}", \`<div class="placeholder">${LABELS[s]}</div>\`);\n`],
-      [`sections/${s}.css`, `/* ${LABELS[s]} styles. Scope rules under #${s}. */\n`],
-    ]),
-  ),
-  "CLAUDE.md": `# Kettle & Comet
-
-Demo repo for recording alto: a landing page for a made-up coffee subscription. Static: index.html, style.css, app.js, logo.svg, and one \`sections/<name>.js\` + \`.css\` per section. No build, no tests.
-
-- Make the change and open the PR quickly. Don't ask questions; pick a sensible default
-- A section issue edits only its own \`sections/<name>.js\` and \`.css\`. Other agents build the other sections at the same time
-- Use the colors and radius in style.css's \`:root\`. Warm, simple, generous spacing
-- Commit, push and open the PR as soon as the change is in. Skip screenshots and previews
-`,
-  ".claude/settings.json": JSON.stringify(
-    { permissions: { allow: ["Edit", "Write", "Bash(git:*)", "Bash(gh pr:*)", "Bash(open:*)", "mcp__plugin_linear_linear__get_issue", "mcp__plugin_linear_linear__save_comment"] } },
-    null,
-    2,
-  ) + "\n",
-};
 
 function createRepo() {
   if (existsSync(join(REPO, ".git"))) return;
   mkdirSync(REPO, { recursive: true });
-  for (const [path, body] of Object.entries(SITE)) {
-    mkdirSync(dirname(join(REPO, path)), { recursive: true });
-    writeFileSync(join(REPO, path), body);
-  }
+  writeSite(REPO);
   git("init", "-b", "main");
   git("add", "-A");
-  git("commit", "-m", "Kettle & Comet: landing page skeleton");
+  git("commit", "-m", "Kettle & Comet: the site");
   git("tag", SEED_TAG);
   gh("repo", "create", basename(REPO), "--private", "--source", ".", "--push");
   git("push", "origin", SEED_TAG);
@@ -240,6 +148,16 @@ function resetRepo() {
   git("worktree", "prune");
   git("checkout", "-q", "main");
   git("reset", "-q", "--hard", SEED_TAG);
+  // The seed in scripts/demo may have changed since setup: replace the repo's files with it and commit it as the new seed.
+  git("rm", "-rq", "--", ".");
+  writeSite(REPO);
+  git("add", "-A");
+  if (git("status", "--porcelain")) {
+    git("commit", "-q", "-m", "Kettle & Comet: the site");
+    git("tag", "-f", SEED_TAG);
+    git("push", "-q", "--force", "origin", SEED_TAG);
+    console.log("Updated the seed site");
+  }
   for (const b of git("branch", "--format=%(refname:short)").split("\n").filter((b) => b && b !== "main")) git("branch", "-D", b);
   git("push", "-q", "--force", "origin", "main");
   for (const b of git("ls-remote", "--heads", "origin").split("\n").map((l) => l.split("refs/heads/")[1]).filter((b) => b && b !== "main")) {
@@ -250,7 +168,7 @@ function resetRepo() {
 
 // --- Preview ------------------------------------------------------------------------------------
 
-const TYPES: Record<string, string> = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml" };
+const TYPES: Record<string, string> = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".webp": "image/webp", ".png": "image/png" };
 const RELOAD = `<script>new EventSource("/__reload").onmessage = () => location.reload();</script>`;
 
 /**
@@ -310,6 +228,11 @@ function setConfigRow(on: boolean) {
 const cmd = process.argv[2];
 if (cmd === "serve") {
   serve();
+} else if (cmd === "site") {
+  const dir = process.argv[3];
+  if (!dir) throw new Error("usage: npm run demo -- site <dir>");
+  writeSite(dir);
+  console.log(`Wrote the seed site to ${dir}`);
 } else if (cmd === "setup") {
   const t = await team();
   createRepo();
@@ -330,6 +253,6 @@ if (cmd === "serve") {
   if (p) await cancelOpenIssues(t, p);
   setConfigRow(false);
 } else {
-  console.log("usage: npm run demo -- setup | reset | serve | teardown");
+  console.log("usage: npm run demo -- setup | reset | serve | site <dir> | teardown");
   process.exit(1);
 }
