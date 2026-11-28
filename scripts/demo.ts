@@ -1,12 +1,14 @@
-// Seeds and resets the demo used to record the alto walkthrough (docs/demo-video.md).
+// Seeds and resets the demos used to record the alto walkthrough (docs/demo-video.md): Kettle & Comet, a coffee
+// subscription site, and Lull, a SwiftUI screen time app. Each is a Linear project in one team, with its own repo.
 //
-//   npm run demo -- setup      first time: demo repo + GitHub remote, Linear project, config row, issues
-//   npm run demo -- reset      before each take: cancel leftover issues, close PRs, rewind main, reseed
-//   npm run demo -- serve      during a take: the page at http://localhost:4321, live-reloading as PRs merge
-//   npm run demo -- site <dir>  write the seed site to <dir>, to check design changes without a reset
-//   npm run demo -- teardown   cancel demo issues and drop the config row (repo and project are kept)
+//   npm run demo -- setup [demo]       first time: demo repo + GitHub remote, Linear project, config row, issues
+//   npm run demo -- reset [demo]       before each take: cancel leftover issues, close PRs, rewind main, reseed
+//   npm run demo -- serve [demo]       during a take: the site on its port, the app in the simulator, both reloading as PRs merge
+//   npm run demo -- site <dir> [demo]  write each seed to <dir>/<demo>, to check changes without a reset
+//   npm run demo -- teardown [demo]    cancel demo issues and drop the config row (repo and project are kept)
 //
-// Env: DEMO_TEAM (default ALT), DEMO_REPO (default ~/Projects/personal/alto-demo).
+// [demo] is coffee or screentime; leave it out for both. Env: DEMO_TEAM (default ALT), DEMO_SIMULATOR (a simulator's
+// name or UDID for Lull; default "Alto Demo", created if missing).
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
@@ -18,22 +20,29 @@ const envFile = join(dirname(CONFIG_PATH), ".env");
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 const TEAM = process.env.DEMO_TEAM ?? "ALT";
-const PROJECT = "Alto Demo";
-const SESSION = "Demo";
-const REPO_CONFIG = process.env.DEMO_REPO ?? "~/Projects/personal/alto-demo";
-const PORT = 4321;
-const REPO = expandHome(REPO_CONFIG);
 const SEED_TAG = "demo-seed";
 
 type Seed = { title: string; description: string; label?: string; backlog?: boolean; children?: Seed[] };
+type Demo = {
+  key: string;
+  /** Linear project, also the session name and the seed commit's message */
+  project: string;
+  /** As written in config.json */
+  repo: string;
+  /** Seed in scripts/demo */
+  site: string;
+  /** A static site served on `port`, or an iOS app (Xcode scheme `scheme`) run in the simulator */
+  run: { kind: "web"; port: number } | { kind: "ios"; scheme: string; bundleId: string };
+  seeds: Seed[];
+};
 
-/**
- * The site starts finished (scripts/demo/kettle-comet). Issues are features to add and bugs planted in it to fix,
- * each in its own corner of the code so agents can work in parallel. A fourth bug, the header's Subscribe link
- * pointing at #pricng, isn't seeded: it's filed live with quick capture in the video.
+/*
+ * Each demo starts finished (scripts/demo/<site>). Issues are features to add and bugs planted in it to fix,
+ * each in its own file so agents can work in parallel. Kettle & Comet has one more bug, the header's Subscribe
+ * link pointing at #pricng, that isn't seeded: it's filed live with quick capture in the video.
  * Order matters: Linear lists newest first within a status, so the first issue on screen is created last.
  */
-const SEEDS: Seed[] = [
+const COFFEE: Seed[] = [
   { title: "Translate the site to Spanish", description: "A language switch in the header with a Spanish version of every section.", label: "Feature", backlog: true },
   { title: "Add gift subscriptions", description: "Let people buy 3 or 6 months of deliveries for someone else.", label: "Feature", backlog: true },
   { title: "Add a newsletter signup above the footer", description: "An email field and a button. No backend yet: show a short thank-you line on submit.", label: "Feature" },
@@ -43,6 +52,23 @@ const SEEDS: Seed[] = [
   { title: "Fix the 1kg plan showing the Duo price", description: "Picking \"One 1kg bag\" in Pricing shows $32. It should be $60.", label: "Bug" },
   { title: "Fix Night Shift showing the wrong bag", description: "Picking the dark roast in the hero shows the Kochere bag instead of Night Shift.", label: "Bug" },
 ];
+
+const SCREENTIME: Seed[] = [
+  { title: "Sync screen time across devices", description: "Add up time from a phone, a tablet and a laptop into one total.", label: "Feature", backlog: true },
+  { title: "Add a home screen widget", description: "A small widget with today's total and the change from yesterday.", label: "Feature", backlog: true },
+  { title: "Add a bedtime reminder setting", description: "A row under the app list: \"Remind me to stop at\" and a time picker. Keep it in @AppStorage.", label: "Feature" },
+  { title: "Show the daily average under the chart", description: "Under the bars: \"2h 51m a day on average\". Use the seven days in the chart.", label: "Feature" },
+  { title: "Show pickups under today's total", description: "Under the change from yesterday, e.g. \"52 pickups\". The count is in Usage.swift.", label: "Feature" },
+  { title: "Fix the app list showing least-used apps first", description: "Apps today should be most used first. Right now Maps is at the top and Safari at the bottom.", label: "Bug" },
+  { title: "Fix the chart highlighting the wrong day", description: "The bar in ink should be today, the last one. It's the first day of the week instead.", label: "Bug" },
+  { title: "Fix times gaining an extra hour", description: "Instagram's 45 minutes today shows as 1h 45m, and Safari's 90-minute limit as 2h 30m.", label: "Bug" },
+];
+
+const DEMOS: Demo[] = [
+  { key: "coffee", project: "Kettle & Comet", repo: "~/Projects/personal/alto-demo", site: "kettle-comet", run: { kind: "web", port: 4321 }, seeds: COFFEE },
+  { key: "screentime", project: "Lull", repo: "~/Projects/personal/alto-demo-lull", site: "lull", run: { kind: "ios", scheme: "Lull", bundleId: "demo.alto.lull" }, seeds: SCREENTIME },
+];
+const repoDir = (d: Demo) => expandHome(d.repo);
 
 // --- Linear -------------------------------------------------------------------------------------
 
@@ -64,15 +90,15 @@ async function team(): Promise<Team> {
 
 const stateOf = (t: Team, type: string) => t.states.nodes.filter((s) => s.type === type).sort((a, b) => a.position - b.position)[0]!.id;
 
-async function project(t: Team, create: boolean): Promise<string | undefined> {
-  const r = await gql<{ projects: { nodes: { id: string }[] } }>(`query($name: String!) { projects(filter: { name: { eq: $name } }) { nodes { id } } }`, { name: PROJECT });
+async function project(t: Team, d: Demo, create: boolean): Promise<string | undefined> {
+  const r = await gql<{ projects: { nodes: { id: string }[] } }>(`query($name: String!) { projects(filter: { name: { eq: $name } }) { nodes { id } } }`, { name: d.project });
   if (r.projects.nodes[0]) return r.projects.nodes[0].id;
   if (!create) return undefined;
   const c = await gql<{ projectCreate: { project: { id: string } } }>(
     `mutation($name: String!, $teamIds: [String!]!) { projectCreate(input: { name: $name, teamIds: $teamIds }) { project { id } } }`,
-    { name: PROJECT, teamIds: [t.id] },
+    { name: d.project, teamIds: [t.id] },
   );
-  console.log(`Created Linear project ${PROJECT}`);
+  console.log(`Created Linear project ${d.project}`);
   return c.projectCreate.project.id;
 }
 
@@ -86,7 +112,7 @@ async function cancelOpenIssues(t: Team, projectId: string) {
   if (r.issues.nodes.length) console.log(`Canceled ${r.issues.nodes.map((i) => i.identifier).join(", ")}`);
 }
 
-async function seedIssues(t: Team, projectId: string) {
+async function seedIssues(t: Team, projectId: string, seeds: Seed[]) {
   const me = (await linear.viewer).id;
   const create = async (s: Seed, parentId?: string): Promise<string> => {
     const res = await linear.createIssue({
@@ -104,32 +130,29 @@ async function seedIssues(t: Team, projectId: string) {
     for (const c of s.children ?? []) await create(c, issue.id);
     return issue.id;
   };
-  for (const s of SEEDS) await create(s);
+  for (const s of seeds) await create(s);
 }
 
 // --- Repo ---------------------------------------------------------------------------------------
 
-const git = (...args: string[]) => execFileSync("git", args, { cwd: REPO, encoding: "utf8" }).trim();
-const gh = (...args: string[]) => execFileSync("gh", args, { cwd: REPO, encoding: "utf8" }).trim();
+const run = (cmd: string, d: Demo, args: string[]) => execFileSync(cmd, args, { cwd: repoDir(d), encoding: "utf8" }).trim();
 
-/**
- * Kettle & Comet, a made-up coffee subscription: a finished one-page site with planted bugs (see SEEDS).
- * Its files live in scripts/demo/kettle-comet and are copied into the demo repo as the seed.
- */
-const SITE_DIR = join(dirname(new URL(import.meta.url).pathname), "demo", "kettle-comet");
+/** Each demo's files live in scripts/demo/<site> and are copied into its repo as the seed. */
+const SITES = join(dirname(new URL(import.meta.url).pathname), "demo");
 
-function writeSite(dir: string) {
+function writeSite(d: Demo, dir: string) {
   mkdirSync(dir, { recursive: true });
-  cpSync(SITE_DIR, dir, { recursive: true });
+  cpSync(join(SITES, d.site), dir, { recursive: true });
 }
 
-function createRepo() {
+function createRepo(d: Demo) {
+  const REPO = repoDir(d), git = (...a: string[]) => run("git", d, a), gh = (...a: string[]) => run("gh", d, a);
   if (existsSync(join(REPO, ".git"))) return;
   mkdirSync(REPO, { recursive: true });
-  writeSite(REPO);
+  writeSite(d, REPO);
   git("init", "-b", "main");
   git("add", "-A");
-  git("commit", "-m", "Kettle & Comet: the site");
+  git("commit", "-m", `${d.project}: the site`);
   git("tag", SEED_TAG);
   gh("repo", "create", basename(REPO), "--private", "--source", ".", "--push");
   git("push", "origin", SEED_TAG);
@@ -137,7 +160,8 @@ function createRepo() {
 }
 
 /** Closes open PRs, removes worktrees and their branches, and puts main back on the seed commit. */
-function resetRepo() {
+function resetRepo(d: Demo) {
+  const REPO = repoDir(d), git = (...a: string[]) => run("git", d, a), gh = (...a: string[]) => run("gh", d, a);
   if (!existsSync(join(REPO, ".git"))) throw new Error(`${REPO} doesn't exist; run setup first`);
   for (const n of gh("pr", "list", "--state", "open", "--json", "number", "-q", ".[].number").split("\n").filter(Boolean)) {
     gh("pr", "close", n, "--delete-branch");
@@ -150,10 +174,10 @@ function resetRepo() {
   git("reset", "-q", "--hard", SEED_TAG);
   // The seed in scripts/demo may have changed since setup: replace the repo's files with it and commit it as the new seed.
   git("rm", "-rq", "--", ".");
-  writeSite(REPO);
+  writeSite(d, REPO);
   git("add", "-A");
   if (git("status", "--porcelain")) {
-    git("commit", "-q", "-m", "Kettle & Comet: the site");
+    git("commit", "-q", "-m", `${d.project}: the site`);
     git("tag", "-f", SEED_TAG);
     git("push", "-q", "--force", "origin", SEED_TAG);
     console.log("Updated the seed site");
@@ -163,7 +187,7 @@ function resetRepo() {
   for (const b of git("ls-remote", "--heads", "origin").split("\n").map((l) => l.split("refs/heads/")[1]).filter((b) => b && b !== "main")) {
     git("push", "-q", "origin", "--delete", b!);
   }
-  console.log("Repo back at the seed commit");
+  console.log(`${basename(REPO)} back at the seed commit`);
 }
 
 // --- Preview ------------------------------------------------------------------------------------
@@ -171,12 +195,29 @@ function resetRepo() {
 const TYPES: Record<string, string> = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".webp": "image/webp", ".png": "image/png" };
 const RELOAD = `<script>new EventSource("/__reload").onmessage = () => location.reload();</script>`;
 
-/**
- * Serves the demo repo's main checkout on localhost and reloads open pages when it changes. Every few seconds
- * it fast-forwards main from origin, so each merged PR shows up on the page by itself.
- */
-function serve() {
-  if (!existsSync(join(REPO, ".git"))) throw new Error(`${REPO} doesn't exist; run setup first`);
+/** Every few seconds, fast-forwards the demo repo's main from origin and calls onChange when it moved. */
+function watchMain(d: Demo, onChange: () => void) {
+  const REPO = repoDir(d), git = (...a: string[]) => run("git", d, a);
+  let head = git("rev-parse", "HEAD");
+  setInterval(() => {
+    try {
+      const quiet = { cwd: REPO, stdio: "pipe" } as const;
+      execFileSync("git", ["fetch", "-q", "origin", "main"], quiet);
+      execFileSync("git", ["merge", "-q", "--ff-only", "origin/main"], quiet);
+    } catch {
+      return; // offline, or main isn't checked out: try again next tick
+    }
+    const now = git("rev-parse", "HEAD");
+    if (now === head) return;
+    head = now;
+    console.log(`${d.key}: main → ${git("log", "-1", "--format=%h %s")}`);
+    onChange();
+  }, 3000);
+}
+
+/** Serves a site's main checkout on localhost and reloads open pages when a merged PR lands on main. */
+function serveWeb(d: Demo, port: number) {
+  const REPO = repoDir(d);
   const clients = new Set<ServerResponse>();
   createServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
@@ -192,67 +233,132 @@ function serve() {
     const body = readFileSync(file);
     res.writeHead(200, { "content-type": type, "cache-control": "no-store" });
     res.end(type === "text/html" ? body.toString().replace("</body>", `${RELOAD}\n</body>`) : body);
-  }).listen(PORT, () => console.log(`Serving ${REPO} at http://localhost:${PORT} (ctrl+c to stop)`));
+  }).listen(port, () => console.log(`Serving ${REPO} at http://localhost:${port} (ctrl+c to stop)`));
+  watchMain(d, () => { for (const c of clients) c.write("data: reload\n\n"); });
+}
 
-  let head = git("rev-parse", "HEAD");
-  setInterval(() => {
+type Sim = { udid: string; name: string; state: string };
+const SIM_NAME = process.env.DEMO_SIMULATOR ?? "Alto Demo";
+
+/**
+ * The simulator named DEMO_SIMULATOR (default "Alto Demo"), created on the newest iOS runtime if missing. A simulator
+ * of its own, so serve never takes over one another session is using.
+ */
+function simulator(): Sim {
+  const simctl = (...args: string[]) => execFileSync("xcrun", ["simctl", ...args], { encoding: "utf8" }).trim();
+  const devices = () => Object.values((JSON.parse(simctl("list", "devices", "available", "-j")) as { devices: Record<string, Sim[]> }).devices).flat();
+  const found = devices().find((s) => s.name === SIM_NAME || s.udid === SIM_NAME);
+  if (found) return found;
+  type Runtime = { identifier: string; platform: string; isAvailable: boolean; supportedDeviceTypes: { identifier: string; name: string }[] };
+  const runtime = (JSON.parse(simctl("list", "runtimes", "-j")) as { runtimes: Runtime[] }).runtimes.filter((r) => r.platform === "iOS" && r.isAvailable).at(-1);
+  const phones = runtime?.supportedDeviceTypes.filter((t) => t.name.startsWith("iPhone")) ?? [];
+  const model = (t: { name: string }) => Number(/^iPhone (\d+) Pro$/.exec(t.name)?.[1] ?? 0);
+  const type = phones.reduce<(typeof phones)[number] | undefined>((a, t) => (!a || model(t) > model(a) ? t : a), undefined);
+  if (!runtime || !type) throw new Error("No iOS simulator runtime; install one in Xcode → Settings → Components");
+  const udid = simctl("create", SIM_NAME, type.identifier, runtime.identifier);
+  console.log(`Created simulator ${SIM_NAME} (${type.name})`);
+  return { udid, name: SIM_NAME, state: "Shutdown" };
+}
+
+/** Builds the app's main checkout, runs it in the simulator, and rebuilds and relaunches it when a merged PR lands on main. */
+function serveIos(d: Demo, scheme: string, bundleId: string) {
+  const REPO = repoDir(d), sim = simulator();
+  const sh = (cmd: string, ...args: string[]) => execFileSync(cmd, args, { cwd: REPO, stdio: "pipe", encoding: "utf8" });
+  if (sim.state !== "Booted") sh("xcrun", "simctl", "boot", sim.udid);
+  try {
+    sh("open", "-a", "Simulator");
+  } catch {
+    console.warn("Couldn't open the Simulator app; the app still runs, open its window by hand");
+  }
+  const relaunch = () => {
     try {
-      const quiet = { cwd: REPO, stdio: "pipe" } as const;
-      execFileSync("git", ["fetch", "-q", "origin", "main"], quiet);
-      execFileSync("git", ["merge", "-q", "--ff-only", "origin/main"], quiet);
-    } catch {
-      return; // offline, or main isn't checked out: try again next tick
+      sh("xcodebuild", "-scheme", scheme, "-destination", `id=${sim.udid}`, "-derivedDataPath", "build", "CODE_SIGNING_ALLOWED=NO", "-quiet", "build");
+    } catch (e) {
+      console.error(`${d.key}: build failed\n${(e as { stdout?: string }).stdout ?? e}`);
+      return;
     }
-    const now = git("rev-parse", "HEAD");
-    if (now === head) return;
-    head = now;
-    console.log(`main → ${git("log", "-1", "--format=%h %s")}`);
-    for (const c of clients) c.write("data: reload\n\n");
-  }, 3000);
+    sh("xcrun", "simctl", "install", sim.udid, join(REPO, "build", "Build", "Products", "Debug-iphonesimulator", `${scheme}.app`));
+    sh("xcrun", "simctl", "launch", "--terminate-running-process", sim.udid, bundleId);
+  };
+  console.log(`Building ${scheme} for ${sim.name}…`);
+  relaunch();
+  console.log(`Running ${REPO} in ${sim.name} (ctrl+c to stop)`);
+  watchMain(d, relaunch);
+}
+
+function serve(d: Demo) {
+  if (!existsSync(join(repoDir(d), ".git"))) throw new Error(`${repoDir(d)} doesn't exist; run setup first`);
+  if (d.run.kind === "web") serveWeb(d, d.run.port);
+  else serveIos(d, d.run.scheme, d.run.bundleId);
 }
 
 // --- Config -------------------------------------------------------------------------------------
 
-/** Edits config.json in place (through its symlink), keeping every other key as written. */
-function setConfigRow(on: boolean) {
+type Row = { team: string; project?: string; demo?: boolean };
+
+/**
+ * Adds or removes the config.json rows for these demos, editing in place (through its symlink) and keeping every
+ * other key as written. Demo rows in TEAM for a project no longer in DEMOS (e.g. the old "Alto Demo") are dropped.
+ */
+function setConfigRows(demos: Demo[], on: boolean) {
   const cfg = JSON.parse(readFileSync(CONFIG_PATH, "utf8"));
-  const rest = (cfg.projects ?? []).filter((p: { team: string; project?: string }) => !(p.team === TEAM && p.project === PROJECT));
-  const next = on ? [...rest, { team: TEAM, project: PROJECT, repo: REPO_CONFIG, session: SESSION, demo: true }] : rest;
+  const names = new Set(demos.map((d) => d.project)), known = new Set(DEMOS.map((d) => d.project));
+  const ours = (p: Row) => p.team === TEAM && (names.has(p.project ?? "") || (p.demo && !known.has(p.project ?? "")));
+  const rest = (cfg.projects ?? []).filter((p: Row) => !ours(p));
+  const rows = demos.map((d) => ({ team: TEAM, project: d.project, repo: d.repo, session: d.project, demo: true }));
+  const next = on ? [...rest, ...rows] : rest;
   if (JSON.stringify(next) === JSON.stringify(cfg.projects)) return;
   writeFileSync(CONFIG_PATH, JSON.stringify({ ...cfg, projects: next }, null, 2) + "\n");
-  console.log(`${on ? "Added" : "Removed"} ${PROJECT} in ${CONFIG_PATH}`);
+  console.log(`${on ? "Set" : "Removed"} ${[...names].join(", ")} in ${CONFIG_PATH}`);
 }
 
 // --- Commands -----------------------------------------------------------------------------------
 
-const cmd = process.argv[2];
+const [cmd, ...args] = process.argv.slice(2);
+const pick = (key?: string): Demo[] => {
+  if (!key) return DEMOS;
+  const d = DEMOS.find((d) => d.key === key);
+  if (!d) throw new Error(`No demo ${key}; one of ${DEMOS.map((d) => d.key).join(", ")}`);
+  return [d];
+};
+
 if (cmd === "serve") {
-  serve();
+  for (const d of pick(args[0])) serve(d);
 } else if (cmd === "site") {
-  const dir = process.argv[3];
-  if (!dir) throw new Error("usage: npm run demo -- site <dir>");
-  writeSite(dir);
-  console.log(`Wrote the seed site to ${dir}`);
+  const dir = args[0];
+  if (!dir) throw new Error("usage: npm run demo -- site <dir> [demo]");
+  for (const d of pick(args[1])) {
+    writeSite(d, join(dir, d.key));
+    console.log(`Wrote ${d.project} to ${join(dir, d.key)}`);
+  }
 } else if (cmd === "setup") {
   const t = await team();
-  createRepo();
-  const p = (await project(t, true))!;
-  setConfigRow(true);
-  await cancelOpenIssues(t, p);
-  await seedIssues(t, p);
+  const demos = pick(args[0]);
+  for (const d of demos) {
+    createRepo(d);
+    const p = (await project(t, d, true))!;
+    await cancelOpenIssues(t, p);
+    await seedIssues(t, p, d.seeds);
+  }
+  setConfigRows(demos, true);
 } else if (cmd === "reset") {
   const t = await team();
-  const p = await project(t, false);
-  if (!p) throw new Error(`No Linear project ${PROJECT}; run setup first`);
-  await cancelOpenIssues(t, p);
-  resetRepo();
-  await seedIssues(t, p);
+  for (const d of pick(args[0])) {
+    const p = await project(t, d, false);
+    if (!p) throw new Error(`No Linear project ${d.project}; run setup first`);
+    await cancelOpenIssues(t, p);
+    resetRepo(d);
+    await seedIssues(t, p, d.seeds);
+  }
 } else if (cmd === "teardown") {
   const t = await team();
-  const p = await project(t, false);
-  if (p) await cancelOpenIssues(t, p);
-  setConfigRow(false);
+  const demos = pick(args[0]);
+  for (const d of demos) {
+    const p = await project(t, d, false);
+    if (p) await cancelOpenIssues(t, p);
+  }
+  setConfigRows(demos, false);
 } else {
-  console.log("usage: npm run demo -- setup | reset | serve | site <dir> | teardown");
+  console.log(`usage: npm run demo -- setup | reset | serve | site <dir> | teardown [${DEMOS.map((d) => d.key).join(" | ")}]`);
   process.exit(1);
 }
