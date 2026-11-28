@@ -34,7 +34,7 @@ alto init
 alto                                       # inside a Rex tab
 ```
 
-`alto init` checks the requirements, connects Linear (API key or browser sign-in), recommends teams and projects from your assigned issues (`tab` browses all, `/` searches), suggests each one's repo from PR links or folder names under `~/Projects`, `~/code`, `~/src` and `~/dev`, and offers to install the Rex keys. Rerun it to add or remove projects; other settings are kept. It also opens on first launch when there's no config.
+`alto init` checks the requirements, connects Linear (API key or browser sign-in), recommends teams and projects from your assigned issues (`tab` browses all, `/` searches), suggests each one's repo from PR links or folder names under `~/Projects`, `~/code`, `~/src` and `~/dev`, preselects the default agent from the agent CLIs on your PATH, and offers to install the Rex keys. Rerun it to add or remove projects; other settings are kept. It also opens on first launch when there's no config.
 
 Running `alto` a second time jumps to the one that's already open. `alto doctor` reruns the checks plus a Linear connection check, prints the fix for anything missing, and exits 1 when a required one fails.
 

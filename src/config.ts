@@ -188,6 +188,9 @@ export function saveConfig(patch: Partial<Config>): Config {
   return { ...DEFAULT_CONFIG, ...rest };
 }
 
+/** `agentCommand` as written in config.json; undefined when it's unset (the default). */
+export const configuredAgentCommand = (): string | undefined => readConfigFile().agentCommand;
+
 /** Projects as written in config.json (not the defaults); empty when there's no config yet. */
 export const configuredProjects = (): ProjectConfig[] => readConfigFile().projects ?? [];
 

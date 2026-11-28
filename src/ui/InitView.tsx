@@ -1,18 +1,18 @@
-// `alto init`: connect Linear, pick teams/projects, confirm repos, write config, offer the Rex keys.
+// `alto init`: connect Linear, pick teams/projects, confirm repos, pick the agent, write config, offer the Rex keys.
 import { existsSync } from "node:fs";
 import { useEffect, useMemo, useState } from "react";
 import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { type Check, runChecks } from "../checks.ts";
-import { CONFIG_PATH, expandHome, type ProjectConfig, saveConfig } from "../config.ts";
+import { AGENTS, CONFIG_PATH, configuredAgentCommand, expandHome, type ProjectConfig, saveConfig } from "../config.ts";
 import {
-  browseAll, fetchSetupData, findRepos, installRexKeys, linearConnected, type LocalRepo, type Pick, pickKey, pickLabel, recommend,
-  isActive, rexKeysInstalled, saveApiKey, type SetupData, suggestRepo, tildify, toProject,
+  browseAll, detectAgents, fetchSetupData, findRepos, installRexKeys, linearConnected, type LocalRepo, type Pick, pickKey, pickLabel, recommend,
+  isActive, preselectAgent, rexKeysInstalled, saveApiKey, type SetupData, suggestRepo, tildify, toProject,
 } from "../init.ts";
 import { login } from "../linear-mcp.ts";
 import { type Draft, editDraft, emptyDraft } from "./CaptureModal.tsx";
 import { accent, scrollOffset, selectedBg, truncate } from "./theme.tsx";
 
-type Step = "connect" | "load" | "pick" | "repos" | "review" | "rex" | "done";
+type Step = "connect" | "load" | "pick" | "repos" | "agent" | "review" | "rex" | "done";
 type Entry = { pick: Pick; repo: Draft; session: Draft };
 
 /** The two ways to connect Linear, shown as an explicit choice (SIDE-255). API key first: it's the full-featured path. */
@@ -76,6 +76,20 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
   const [field, setField] = useState<"repo" | "session">("repo");
   const [wroteRex, setWroteRex] = useState<boolean>();
 
+  // agent: presets marked installed or not; a custom command already in config.json gets its own row at the end
+  const agents = useMemo(detectAgents, []);
+  const customAgent = useMemo(() => {
+    const cmd = configuredAgentCommand();
+    return cmd && !AGENTS.some((a) => a.command === cmd) ? cmd : undefined;
+  }, []);
+  const [agent, setAgent] = useState(() => {
+    const i = preselectAgent(agents, configuredAgentCommand());
+    return i < 0 ? agents.length : i;
+  });
+  const agentRows = agents.length + (customAgent ? 1 : 0);
+  /** What config.json gets: the preset's command, or the custom one kept as written. */
+  const agentCommand = agents[agent]?.command ?? customAgent ?? AGENTS[0].command;
+
   const finish = (wrote: boolean) => {
     onDone(wrote);
     exit();
@@ -119,6 +133,8 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
   };
 
   const projects = () => entries.map((e) => toProject(e.pick, e.repo.text.trim(), e.session.text.trim(), existing.find((p) => pickKey(p) === pickKey(e.pick))));
+  // Claude Code is the default, so saveConfig drops it from the file; the review shows what's written.
+  const written = () => ({ ...(agentCommand !== AGENTS[0].command && { agentCommand }), projects: projects() });
 
   useInput((input, k) => {
     if (k.ctrl && input === "c") return finish(false);
@@ -207,7 +223,7 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
         if (bad >= 0) return (setCursor(bad), setField("repo"), setError(`${pickLabel(entries[bad]!.pick)}: no repo at that path`));
         const blank = entries.findIndex((e) => !e.session.text.trim());
         if (blank >= 0) return (setCursor(blank), setField("session"), setError(`${pickLabel(entries[blank]!.pick)}: needs a session label`));
-        return setStep("review");
+        return setStep("agent");
       }
       const e = entries[cursor];
       const next = e && editDraft(e[field], input, k);
@@ -215,10 +231,18 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
       return;
     }
 
-    if (step === "review") {
+    if (step === "agent") {
       if (k.escape) return setStep("repos");
+      if (k.downArrow || input === "j") return setAgent((a) => Math.min(agentRows - 1, a + 1));
+      if (k.upArrow || input === "k") return setAgent((a) => Math.max(0, a - 1));
+      if (k.return) return setStep("review");
+      return;
+    }
+
+    if (step === "review") {
+      if (k.escape) return setStep("agent");
       if (k.return) {
-        saveConfig({ projects: projects() });
+        saveConfig({ projects: projects(), agentCommand });
         return setStep(rexKeysInstalled() ? "done" : "rex");
       }
       return;
@@ -244,7 +268,7 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
       <Text bold color={accent}>
         alto setup
       </Text>
-      <Text dimColor>  {["connect", "pick", "repos", "review"].map((s) => (s === step || (s === "connect" && step === "load") ? `[${s}]` : s)).join(" · ")}</Text>
+      <Text dimColor>  {["connect", "pick", "repos", "agent", "review"].map((s) => (s === step || (s === "connect" && step === "load") ? `[${s}]` : s)).join(" · ")}</Text>
     </Box>
   );
   const status = (
@@ -397,15 +421,55 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
     );
   }
 
+  if (step === "agent") {
+    const rowsShown: { label: string; note: string; installed: boolean }[] = [
+      ...agents.map((a) => ({ label: a.label, note: a.path ? tildify(a.path) : `${a.bin} isn't on your PATH`, installed: !!a.path })),
+      ...(customAgent ? [{ label: "Custom (from config.json)", note: customAgent, installed: true }] : []),
+    ];
+    const picked = agents[agent];
+    return (
+      <Box flexDirection="column" paddingX={1} width={width}>
+        {title}
+        <Text bold>Which agent should work on your issues?</Text>
+        <Text dimColor>alto opens it in a new tab with the issue as its prompt. Change it later in Settings.</Text>
+        <Text dimColor>{agents.some((a) => a.path) ? "Preselected from the agent CLIs on your PATH." : "No agent CLI found on your PATH; install one before launching issues."}</Text>
+        <Box flexDirection="column" marginTop={1}>
+          {rowsShown.map((r, i) => {
+            const on = i === agent;
+            return (
+              <Box key={r.label} backgroundColor={on ? selectedBg : undefined} width={width - 2}>
+                <Text color={on ? accent : undefined}>{on ? "› " : "  "}</Text>
+                <Text color={r.installed ? "green" : "gray"}>{r.installed ? "✓ " : "· "}</Text>
+                <Box width={28}>
+                  <Text bold={on} color={on ? accent : r.installed ? undefined : "gray"}>
+                    {r.label}
+                  </Text>
+                </Box>
+                <Text dimColor>{truncate(r.note, width - 36)}</Text>
+              </Box>
+            );
+          })}
+        </Box>
+        <Box flexDirection="column" marginTop={1}>
+          <Text dimColor>Runs: {agentCommand}</Text>
+          {picked && !picked.path && <Text color="yellow">{picked.bin} isn't installed yet</Text>}
+          {picked?.bin !== "claude" && <Text dimColor>Resume and pane status work with Claude Code only</Text>}
+        </Box>
+        {status}
+        <Hint>↑↓ choose · enter review · esc back</Hint>
+      </Box>
+    );
+  }
+
   if (step === "review") {
-    const json = JSON.stringify({ projects: projects() }, null, 2).split("\n");
+    const json = JSON.stringify(written(), null, 2).split("\n");
     const height = Math.max(5, rows - 8);
     return (
       <Box flexDirection="column" paddingX={1} width={width}>
         {title}
         <Text>
           <Text bold>Write to {tildify(CONFIG_PATH)}?</Text>
-          <Text dimColor>  Replaces projects; other settings stay.</Text>
+          <Text dimColor>  Replaces projects and the agent; other settings stay.</Text>
         </Text>
         <Box flexDirection="column" marginTop={1}>
           {json.slice(0, height).map((l, i) => (

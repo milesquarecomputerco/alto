@@ -66,23 +66,29 @@ Repo and Rex session for each pick, suggested from `~/Projects`.
 
 ![Repos](onboarding/10-repos.png)
 
-## 4. Review
+## 4. Agent
 
-The `projects` that will be written to config.json.
+Agent presets, each marked installed (✓, with its path) or not. Preselects the configured one, else the first installed (Claude Code first). A custom `agentCommand` already in config.json gets its own row. Captured later, at SIDE-248, with Claude Code and OpenCode on PATH.
+
+![Agent](onboarding/10a-agent.png)
+
+## 5. Review
+
+The `projects` (and `agentCommand`, unless Claude Code) that will be written to config.json.
 
 ![Review](onboarding/11-review.png)
 
-## 5. Rex keys
+## 6. Rex keys
 
 Asked only when they aren't installed. Skipped (`n`) here.
 
 ![Rex keybindings](onboarding/12-rex.png)
 
-## 6. Done
+## 7. Done
 
 ![Done](onboarding/13-done.png)
 
-## 7. First launch
+## 8. First launch
 
 `alto` after setup. Issues lists all 25 issues assigned to me across teams, not just the one picked project.
 

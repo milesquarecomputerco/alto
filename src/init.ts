@@ -5,7 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LinearClient } from "@linear/sdk";
 import { execa } from "execa";
-import { CONFIG_PATH, type ProjectConfig } from "./config.ts";
+import { AGENTS, CONFIG_PATH, findBin, type ProjectConfig } from "./config.ts";
 import * as mcp from "./linear-mcp.ts";
 import { viaMcp } from "./linear.ts";
 
@@ -206,6 +206,19 @@ export function suggestRepo(pick: Pick, repos: LocalRepo[]): string | undefined 
 export function toProject(pick: Pick, repo: string, session: string, existing?: ProjectConfig): ProjectConfig {
   const { team: _t, project: _p, repo: _r, session: _s, ...rest } = existing ?? ({} as Partial<ProjectConfig>);
   return { team: pick.team, ...(pick.project && { project: pick.project }), repo, session, ...rest };
+}
+
+// ── Agent ────────────────────────────────────────────────────────────────────
+
+export type DetectedAgent = (typeof AGENTS)[number] & { /** Full path when it's on PATH */ path?: string };
+
+/** Every agent preset, with where its CLI is installed. */
+export const detectAgents = (): DetectedAgent[] => AGENTS.map((a) => ({ ...a, path: findBin(a.bin) }));
+
+/** The preset to preselect: the configured one; else the first installed (Claude Code first); else Claude Code. -1 for a custom command. */
+export function preselectAgent(agents: DetectedAgent[], current?: string): number {
+  if (current) return agents.findIndex((a) => a.command === current);
+  return Math.max(0, agents.findIndex((a) => a.path));
 }
 
 // ── Rex keys ─────────────────────────────────────────────────────────────────
