@@ -325,4 +325,5 @@ Without a key log, `autozoom` works on any recording by guessing actions from wh
 - [Open-sourcing](docs/open-source.md): what it would take to publish alto
 - [terminal-browser](docs/terminal-browser.md): what a browser in a Rex pane could do for alto
 - [Clean-room onboarding test](docs/clean-room.md): run first-run setup as a new user (`scripts/clean-room`)
+- [Onboarding, step by step](docs/onboarding.md): screenshots of each `alto init` step
 - [Demo videos](docs/demo-video.md): walkthrough and short-cut scripts, and a repeatable demo (`npm run demo`)
