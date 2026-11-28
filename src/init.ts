@@ -1,5 +1,5 @@
 // Data for `alto init`: what to recommend, where each project's repo lives, and the Rex keys.
-import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, watch, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, watch, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,7 +25,12 @@ export type Pick = {
 };
 
 export const pickKey = (p: { team: string; project?: string | null }) => `${p.team}/${p.project ?? ""}`;
-export const pickLabel = (p: { team: string; project?: string | null }) => (p.project ? `${p.team} / ${p.project}` : `${p.team} (whole team)`);
+/**
+ * A team row covers the team's issues outside any picked project: "all issues" when the team has no project rows
+ * (it doesn't use projects), "other issues" when it does. `projectTeams`: teams with a project row in view.
+ */
+export const pickLabel = (p: { team: string; project?: string | null }, projectTeams?: Set<string>) =>
+  p.project ? `${p.team} / ${p.project}` : `${p.team} (${projectTeams?.has(p.team) ? "other" : "all"} issues)`;
 
 /** An assigned issue, reduced to what ranking needs. */
 export type SetupIssue = { team: string; teamName: string; project: string | null; open: boolean; started: boolean; doneRecently: boolean; repos: string[] };
@@ -137,9 +142,28 @@ export const linearConnected = () => !!process.env.LINEAR_API_KEY || mcp.hasLogi
 // ── Repos ────────────────────────────────────────────────────────────────────
 
 const home = homedir();
-export const REPO_ROOTS = ["Projects", "code", "src", "dev"].map((d) => join(home, d));
+/** Where people usually keep code; ~/Developer is Xcode's default, ~/Documents/GitHub is GitHub Desktop's. */
+export const REPO_ROOTS = ["Projects", "code", "src", "dev", "Developer", "Documents/GitHub", "GitHub", "repos", "workspace"].map((d) => join(home, d));
 
-export type LocalRepo = { path: string; name: string; /** owner/name of `origin` on GitHub */ origin?: string };
+export type LocalRepo = {
+  path: string;
+  name: string;
+  /** owner/name of `origin` on GitHub */
+  origin?: string;
+  /** The first `# ` heading of its README.md, CLAUDE.md or AGENTS.md: often the product's name when the folder isn't */
+  title?: string;
+};
+
+/** First `# ` heading of the repo's README.md, CLAUDE.md or AGENTS.md. */
+function titleOf(dir: string): string | undefined {
+  for (const f of ["README.md", "CLAUDE.md", "AGENTS.md"]) {
+    try {
+      const h = readFileSync(join(dir, f), "utf8").slice(0, 2000).match(/^#\s+(.+?)\s*$/m)?.[1];
+      if (h) return h;
+    } catch {}
+  }
+  return undefined;
+}
 
 /** origin's GitHub owner/name, read from .git/config (no git process per repo). Worktrees' .git is a file; they're skipped. */
 function originOf(dir: string): string | undefined {
@@ -160,9 +184,14 @@ const isDir = (p: string) => {
   }
 };
 
-/** Git repos up to two levels under the usual roots (`~/Projects/x`, `~/Projects/personal/x`). */
-export function findRepos(roots = REPO_ROOTS): LocalRepo[] {
-  const out: LocalRepo[] = [];
+const toRepo = (p: string): LocalRepo => ({ path: p, name: basename(p), origin: originOf(p), title: titleOf(p) });
+
+/**
+ * Git repos up to two levels under the usual roots (`~/Projects/x`, `~/Projects/personal/x`), plus `cwd` when it's
+ * a repo: someone who runs `alto init` from inside a project keeps their code there.
+ */
+export function findRepos(roots = REPO_ROOTS, cwd = process.cwd()): LocalRepo[] {
+  const out: LocalRepo[] = isDir(join(cwd, ".git")) ? [toRepo(cwd)] : [];
   const visit = (dir: string, depth: number) => {
     let entries: string[];
     try {
@@ -174,32 +203,95 @@ export function findRepos(roots = REPO_ROOTS): LocalRepo[] {
       if (e.startsWith(".") || e === "node_modules") continue;
       const p = join(dir, e);
       if (!isDir(p)) continue;
-      if (isDir(join(p, ".git"))) out.push({ path: p, name: e, origin: originOf(p) });
+      if (isDir(join(p, ".git"))) out.push(toRepo(p));
       else if (depth < 2) visit(p, depth + 1);
     }
   };
   for (const r of roots) visit(r, 1);
-  return out;
+  return out.filter((r, i) => out.findIndex((o) => o.path === r.path) === i);
+}
+
+/**
+ * Clones anywhere on disk of the GitHub repos the picks' PRs came from, found by folder name with Spotlight. Spotlight
+ * doesn't index `.git`, so a hit counts only when its origin matches. Empty when Spotlight is off or finds nothing.
+ */
+export async function spotlightRepos(ghRepos: string[], known: LocalRepo[]): Promise<LocalRepo[]> {
+  const have = new Set(known.map((r) => r.path));
+  const hits = await Promise.all(
+    [...new Set(ghRepos.map((r) => r.toLowerCase()))].map(async (gh) => {
+      const name = gh.split("/")[1]!.replace(/"/g, "");
+      const r = await execa("mdfind", ["-onlyin", home, `kMDItemFSName == "${name}"c && kMDItemContentType == "public.folder"`], { reject: false, timeout: 5000 });
+      return r.stdout
+        .split("\n")
+        .filter((p) => p && !have.has(p) && !p.includes("/Library/") && !p.includes("/.") && isDir(join(p, ".git")))
+        .map(toRepo)
+        .filter((l) => l.origin?.toLowerCase() === gh)
+        .sort((a, b) => a.path.length - b.path.length);
+    }),
+  );
+  return hits.flat();
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 export const tildify = (p: string) => (p.startsWith(home + "/") ? "~" + p.slice(home.length) : p);
 
+export type RepoSuggestion = { path: string; /** How it was found, shown beside the path */ source: "PR links" | "folder name" | "repo title" | "similar name" };
+
 /** A clone whose origin a recent PR came from; else a repo named like the project (or team). */
-export function suggestRepo(pick: Pick, repos: LocalRepo[]): string | undefined {
+export function suggestRepo(pick: Pick, repos: LocalRepo[]): RepoSuggestion | undefined {
   for (const r of pick.repos) {
     const hit = repos.find((l) => l.origin?.toLowerCase() === r.toLowerCase());
-    if (hit) return tildify(hit.path);
+    if (hit) return { path: tildify(hit.path), source: "PR links" };
   }
+  // The project's own name first, then the team's; each by folder name, then by the repo's title ("# Kettle & Comet").
   for (const name of [pick.project, pick.teamName, pick.team].filter((n): n is string => !!n).map(norm)) {
     const hit = repos.find((l) => norm(l.name) === name) ?? repos.find((l) => norm(l.name).includes(name) || name.includes(norm(l.name)));
-    if (hit) return tildify(hit.path);
+    if (hit) return { path: tildify(hit.path), source: "folder name" };
+    const titled = repos.find((l) => l.title && norm(l.title) === name);
+    if (titled) return { path: tildify(titled.path), source: "repo title" };
   }
   // Last resort: a shared word of 4+ letters ("NYC Jazz Guide" → jazz-scraper).
   const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
   const want = new Set([pick.project ?? pick.teamName].flatMap(words));
   const hit = repos.find((l) => words(l.name).some((w) => want.has(w)));
-  return hit && tildify(hit.path);
+  return hit && { path: tildify(hit.path), source: "similar name" };
+}
+
+/** Where `c` clones a pick's repo: ~/Projects/<name>. */
+export const cloneTarget = (ghRepo: string) => `~/Projects/${ghRepo.split("/")[1]}`;
+
+/** `gh repo clone` into cloneTarget; rejects with gh's message. */
+export async function cloneRepo(ghRepo: string): Promise<string> {
+  const dest = cloneTarget(ghRepo);
+  if (existsSync(join(home, dest.slice(2)))) throw new Error(`${dest} already exists`);
+  mkdirSync(join(home, "Projects"), { recursive: true });
+  const r = await execa("gh", ["repo", "clone", ghRepo, join(home, dest.slice(2))], { reject: false, timeout: 300_000 });
+  if (r.exitCode !== 0) throw new Error(r.stderr.trim().split("\n")[0] || `gh repo clone ${ghRepo} failed`);
+  return dest;
+}
+
+/**
+ * Tab completion for a path: the longest common extension of the last segment among folders that start with it, plus
+ * a "/" when exactly one matches. Unchanged when nothing does.
+ */
+export function completePath(typed: string): string {
+  const full = typed.startsWith("~/") ? join(home, typed.slice(2)) : typed === "~" ? home + "/" : typed;
+  const slash = full.lastIndexOf("/");
+  if (slash < 0) return typed;
+  const dir = full.slice(0, slash + 1);
+  const part = full.slice(slash + 1);
+  let names: string[];
+  try {
+    // statSync follows symlinks: ~/Projects may link to another drive.
+    names = readdirSync(dir).filter((n) => n.startsWith(part) && (part.startsWith(".") || !n.startsWith(".")) && statSync(join(dir, n), { throwIfNoEntry: false })?.isDirectory());
+  } catch {
+    return typed;
+  }
+  if (!names.length) return typed;
+  let common = names[0]!;
+  for (const n of names) while (!n.startsWith(common)) common = common.slice(0, -1);
+  const done = dir + common + (names.length === 1 ? "/" : "");
+  return typed === "~" || typed.startsWith("~/") ? tildify(done) : done;
 }
 
 /** The config entry for a pick; an existing entry keeps its other settings (worktrees, setup, teardown…). */

@@ -9,6 +9,7 @@ if (existsSync(envFile)) process.loadEnvFile(envFile);
 import * as rex from "./rex.ts";
 import { readState, writeState } from "./state.ts";
 import { App } from "./ui/App.tsx";
+import type { InitResult } from "./ui/InitView.tsx";
 
 const isAlive = (pid: number) => {
   try {
@@ -96,14 +97,27 @@ async function previewCommand(args: string[]) {
   console.error("No preview running in this worktree. Start its dev server with portless (`portless run next dev`) first.");
 }
 
-/** The setup screen; true once it wrote the config. */
-async function initCommand(): Promise<boolean> {
+/**
+ * The setup screen; true once it wrote the config. A check's fix (`gh auth login`) may need the terminal, so the
+ * screen closes to run it here, then opens again and rechecks.
+ */
+async function initCommand(): Promise<InitResult> {
   const { InitView } = await import("./ui/InitView.tsx");
-  let wrote = false;
-  const { waitUntilExit } = render(<InitView existing={configuredProjects()} onDone={(w) => (wrote = w)} />, { alternateScreen: true, exitOnCtrlC: false });
-  await waitUntilExit();
-  console.log(wrote ? `Saved ${CONFIG_PATH}` : "Setup cancelled; nothing written.");
-  return wrote;
+  const { execa } = await import("execa");
+  let result: InitResult = { wrote: false };
+  for (;;) {
+    let fix: string | undefined;
+    const view = <InitView existing={configuredProjects()} onDone={(r) => (result = r)} onFix={(cmd) => (fix = cmd)} />;
+    const { waitUntilExit } = render(view, { alternateScreen: true, exitOnCtrlC: false });
+    await waitUntilExit();
+    if (!fix) break;
+    console.log(`$ ${fix}`);
+    const r = await execa("sh", ["-c", fix], { stdio: "inherit", reject: false });
+    console.log(r.exitCode === 0 ? "\nDone. Back to setup…" : `\nExited ${r.exitCode}. Back to setup…`);
+    await new Promise((res) => setTimeout(res, 1200));
+  }
+  if (!result.open) console.log(result.wrote ? `Saved ${CONFIG_PATH}` : "Setup cancelled; nothing written.");
+  return result;
 }
 
 /** `alto doctor`: print each prerequisite and the fix for anything missing; exits 1 when a required one fails. */
@@ -114,11 +128,32 @@ async function doctorCommand() {
   for (const c of checks) {
     const mark = c.ok ? styleText("green", "✓") : c.required ? styleText("red", "✗") : styleText("yellow", "!");
     console.log(`${mark} ${c.name.padEnd(12)} ${styleText("dim", c.detail)}`);
+    const pad = " ".repeat(15);
+    if (!c.ok && c.off) console.log(`${pad}${styleText("dim", `Off without it: ${c.off}`)}`);
+    if (!c.ok && c.fix) console.log(`${pad}${styleText("dim", "Fix:")} ${c.fix}`);
   }
   if (checks.some((c) => !c.ok && c.required)) process.exitCode = 1;
 }
 
-if (process.argv[2] === "init") await initCommand();
+/** The main screen. `launch`: an issue to launch once issues load (setup's first agent). */
+async function appCommand(launch?: string) {
+  if (!(await claimInstance())) return;
+  const config = loadConfig();
+  const stopWatching = (await import("./init.ts")).watchRexKeys();
+  const { waitUntilExit } = render(<App config={config} launch={launch} />, { alternateScreen: true, exitOnCtrlC: false });
+  await waitUntilExit();
+  stopWatching();
+  const state = readState();
+  if (state.instance?.pid === process.pid) {
+    delete state.instance;
+    writeState(state);
+  }
+}
+
+if (process.argv[2] === "init") {
+  const r = await initCommand();
+  if (r.open) await appCommand(r.open.launch);
+}
 else if (process.argv[2] === "doctor") await doctorCommand();
 else if (process.argv[2] === "log") await logCommand(process.argv.slice(3));
 else if (process.argv[2] === "close") await closeCommand(process.argv.slice(3)).catch((e: Error) => {
@@ -135,15 +170,8 @@ else if (process.argv[2] === "review-url") {
 else if (process.argv[2] === "logout") {
   await (await import("./linear-mcp.ts")).logout();
   console.log("Signed out of Linear.");
-} else if ((existsSync(CONFIG_PATH) || (await initCommand())) && (await claimInstance())) {
-  const config = loadConfig();
-  const stopWatching = (await import("./init.ts")).watchRexKeys();
-  const { waitUntilExit } = render(<App config={config} />, { alternateScreen: true, exitOnCtrlC: false });
-  await waitUntilExit();
-  stopWatching();
-  const state = readState();
-  if (state.instance?.pid === process.pid) {
-    delete state.instance;
-    writeState(state);
-  }
+} else if (existsSync(CONFIG_PATH)) await appCommand();
+else {
+  const r = await initCommand();
+  if (r.open) await appCommand(r.open.launch);
 }

@@ -39,6 +39,7 @@ export function settingsRows(config: Config): SettingRow[] {
   const prHelp: SettingRow["help"] = [{ text: PR_HELP[config.prTarget] ?? PR_HELP.github }];
   const missing = { text: "terminal-browser isn't installed (brew install terminal-browser)", color: "yellow" };
   if (config.prTarget === "terminal" && !findBin("terminal-browser")) prHelp.push(missing);
+  if (!findBin("gh")) prHelp.push({ text: "gh isn't installed: PR status, Today's PR rows and merging are off (brew install gh, then `alto doctor`)", color: "yellow" });
   const reviewHelp: SettingRow["help"] = [
     { text: "When a launched issue's PR syncs to Linear, open its review page in a terminal-browser split beside the agent, once per PR" },
   ];

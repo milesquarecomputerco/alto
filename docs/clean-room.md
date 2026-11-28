@@ -8,7 +8,7 @@ scripts/clean-room reset    # wipe it and start over
 scripts/clean-room rm       # wipe it
 ```
 
-The clean room is a throwaway HOME (`~/.alto-clean-room`, or `$ALTO_CLEAN_ROOM`). Inside it `alto` is this checkout's `bin/alto`, so a branch can be tested before merging.
+The clean room is a throwaway HOME (`/Users/Shared/alto-clean-room-<you>`, or `$ALTO_CLEAN_ROOM`). It's outside your HOME because Claude Code reads CLAUDE.md from every parent folder: under `~`, agents it starts would load your own `~/.claude/CLAUDE.md`. Inside it `alto` is this checkout's `bin/alto`, so a branch can be tested before merging.
 
 ## What's in it
 
@@ -17,7 +17,8 @@ The clean room is a throwaway HOME (`~/.alto-clean-room`, or `$ALTO_CLEAN_ROOM`)
 | `~/.config/alto`: no config, `.env`, prompts or agent-kit links | Keychain, so Claude Code and `gh` stay signed in |
 | Linear login: its own Keychain item (`alto:<clean HOME>`) | `~/.gitconfig`, `~/.gitignore_global`, `~/.ssh`, `~/.config/gh` |
 | `~/.claude`: no CLAUDE.md, skills, plugins or history | Rex itself (one server per account) |
-| `~/.config/rex`, `~/Projects`, `~/.local/state/alto` | |
+| `~/.config/rex`, `~/.local/state/alto` | |
+| `~/Projects`: only the demo repos, cloned from GitHub (`ALTO_CLEAN_ROOM_REPOS` overrides) | |
 
 Agents alto launches get the clean HOME too (`src/launch.ts`): Rex starts panes with the account's HOME, so alto exports its own first.
 
@@ -34,7 +35,7 @@ It doesn't test:
 ## A test run
 
 1. `scripts/clean-room reset`
-2. `git clone git@github.com:ajwaxman/alto-demo.git ~/Projects/alto-demo` (Kettle & Comet). Setup suggests repos from `~/Projects`, which starts empty
+2. Creating the room clones `alto-demo` (Kettle & Comet) and `alto-demo-lull` (Lull) into its `~/Projects`, where setup finds them
 3. `alto`: setup opens because there's no config. Go through every step
 4. Launch an issue; check the agent works without agent-kit
 

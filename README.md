@@ -18,7 +18,10 @@ A command center for [Rex](https://www.superlogical.com/updates/public-testing-b
 
 ## Requirements
 
-- macOS and Rex, with **Rex → Settings → Rex Server → Remote Control** on. Rex is in public testing for macOS; invites go to its [mailing list](https://www.superlogical.com/updates/public-testing-beginning)
+> [!IMPORTANT]
+> alto runs on **macOS** inside **Rex**, which is invite-only while in public testing. Join its [mailing list](https://www.superlogical.com/updates/public-testing-beginning) for an invite before installing.
+
+- Rex, with **Rex → Settings → Rex Server → Remote Control** on
 - [Claude Code](https://claude.com/claude-code), signed in
 - git and Node 20.12+
 - A Linear account: a personal API key, or a browser sign-in where API keys aren't allowed
@@ -34,9 +37,9 @@ alto init
 alto                                       # inside a Rex tab
 ```
 
-`alto init` checks the requirements, connects Linear (API key or browser sign-in), recommends teams and projects from your assigned issues (`tab` browses all, `/` searches), suggests each one's repo from PR links or folder names under `~/Projects`, `~/code`, `~/src` and `~/dev`, preselects the default agent from the agent CLIs on your PATH, and offers to install the Rex keys. Rerun it to add or remove projects; other settings are kept. It also opens on first launch when there's no config.
+`alto init` checks the requirements (it stops on a missing one and offers its fix command; `s` skips `gh` for now), connects Linear (API key or browser sign-in), recommends teams and projects from your assigned issues (`tab` browses all, `/` searches), and finds each one's repo: the clone its PRs came from (under `~/Projects`, `~/code`, `~/src`, `~/dev`, `~/Developer`, `~/Documents/GitHub`, `~/GitHub`, `~/repos`, `~/workspace`, the folder you run it from, or anywhere Spotlight finds it), else a folder or repo title (first heading of its README.md, CLAUDE.md or AGENTS.md) named like the project. A repo it can't find takes a typed path (`tab` completes) or `c` to clone it into `~/Projects`. Then you choose the agent (preselected from the agent CLIs on your PATH) and whether to install the Rex shortcuts, it saves the config, and on a first run ends by launching an agent on one of your issues. Rerun it to add or remove projects; other settings are kept. It also opens on first launch when there's no config.
 
-Running `alto` a second time jumps to the one that's already open. `alto doctor` reruns the checks plus a Linear connection check, prints the fix for anything missing, and exits 1 when a required one fails.
+Running `alto` a second time jumps to the one that's already open. `alto doctor` reruns the checks plus a Linear connection check, prints the fix command for anything missing, and exits 1 when a required one fails.
 
 > [!TIP]
 > Turn on Linear's GitHub integration (Linear → Settings → Integrations → GitHub) with its PR status automations. Agents put the issue ID in the branch and PR title, so opening a PR moves the issue to In Review and merging moves it to Done. alto then closes the finished agent and cleans up its worktree on its own.
@@ -106,6 +109,8 @@ While alto runs it reloads Rex's config when `rex/alto.lua` changes (and once at
 | `cmd+shift+b` | (in an agent pane) its worktree's running preview in [terminal-browser](docs/terminal-browser.md), split beside it; `ctrl+g` there sends a picked element to the agent | |
 
 ## Launching
+
+Issues and Backlog list your assigned issues in configured projects (rerun `alto init` to add one), plus any issue with an agent running.
 
 `enter` on an issue:
 

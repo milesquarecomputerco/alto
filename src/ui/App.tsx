@@ -67,7 +67,8 @@ function agentsByIssue(tree: rex.RexSession[]): Map<string, AgentInfo> {
   return map;
 }
 
-export function App({ config: initialConfig }: { config: Config }) {
+/** `launch`: an issue to launch once issues first load (setup's "Start your first agent"). */
+export function App({ config: initialConfig, launch: firstLaunch }: { config: Config; launch?: string }) {
   /** State so the Settings tab applies changes without a restart. */
   const [config, setConfig] = useState(initialConfig);
   const [settingsCursor, setSettingsCursor] = useState(0);
@@ -431,7 +432,12 @@ export function App({ config: initialConfig }: { config: Config }) {
     const demos = new Set(config.projects.filter((p) => p.demo).map((p) => p.session));
     return (project: string) => demos.has(project) === config.demoMode;
   }, [config]);
-  const shownIssues = useMemo(() => issues.filter((i) => shownProject(projectOf(i))), [issues, shownProject, projectOf]);
+  // Issues and Backlog list configured projects only (SIDE-261), plus any issue with an agent running (one launched in a
+  // picked repo, SIDE-258), so a live agent never drops off the list.
+  const shownIssues = useMemo(
+    () => issues.filter((i) => (projectFor(config, i.team, i.project) || agents.has(i.identifier)) && shownProject(projectOf(i))),
+    [issues, config, agents, shownProject, projectOf],
+  );
   const shownToday = useMemo<TodayData | null>(() => {
     if (!today) return today;
     const byId = new Map([...issues.flatMap((i) => [i, ...i.children]), ...today.done].map((i) => [i.identifier, i]));
@@ -810,6 +816,16 @@ export function App({ config: initialConfig }: { config: Config }) {
       return warning;
     });
   };
+
+  const pendingLaunch = useRef(firstLaunch);
+  useEffect(() => {
+    const id = pendingLaunch.current;
+    if (!id || loading) return;
+    pendingLaunch.current = undefined;
+    const issue = issues.flatMap((i) => [i, ...i.children]).find((i) => i.identifier === id);
+    if (issue) openIssue(issue, "tab");
+    else say(`${id} isn't in your issues anymore`, "yellow");
+  }, [issues, loading]);
 
   /**
    * No config project matches the issue's team/project: pick one of the configured repos to launch it in, once.

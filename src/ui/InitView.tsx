@@ -1,19 +1,23 @@
-// `alto init`: connect Linear, pick teams/projects, confirm repos, pick the agent, write config, offer the Rex keys.
+// `alto init`: welcome (first run), check prerequisites, connect Linear, pick teams/projects, confirm repos and save,
+// then (first run) launch a first agent.
 import { existsSync } from "node:fs";
-import { useEffect, useMemo, useState } from "react";
+import { join } from "node:path";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { type Check, runChecks } from "../checks.ts";
-import { AGENTS, CONFIG_PATH, configuredAgentCommand, expandHome, type ProjectConfig, saveConfig } from "../config.ts";
+import { AGENTS, CONFIG_PATH, configuredAgentCommand, expandHome, findBin, loadConfig, type ProjectConfig, projectFor, saveConfig } from "../config.ts";
 import {
-  browseAll, detectAgents, fetchSetupData, findRepos, installRexKeys, linearConnected, type LocalRepo, type Pick, pickKey, pickLabel, recommend,
-  isActive, preselectAgent, rexKeysInstalled, saveApiKey, type SetupData, suggestRepo, tildify, toProject,
+  browseAll, cloneRepo, cloneTarget, completePath, detectAgents, fetchSetupData, findRepos, installRexKeys, isActive, linearConnected, type LocalRepo, type Pick,
+  pickKey, pickLabel, preselectAgent, recommend, rexKeysInstalled, saveApiKey, type SetupData, spotlightRepos, suggestRepo, tildify, toProject,
 } from "../init.ts";
+import { fetchIssues, type Issue } from "../linear.ts";
 import { login } from "../linear-mcp.ts";
 import { type Draft, editDraft, emptyDraft } from "./CaptureModal.tsx";
 import { accent, scrollOffset, selectedBg, truncate } from "./theme.tsx";
 
-type Step = "connect" | "load" | "pick" | "repos" | "agent" | "review" | "rex" | "done";
-type Entry = { pick: Pick; repo: Draft; session: Draft };
+type Step = "welcome" | "checks" | "connect" | "load" | "pick" | "repos" | "agent" | "keys" | "first" | "done";
+/** `source`: how the suggested repo was found; shown while the path is still the suggestion. */
+type Entry = { pick: Pick; repo: Draft; session: Draft; suggested?: { path: string; source: string } };
 
 /** The two ways to connect Linear, shown as an explicit choice (SIDE-255). API key first: it's the full-featured path. */
 const METHODS = [
@@ -21,8 +25,25 @@ const METHODS = [
   { id: "browser", label: "Browser sign-in", note: "For workspaces that block API keys. Goes through Linear's MCP: about 2x slower, no manual sort order or status colors." },
 ] as const;
 
+/** The counted steps, with the welcome's one-line note for each. Rex shortcuts only when missing; the first agent only on a first run. */
+const STEPS = {
+  connect: ["Connect Linear", "API key or browser sign-in"],
+  pick: ["Choose projects", "suggested from issues assigned to you"],
+  repos: ["Point each at its repo", "found from your PRs and code folders"],
+  agent: ["Choose your agent", "preselected from what's installed"],
+  keys: ["Rex shortcuts", "jump back to alto from any tab"],
+  first: ["Start your first agent", ""],
+} as const;
+type Counted = keyof typeof STEPS;
+const RECHECK_MS = 2000;
+/** Issues offered for a first agent */
+const FIRST_ISSUES = 5;
+
 const draft = (text = ""): Draft => ({ text, caret: text.length });
 const tildePath = (p: string) => expandHome(p.trim());
+/** A git repo (or worktree, whose .git is a file): agents need one to branch from. */
+const isRepo = (p: string) => !!p.trim() && existsSync(join(tildePath(p), ".git"));
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function Field({ d, on, placeholder }: { d: Draft; on: boolean; placeholder?: string }) {
   if (!on) return d.text ? <Text>{d.text}</Text> : <Text dimColor>{placeholder}</Text>;
@@ -35,6 +56,51 @@ function Field({ d, on, placeholder }: { d: Draft; on: boolean; placeholder?: st
   );
 }
 
+/** One prerequisite. The detail wraps in its own column, not back to column 0. */
+function CheckRow({ c, on, width }: { c: Check; on?: boolean; width: number }) {
+  const color = c.ok ? "green" : c.required ? "red" : "yellow";
+  const indent = <Box width={17} flexShrink={0} />;
+  return (
+    <Box flexDirection="column" width={width}>
+      <Box>
+        <Box width={2} flexShrink={0}>
+          <Text color={accent}>{on ? "›" : " "}</Text>
+        </Box>
+        <Box width={2} flexShrink={0}>
+          <Text color={color}>{c.ok ? "✓" : c.required ? "✗" : "!"}</Text>
+        </Box>
+        <Box width={13} flexShrink={0}>
+          <Text bold={on}>{c.name}</Text>
+        </Box>
+        <Text dimColor>{c.detail}</Text>
+      </Box>
+      {!c.ok && c.off && (
+        <Box>
+          {indent}
+          <Text dimColor>Off without it: {c.off}</Text>
+        </Box>
+      )}
+      {!c.ok && c.fix && (
+        <Box>
+          {indent}
+          <Text color={on ? accent : "gray"}>$ {c.fix}</Text>
+        </Box>
+      )}
+    </Box>
+  );
+}
+
+/** The passing checks on one line, and any skipped optional ones after them. */
+function ChecksLine({ checks }: { checks: Check[] }) {
+  const off = checks.filter((c) => !c.ok);
+  return (
+    <Text>
+      <Text color="green">✓</Text> {checks.filter((c) => c.ok).map((c) => c.name).join(" · ")}
+      {off.length > 0 && <Text color="yellow">{"  ! "}{off.map((c) => c.name).join(" · ")} skipped</Text>}
+    </Text>
+  );
+}
+
 function Hint({ children }: { children: string }) {
   return (
     <Box marginTop={1}>
@@ -43,24 +109,61 @@ function Hint({ children }: { children: string }) {
   );
 }
 
-/** `existing`: the projects already in config.json; rerunning starts from them and keeps their other settings. */
-export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDone: (wrote: boolean) => void }) {
+/** What setup hands back: whether it wrote config, and whether to open alto next (launching `launch` if set). */
+export type InitResult = { wrote: boolean; open?: { launch?: string } };
+
+/**
+ * `existing`: the projects already in config.json; rerunning starts from them and keeps their other settings. With
+ * none, it's a first run: a welcome first and a first agent last.
+ * `onFix`: called before the screen closes so the caller can run a check's fix command in the terminal, then reopen it.
+ */
+export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[]; onDone: (r: InitResult) => void; onFix: (cmd: string) => void }) {
   const { exit } = useApp();
   const { columns, rows } = useWindowSize();
   const width = Math.max(60, columns - 2);
-  const [step, setStep] = useState<Step>("connect");
+  const firstRun = existing.length === 0;
+  const [step, setStep] = useState<Step>(firstRun ? "welcome" : "checks");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState<string>();
 
-  // connect
+  // checks: shown only when one fails, rechecked live so turning on Rex's Remote Control flips it to ✓
   const [checks, setChecks] = useState<Check[]>();
+  const [checkCursor, setCheckCursor] = useState(0);
+  const [skipped, setSkipped] = useState(false);
+  const failing = (checks ?? []).filter((c) => !c.ok && (c.required || !skipped));
+  const blocked = failing.some((c) => c.required);
+  const checking = step === "welcome" || step === "checks";
+  useEffect(() => {
+    if (!checking) return;
+    let live = true;
+    let timer: NodeJS.Timeout;
+    const tick = () =>
+      void runChecks().then((cs) => {
+        if (!live) return;
+        setChecks(cs);
+        timer = setTimeout(tick, RECHECK_MS);
+      });
+    tick();
+    return () => ((live = false), clearTimeout(timer));
+  }, [checking]);
+  // All passing: on to Linear. The first check skips this screen; a fixed one shows its ✓ for a beat first.
+  const shownChecks = useRef(false);
+  useEffect(() => {
+    if (step !== "checks" || !checks || failing.length) return;
+    if (!shownChecks.current) return setStep("connect");
+    const t = setTimeout(() => setStep("connect"), 900);
+    return () => clearTimeout(t);
+  }, [step, checks, failing.length]);
+  if (step === "checks" && checks && failing.length) shownChecks.current = true;
+
+  // connect
   const [connected, setConnected] = useState(linearConnected());
+  const [viewer, setViewer] = useState<string>();
   const [key, setKey] = useState<Draft>(emptyDraft);
   const [method, setMethod] = useState(0);
   const [enteringKey, setEnteringKey] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [loginLog, setLoginLog] = useState<string[]>([]);
-  useEffect(() => void runChecks().then(setChecks), []);
 
   // pick
   const [data, setData] = useState<SetupData>();
@@ -71,12 +174,13 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
   const [cursor, setCursor] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
-  // repos
+  // repos and save
   const [entries, setEntries] = useState<Entry[]>([]);
   const [field, setField] = useState<"repo" | "session">("repo");
-  const [wroteRex, setWroteRex] = useState<boolean>();
-
-  // agent: presets marked installed or not; a custom command already in config.json gets its own row at the end
+  const offerRex = useMemo(() => !rexKeysInstalled(), []);
+  const [wroteRex, setWroteRex] = useState(false);
+  const canClone = useMemo(() => !!findBin("gh"), []);
+  // The agent row (SIDE-248): presets marked installed or not; a custom command already in config.json is the last option.
   const agents = useMemo(detectAgents, []);
   const customAgent = useMemo(() => {
     const cmd = configuredAgentCommand();
@@ -86,29 +190,42 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
     const i = preselectAgent(agents, configuredAgentCommand());
     return i < 0 ? agents.length : i;
   });
-  const agentRows = agents.length + (customAgent ? 1 : 0);
+  const agentChoices = agents.length + (customAgent ? 1 : 0);
   /** What config.json gets: the preset's command, or the custom one kept as written. */
   const agentCommand = agents[agent]?.command ?? customAgent ?? AGENTS[0].command;
+  const counted: Counted[] = ["connect", "pick", "repos", "agent", ...(offerRex ? (["keys"] as const) : []), ...(firstRun ? (["first"] as const) : [])];
 
-  const finish = (wrote: boolean) => {
-    onDone(wrote);
+  // first agent
+  const [firstIssues, setFirstIssues] = useState<(Issue & { session: string })[]>();
+
+  const finish = (r: InitResult) => {
+    onDone(r);
     exit();
   };
 
+  // Setup data, plus repos Spotlight finds anywhere for the GitHub repos the issues' PRs came from.
   const load = () => {
     setStep("load");
     setError(undefined);
-    Promise.all([fetchSetupData(), Promise.resolve().then(() => findRepos())])
-      .then(([d, r]) => {
+    fetchSetupData()
+      .then(async (d) => {
+        const found = findRepos();
+        const extra = await spotlightRepos(
+          d.issues.flatMap((i) => i.repos),
+          found,
+        ).catch(() => []);
         const recs = recommend(d);
         setData(d);
-        setRepos(r);
+        setRepos([...found, ...extra]);
         setSelected(new Set(existing.length ? existing.map(pickKey) : recs.filter(isActive).map(pickKey)));
         setBrowse(recs.length === 0 && existing.length === 0);
         setStep("pick");
       })
       .catch((e: Error) => setError(e.message));
   };
+  useEffect(() => {
+    if (step === "connect" && connected) load();
+  }, [step, connected]);
 
   const recs = useMemo(() => (data ? recommend(data) : []), [data]);
   const all = useMemo(() => (data ? browseAll(data, recs) : []), [data, recs]);
@@ -120,7 +237,10 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
     return [...recs, ...extra];
   }, [recs, existing, data]);
   const q = filter.toLowerCase();
-  const list = (browse ? all : recRows).filter((p) => !q || `${pickLabel(p)} ${p.teamName}`.toLowerCase().includes(q));
+  // Team rows read "(other issues)" when the team also has project rows here, "(all issues)" when it doesn't.
+  const listTeams = new Set((browse ? all : recRows).filter((p) => p.project).map((p) => p.team));
+  const entryTeams = new Set(entries.filter((e) => e.pick.project).map((e) => e.pick.team));
+  const list = (browse ? all : recRows).filter((p) => !q || `${pickLabel(p, listTeams)} ${p.teamName}`.toLowerCase().includes(q));
 
   const toEntries = () => {
     const byKey = new Map([...all, ...recRows].map((p) => [pickKey(p), p]));
@@ -128,21 +248,85 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
     return order.map((k): Entry => {
       const pick = byKey.get(k)!;
       const prev = existing.find((p) => pickKey(p) === k);
-      return { pick, repo: draft(prev?.repo ?? suggestRepo(pick, repos) ?? ""), session: draft(prev?.session ?? pick.project ?? pick.teamName) };
+      const suggested = prev ? { path: prev.repo, source: "your config" } : suggestRepo(pick, repos);
+      return { pick, repo: draft(suggested?.path ?? ""), session: draft(prev?.session ?? pick.project ?? pick.teamName), suggested };
     });
   };
 
   const projects = () => entries.map((e) => toProject(e.pick, e.repo.text.trim(), e.session.text.trim(), existing.find((p) => pickKey(p) === pickKey(e.pick))));
-  // Claude Code is the default, so saveConfig drops it from the file; the review shows what's written.
-  const written = () => ({ ...(agentCommand !== AGENTS[0].command && { agentCommand }), projects: projects() });
+  const setEntry = (i: number, patch: Partial<Entry>) => setEntries((es) => es.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const cloneable = (e: Entry | undefined) => (canClone && e && !e.repo.text.trim() ? e.pick.repos[0] : undefined);
+
+  // Up to five open issues in the saved projects without a PR yet (one in review is already handled), started first.
+  const loadFirstIssues = () => {
+    const config = loadConfig();
+    setBusy("Loading your issues…");
+    fetchIssues()
+      .then((all) => {
+        const open = all
+          .filter((i) => (i.state.type === "started" || i.state.type === "unstarted") && !i.prs)
+          .flatMap((i) => {
+            const p = projectFor(config, i.team, i.project);
+            return p ? [{ ...i, session: p.session }] : [];
+          });
+        setFirstIssues([...open.filter((i) => i.state.type === "started"), ...open.filter((i) => i.state.type === "unstarted")].slice(0, FIRST_ISSUES));
+      })
+      .catch(() => setFirstIssues([]))
+      .finally(() => setBusy(undefined));
+  };
+
+  /** Repos step → agent, once every row has a repo and a session. */
+  const reposDone = () => {
+    const bad = entries.findIndex((e) => !isRepo(e.repo.text));
+    if (bad >= 0) return (setCursor(bad), setField("repo"), setError(`${pickLabel(entries[bad]!.pick, entryTeams)}: no git repo at that path`));
+    const blank = entries.findIndex((e) => !e.session.text.trim());
+    if (blank >= 0) return (setCursor(blank), setField("session"), setError(`${pickLabel(entries[blank]!.pick, entryTeams)}: needs a session label`));
+    setStep("agent");
+  };
+
+  /** Writes config.json after the last settings step, then the first agent (first run) or done. */
+  const save = async (keys: boolean) => {
+    saveConfig({ projects: projects(), agentCommand });
+    if (keys) {
+      setBusy("Installing the Rex keys…");
+      try {
+        await installRexKeys();
+        setWroteRex(true);
+      } catch (e) {
+        setError(`Rex keys: ${(e as Error).message}`);
+      } finally {
+        setBusy(undefined);
+      }
+    }
+    setCursor(0);
+    if (!firstRun) return setStep("done");
+    setStep("first");
+    loadFirstIssues();
+  };
 
   useInput((input, k) => {
-    if (k.ctrl && input === "c") return finish(false);
+    if (k.ctrl && input === "c") return finish({ wrote: step === "first" || step === "done" });
     if (busy) return;
     setError(undefined);
 
+    if (step === "welcome") {
+      if (k.escape) return finish({ wrote: false });
+      if (k.return && checks) return setStep(failing.length ? "checks" : "connect");
+      return;
+    }
+
+    if (step === "checks") {
+      if (k.escape) return finish({ wrote: false });
+      if (k.downArrow || input === "j") return setCheckCursor((c) => Math.min(failing.length - 1, c + 1));
+      if (k.upArrow || input === "k") return setCheckCursor((c) => Math.max(0, c - 1));
+      const fix = failing[Math.min(checkCursor, failing.length - 1)]?.fix;
+      if (k.return && fix) return (onFix(fix), finish({ wrote: false }));
+      if (input === "s" && !blocked) return setSkipped(true);
+      return;
+    }
+
     if (step === "connect") {
-      if (connected) return k.escape ? finish(false) : k.return ? load() : undefined;
+      if (connected) return k.escape ? finish({ wrote: false }) : undefined;
       if (enteringKey) {
         if (k.escape) return (setEnteringKey(false), setKey(emptyDraft));
         if (k.return) {
@@ -150,7 +334,7 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
           if (!typed) return setError("Paste a key, or esc to choose browser sign-in");
           setBusy("Checking the key…");
           return void saveApiKey(typed)
-            .then(() => (setConnected(true), setKey(emptyDraft), setEnteringKey(false)))
+            .then((name) => (setViewer(name), setConnected(true), setKey(emptyDraft), setEnteringKey(false)))
             .catch(() => setError("Linear didn't accept that key"))
             .finally(() => setBusy(undefined));
         }
@@ -158,7 +342,7 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
         if (next) setKey(next);
         return;
       }
-      if (k.escape) return finish(false);
+      if (k.escape) return finish({ wrote: false });
       if (k.downArrow || input === "j") return setMethod((m) => Math.min(METHODS.length - 1, m + 1));
       if (k.upArrow || input === "k") return setMethod((m) => Math.max(0, m - 1));
       if (k.return) {
@@ -175,7 +359,7 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
     }
 
     if (step === "load") {
-      if (k.escape) return finish(false);
+      if (k.escape) return finish({ wrote: false });
       if (error && input === "r") load();
       return;
     }
@@ -202,7 +386,7 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
           return n;
         });
       }
-      if (k.escape) return filter ? (setFilter(""), setCursor(0)) : finish(false);
+      if (k.escape) return filter ? (setFilter(""), setCursor(0)) : finish({ wrote: false });
       if (k.return) {
         if (!selected.size) return setError("Pick at least one team or project (space)");
         setEntries(toEntries());
@@ -217,58 +401,73 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
       if (k.escape) return (setCursor(0), setStep("pick"));
       if (k.downArrow) return setCursor((c) => Math.min(entries.length - 1, c + 1));
       if (k.upArrow) return setCursor((c) => Math.max(0, c - 1));
-      if (k.tab) return setField((f) => (f === "repo" ? "session" : "repo"));
-      if (k.return) {
-        const bad = entries.findIndex((e) => !e.repo.text.trim() || !existsSync(tildePath(e.repo.text)));
-        if (bad >= 0) return (setCursor(bad), setField("repo"), setError(`${pickLabel(entries[bad]!.pick)}: no repo at that path`));
-        const blank = entries.findIndex((e) => !e.session.text.trim());
-        if (blank >= 0) return (setCursor(blank), setField("session"), setError(`${pickLabel(entries[blank]!.pick)}: needs a session label`));
-        return setStep("agent");
-      }
+      if (k.return) return reposDone();
       const e = entries[cursor];
-      const next = e && editDraft(e[field], input, k);
-      if (next) setEntries((es) => es.map((x, i) => (i === cursor ? { ...x, [field]: next } : x)));
+      if (!e) return;
+      // In the repo field tab completes; it moves on to the session only once there's nothing half-typed.
+      if (k.tab) {
+        if (field === "repo") {
+          const done = completePath(e.repo.text);
+          if (done !== e.repo.text) return setEntry(cursor, { repo: draft(done) });
+          if (e.repo.text.trim() && !isRepo(e.repo.text)) return;
+        }
+        return setField((f) => (f === "repo" ? "session" : "repo"));
+      }
+      const gh = cloneable(e);
+      if (field === "repo" && gh && input === "c") {
+        setBusy(`Cloning ${gh} into ${cloneTarget(gh)}…`);
+        return void cloneRepo(gh)
+          .then((path) => setEntry(cursor, { repo: draft(path), suggested: { path, source: "cloned" } }))
+          .catch((err: Error) => setError(err.message))
+          .finally(() => setBusy(undefined));
+      }
+      const next = editDraft(e[field], input, k);
+      if (next) setEntry(cursor, { [field]: next });
       return;
     }
 
     if (step === "agent") {
       if (k.escape) return setStep("repos");
-      if (k.downArrow || input === "j") return setAgent((a) => Math.min(agentRows - 1, a + 1));
+      if (k.downArrow || input === "j") return setAgent((a) => Math.min(agentChoices - 1, a + 1));
       if (k.upArrow || input === "k") return setAgent((a) => Math.max(0, a - 1));
-      if (k.return) return setStep("review");
+      if (k.return) return offerRex ? setStep("keys") : void save(false);
       return;
     }
 
-    if (step === "review") {
+    if (step === "keys") {
       if (k.escape) return setStep("agent");
-      if (k.return) {
-        saveConfig({ projects: projects(), agentCommand });
-        return setStep(rexKeysInstalled() ? "done" : "rex");
-      }
+      if (k.return || input === "y") return void save(true);
+      if (input === "s" || input === "n") return void save(false);
       return;
     }
 
-    if (step === "rex") {
-      if (input === "y") {
-        setBusy("Installing…");
-        return void installRexKeys()
-          .then(() => (setWroteRex(true), setStep("done")))
-          .catch((e: Error) => setError(e.message))
-          .finally(() => setBusy(undefined));
-      }
-      if (input === "n" || k.escape || k.return) return (setWroteRex(false), setStep("done"));
+    if (step === "first") {
+      const list = firstIssues ?? [];
+      if (k.escape) return finish({ wrote: true });
+      if (input === "s") return finish({ wrote: true, open: {} });
+      if (k.downArrow || input === "j") return setCursor((c) => Math.min(list.length - 1, c + 1));
+      if (k.upArrow || input === "k") return setCursor((c) => Math.max(0, c - 1));
+      if (k.return) return finish({ wrote: true, open: { launch: list[cursor]?.identifier } });
       return;
     }
 
-    if (step === "done" && (k.return || k.escape || input === "q")) finish(true);
+    if (step === "done" && (k.return || k.escape || input === "q")) finish({ wrote: true });
   });
 
+  const current: Counted = step === "welcome" || step === "checks" || step === "load" ? "connect" : step === "done" ? counted.at(-1)! : step;
+  const at = counted.indexOf(current);
   const title = (
     <Box marginBottom={1}>
       <Text bold color={accent}>
         alto setup
       </Text>
-      <Text dimColor>  {["connect", "pick", "repos", "agent", "review"].map((s) => (s === step || (s === "connect" && step === "load") ? `[${s}]` : s)).join(" · ")}</Text>
+      <Text>
+        {"  "}
+        <Text color={accent}>{"● ".repeat(at + 1)}</Text>
+        <Text dimColor>{"○ ".repeat(counted.length - at - 1)}</Text>
+        <Text dimColor> {at + 1} of {counted.length} · </Text>
+        {STEPS[current][0]}
+      </Text>
     </Box>
   );
   const status = (
@@ -278,23 +477,94 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
     </>
   );
 
-  if (step === "connect" || step === "load")
+  if (step === "welcome") {
+    return (
+      <Box flexDirection="column" paddingX={1} width={width}>
+        <Box marginBottom={1}>
+          <Text bold color={accent}>
+            alto
+          </Text>
+        </Box>
+        <Text bold>Your Linear issues, each worked by a Claude Code agent</Text>
+        <Text bold>in its own git worktree and Rex tab.</Text>
+        <Box marginTop={1} marginBottom={1}>
+          <Text dimColor>Setup takes about two minutes:</Text>
+        </Box>
+        {counted.map((id, i) => (
+          <Text key={id}>
+            {"  "}
+            <Text color={accent}>{i + 1}</Text>
+            {"  "}
+            {STEPS[id][0].padEnd(24)}
+            <Text dimColor>{STEPS[id][1]}</Text>
+          </Text>
+        ))}
+        <Box marginTop={1}>
+          {!checks ? (
+            <Text dimColor>Checking prerequisites…</Text>
+          ) : failing.length ? (
+            <Text>
+              <Text color={blocked ? "red" : "yellow"}>{blocked ? "✗" : "!"}</Text> {plural(failing.length, "thing")} to set up first: {failing.map((c) => c.name).join(", ")}
+            </Text>
+          ) : (
+            <ChecksLine checks={checks} />
+          )}
+        </Box>
+        <Hint>{checks ? "enter start · esc quit" : "esc quit"}</Hint>
+      </Box>
+    );
+  }
+
+  if (step === "checks") {
+    const cursorAt = Math.min(checkCursor, failing.length - 1);
+    const fix = failing[cursorAt]?.fix;
+    const optional = failing.filter((c) => !c.required).map((c) => c.name);
     return (
       <Box flexDirection="column" paddingX={1} width={width}>
         {title}
         {!checks ? (
           <Text dimColor>Checking prerequisites…</Text>
         ) : (
-          checks.map((c) => (
-            <Text key={c.name}>
-              <Text color={c.ok ? "green" : c.required ? "red" : "yellow"}>{c.ok ? "✓" : c.required ? "✗" : "!"}</Text> {c.name.padEnd(12)}
-              <Text dimColor>{c.detail}</Text>
-            </Text>
-          ))
+          <>
+            <Text bold>{failing.length ? (blocked ? "A few things to set up first" : "Almost ready") : "All set"}</Text>
+            <Text dimColor>{blocked ? "alto needs the ✗ ones. " : ""}Rechecking every {RECHECK_MS / 1000}s; this moves on by itself once they pass.</Text>
+            <Box flexDirection="column" marginTop={1}>
+              {checks.filter((c) => c.ok).map((c) => (
+                <CheckRow key={c.name} c={c} width={width - 2} />
+              ))}
+              {failing.map((c, i) => (
+                <Box key={c.name} marginTop={1}>
+                  <CheckRow c={c} on={i === cursorAt} width={width - 2} />
+                </Box>
+              ))}
+            </Box>
+          </>
         )}
+        {status}
+        <Hint>
+          {[failing.length > 1 && "↑↓ choose", fix && "enter run fix", !blocked && optional.length && `s skip ${optional.join(", ")} for now`, "esc quit"].filter(Boolean).join(" · ")}
+        </Hint>
+      </Box>
+    );
+  }
+
+  if (step === "connect" || step === "load")
+    return (
+      <Box flexDirection="column" paddingX={1} width={width}>
+        {title}
+        {checks && <ChecksLine checks={checks} />}
         <Text>
-          <Text color={connected ? "green" : "red"}>{connected ? "✓" : "✗"}</Text> {"Linear".padEnd(12)}
-          <Text dimColor>{connected ? (process.env.LINEAR_API_KEY ? "API key" : "signed in (MCP)") : "not connected"}</Text>
+          <Text color={connected ? "green" : "red"}>{connected ? "✓" : "✗"}</Text>{" "}
+          {connected ? (
+            <>
+              {viewer ? <>Connected as <Text bold>{viewer}</Text></> : "Linear connected"}
+              <Text dimColor> · {process.env.LINEAR_API_KEY ? "API key" : "browser sign-in"}</Text>
+            </>
+          ) : (
+            <>
+              Linear <Text dimColor>not connected</Text>
+            </>
+          )}
         </Text>
         {!connected && !enteringKey && !signingIn && (
           <Box flexDirection="column" marginTop={1}>
@@ -336,31 +606,32 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
             ))}
           </Box>
         )}
-        {step === "load" && !error && <Text color="yellow">Loading your teams and issues…</Text>}
+        {step === "load" && !error && <Text dimColor>Reading your assigned issues and looking for their repos…</Text>}
         {status}
         <Hint>
           {step === "load"
             ? error ? "r retry · esc quit" : "esc quit"
-            : connected ? "enter next · esc quit" : signingIn ? "ctrl+c quit" : enteringKey ? "enter connect · esc back" : "↑↓ choose · enter select · esc quit"}
+            : signingIn ? "ctrl+c quit" : enteringKey ? "enter connect · esc back" : "↑↓ choose · enter select · esc quit"}
         </Hint>
       </Box>
     );
 
   if (step === "pick") {
-    const height = Math.max(5, rows - 10);
+    const height = Math.max(5, rows - 9);
     const start = scrollOffset(cursor, list.length, height);
-    const labelW = Math.min(44, Math.max(20, ...list.map((p) => pickLabel(p).length + 2)));
+    const labelW = Math.min(44, Math.max(20, ...list.map((p) => pickLabel(p, listTeams).length + 2)));
+    const open = data?.issues.filter((i) => i.open) ?? [];
+    const teams = new Set(open.map((i) => i.team)).size;
+    const active = recs.filter(isActive).length;
+    const found = existing.length
+      ? "Your configured projects are picked."
+      : `Found ${plural(open.length, "open issue")} assigned to you in ${plural(teams, "team")}.` +
+        (active ? ` The ${active} with work in the last 30 days ${active === 1 ? "is" : "are"} picked.` : "");
     return (
       <Box flexDirection="column" paddingX={1} width={width}>
         {title}
-        <Text bold>{browse ? "All teams and projects" : "Which projects do you work on?"}</Text>
-        <Text dimColor>Each pick lists its issues in alto and gets a repo agents work in.</Text>
-        <Text dimColor>Whole team: any of its issues not in a picked project.</Text>
-        <Text dimColor>{browse ? "Includes ones with nothing assigned to you yet." : "From your Linear issues; ones in progress or with work done in 30d are preselected."}</Text>
-        <Text dimColor>
-          {filtering || filter ? <Text color={filtering ? accent : undefined}>/{filter}{filtering ? "▏" : ""}  </Text> : null}
-          {selected.size} selected
-        </Text>
+        <Text bold>{browse ? "All teams and projects" : "Which projects are you working on?"}</Text>
+        <Text dimColor>{browse ? "Includes ones with nothing assigned to you yet." : found}</Text>
         <Box flexDirection="column" marginTop={1}>
           {list.length === 0 && <Text dimColor>  {filter ? "Nothing matches" : "No assigned issues in the last 30 days: tab to browse all"}</Text>}
           {list.slice(start, start + height).map((p, i) => {
@@ -371,58 +642,81 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
                 <Text color={on ? accent : undefined}>{on ? "› " : "  "}</Text>
                 <Text color={picked ? accent : "gray"}>{picked ? "[x] " : "[ ] "}</Text>
                 <Box width={labelW}>
-                  <Text bold={on}>{truncate(pickLabel(p), labelW - 1)}</Text>
+                  <Text bold={on}>{truncate(pickLabel(p, listTeams), labelW - 1)}</Text>
                 </Box>
-                <Text dimColor>{p.open || p.done ? `${String(p.open).padStart(2)} open · ${String(p.done).padStart(2)} done in 30d` : ""}</Text>
+                <Text dimColor>{p.open || p.done ? `${String(p.open).padStart(2)} open${p.done ? ` · ${String(p.done).padStart(2)} done in 30d` : ""}` : ""}</Text>
               </Box>
             );
           })}
         </Box>
         {status}
-        <Hint>{filtering ? "type to search · enter done · esc clear" : `space toggle · tab ${browse ? "recommended" : "browse all"} · / search · enter next · esc quit`}</Hint>
+        <Box marginTop={1}>
+          {filtering || filter ? <Text color={filtering ? accent : undefined}>/{filter}{filtering ? "▏" : ""}  </Text> : null}
+          <Text dimColor>
+          {filtering ? "type to search · enter done · esc clear" : `${selected.size} picked · space toggle · tab ${browse ? "suggested" : "browse all"} · / search · enter next · esc quit`}
+          </Text>
+        </Box>
       </Box>
     );
   }
 
   if (step === "repos") {
-    const labelW = Math.min(36, Math.max(16, ...entries.map((e) => pickLabel(e.pick).length + 2)));
-    const height = Math.max(5, rows - 9);
-    const start = scrollOffset(cursor, entries.length, height);
+    const labelW = Math.min(36, Math.max(16, ...entries.map((e) => pickLabel(e.pick, entryTeams).length + 2)));
+    const repoW = Math.min(46, Math.max(24, ...entries.map((e) => e.repo.text.length + 4)));
+    const srcW = 14;
+    const height = Math.max(4, Math.floor((rows - 12) / 2));
+    const start = scrollOffset(Math.min(cursor, entries.length - 1), entries.length, height);
+    const e = entries[cursor];
+    const gh = cloneable(e);
     return (
       <Box flexDirection="column" paddingX={1} width={width}>
         {title}
-        <Text bold>Where's the code for each?</Text>
-        <Text dimColor>Agents work on its issues in this repo, one worktree per issue.</Text>
-        <Text dimColor>Their tabs open in a Rex session of this name.</Text>
-        <Text dimColor>Suggested from PR links and folder names under ~/Projects, ~/code, ~/src, ~/dev.</Text>
+        <Text>
+          <Text bold>Where's the code?</Text>
+          <Text dimColor>  Agents work in this repo, one worktree per issue, in tabs of this Rex session.</Text>
+        </Text>
         <Box marginTop={1}>
-          <Text dimColor>{"  " + "".padEnd(labelW) + "Repo".padEnd(46) + "Rex session"}</Text>
+          <Text dimColor>{"  " + "".padEnd(labelW) + "Repo".padEnd(repoW + srcW + 2) + "Rex session"}</Text>
         </Box>
-        {entries.slice(start, start + height).map((e, i) => {
+        {entries.slice(start, start + height).map((x, i) => {
           const on = start + i === cursor;
-          const found = !!e.repo.text.trim() && existsSync(tildePath(e.repo.text));
+          const found = isRepo(x.repo.text);
+          const source = x.suggested && x.repo.text === x.suggested.path ? x.suggested.source : "";
+          const help = !found && x.pick.repos[0] ? `type a path (tab completes)${canClone && !x.repo.text.trim() ? ` · c clone ${x.pick.repos[0]}` : ""}` : !found ? "type a path (tab completes)" : "";
           return (
-            <Box key={pickKey(e.pick)} backgroundColor={on ? selectedBg : undefined} width={width - 2}>
-              <Text color={on ? accent : undefined}>{on ? "› " : "  "}</Text>
-              <Box width={labelW}>
-                <Text bold={on}>{truncate(pickLabel(e.pick), labelW - 1)}</Text>
+            <Box key={pickKey(x.pick)} flexDirection="column">
+              <Box backgroundColor={on ? selectedBg : undefined} width={width - 2}>
+                <Text color={on ? accent : undefined}>{on ? "› " : "  "}</Text>
+                <Box width={labelW}>
+                  <Text bold={on}>{truncate(pickLabel(x.pick, entryTeams), labelW - 1)}</Text>
+                </Box>
+                <Box width={repoW}>
+                  <Text color={found ? "green" : "red"}>{found ? "✓ " : "✗ "}</Text>
+                  <Field d={x.repo} on={on && field === "repo"} placeholder="not found" />
+                </Box>
+                <Box width={srcW + 2}>
+                  <Text dimColor>{source}</Text>
+                </Box>
+                <Field d={x.session} on={on && field === "session"} />
               </Box>
-              <Box width={46}>
-                <Text color={found ? "green" : "red"}>{found ? "✓ " : "✗ "}</Text>
-                <Field d={e.repo} on={on && field === "repo"} placeholder="type a path" />
-              </Box>
-              <Field d={e.session} on={on && field === "session"} />
+              {help && (
+                <Box paddingLeft={labelW + 4}>
+                  <Text dimColor>{help}</Text>
+                </Box>
+              )}
             </Box>
           );
         })}
         {status}
-        <Hint>type to edit · tab repo/session · ↑↓ move · enter review · esc back</Hint>
+        <Hint>{`type to edit · tab ${field === "repo" ? "complete/session" : "repo"}${gh && field === "repo" ? " · c clone" : ""} · ↑↓ move · enter next · esc back`}</Hint>
       </Box>
     );
   }
 
+  const saveNote = `Saves to ${tildify(CONFIG_PATH)}${existing.length ? "; other settings stay" : ""}`;
+
   if (step === "agent") {
-    const rowsShown: { label: string; note: string; installed: boolean }[] = [
+    const options = [
       ...agents.map((a) => ({ label: a.label, note: a.path ? tildify(a.path) : `${a.bin} isn't on your PATH`, installed: !!a.path })),
       ...(customAgent ? [{ label: "Custom (from config.json)", note: customAgent, installed: true }] : []),
     ];
@@ -431,21 +725,24 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
       <Box flexDirection="column" paddingX={1} width={width}>
         {title}
         <Text bold>Which agent should work on your issues?</Text>
-        <Text dimColor>alto opens it in a new tab with the issue as its prompt. Change it later in Settings.</Text>
-        <Text dimColor>{agents.some((a) => a.path) ? "Preselected from the agent CLIs on your PATH." : "No agent CLI found on your PATH; install one before launching issues."}</Text>
+        <Text dimColor>
+          alto opens it in a new tab with the issue as its prompt. {agents.some((a) => a.path) ? "Preselected from the agent CLIs on your PATH." : "No agent CLI found on your PATH; install one before launching issues."}
+        </Text>
         <Box flexDirection="column" marginTop={1}>
-          {rowsShown.map((r, i) => {
+          {options.map((r, i) => {
             const on = i === agent;
             return (
-              <Box key={r.label} backgroundColor={on ? selectedBg : undefined} width={width - 2}>
-                <Text color={on ? accent : undefined}>{on ? "› " : "  "}</Text>
-                <Text color={r.installed ? "green" : "gray"}>{r.installed ? "✓ " : "· "}</Text>
+              <Box key={r.label} width={width - 2}>
+                <Text color={on ? accent : r.installed ? undefined : "gray"}>{on ? "(•) " : "( ) "}</Text>
                 <Box width={28}>
                   <Text bold={on} color={on ? accent : r.installed ? undefined : "gray"}>
                     {r.label}
                   </Text>
                 </Box>
-                <Text dimColor>{truncate(r.note, width - 36)}</Text>
+                <Box width={15}>
+                  <Text color={r.installed ? "green" : "gray"}>{r.installed ? "installed" : "not installed"}</Text>
+                </Box>
+                <Text dimColor>{r.installed ? truncate(r.note, width - 50) : ""}</Text>
               </Box>
             );
           })}
@@ -454,59 +751,123 @@ export function InitView({ existing, onDone }: { existing: ProjectConfig[]; onDo
           <Text dimColor>Runs: {agentCommand}</Text>
           {picked && !picked.path && <Text color="yellow">{picked.bin} isn't installed yet</Text>}
           {picked?.bin !== "claude" && <Text dimColor>Resume and pane status work with Claude Code only</Text>}
+          {!offerRex && <Text dimColor>{saveNote}</Text>}
         </Box>
         {status}
-        <Hint>↑↓ choose · enter review · esc back</Hint>
+        <Hint>{`↑↓ choose · enter ${offerRex ? "next" : "save"} · esc back · change it later in Settings`}</Hint>
       </Box>
     );
   }
 
-  if (step === "review") {
-    const json = JSON.stringify(written(), null, 2).split("\n");
-    const height = Math.max(5, rows - 8);
+  if (step === "keys")
     return (
       <Box flexDirection="column" paddingX={1} width={width}>
         {title}
-        <Text>
-          <Text bold>Write to {tildify(CONFIG_PATH)}?</Text>
-          <Text dimColor>  Replaces projects and the agent; other settings stay.</Text>
-        </Text>
+        <Text bold>Install the Rex shortcuts?</Text>
+        <Text dimColor>They work from any Rex tab, so you can hop between agents and alto.</Text>
         <Box flexDirection="column" marginTop={1}>
-          {json.slice(0, height).map((l, i) => (
-            <Text key={i} color="gray">
-              {l}
-            </Text>
-          ))}
-          {json.length > height && <Text dimColor>… {json.length - height} more lines</Text>}
+          <Text>
+            {"  "}
+            <Text color={accent}>{"ctrl+0  hyper+1".padEnd(18)}</Text>back to alto
+          </Text>
+          <Text>
+            {"  "}
+            <Text color={accent}>{"cmd+t".padEnd(18)}</Text>new tab in the current project's repo
+          </Text>
+        </Box>
+        <Box flexDirection="column" marginTop={1}>
+          <Text dimColor>Links rex/alto.lua into ~/.config/rex and adds require("alto") to init.lua.</Text>
+          <Text dimColor>{saveNote}</Text>
         </Box>
         {status}
-        <Hint>enter write · esc back</Hint>
+        <Hint>enter install and save · s skip · esc back</Hint>
       </Box>
     );
-  }
 
-  if (step === "rex")
+  const saved = (
+    <Text>
+      <Text color="green">✓</Text> Saved {plural(entries.length, "project")}
+      {wroteRex && (
+        <>
+          {"   "}
+          <Text color="green">✓</Text> Rex keys installed
+        </>
+      )}
+    </Text>
+  );
+  const reminders = (checks ?? []).filter((c) => !c.ok).map((c) => (
+    <Text key={c.name} dimColor>
+      · {c.name}: {c.fix ? `\`${c.fix}\`` : c.detail}
+      {c.off ? ` turns on ${c.off}` : ""} (`alto doctor` rechecks)
+    </Text>
+  ));
+
+  if (step === "first") {
+    const list = firstIssues ?? [];
+    // Grouped by status name, in list order (started ones first).
+    const groups = [...new Set(list.map((i) => i.state.name))].map((name) => {
+      const items = list.filter((i) => i.state.name === name);
+      return [items[0]!.state.type === "started" ? "◐" : "○", name, items] as const;
+    });
+    const idW = Math.max(8, ...list.map((i) => i.identifier.length + 2));
+    const titleW = Math.min(56, Math.max(24, ...list.map((i) => i.title.length + 2)), width - idW - 24);
+    let n = -1;
     return (
       <Box flexDirection="column" paddingX={1} width={width}>
         {title}
-        <Text bold>Install the Rex keybindings?</Text>
-        <Text dimColor>ctrl+0 or hyper+1 jump back to alto from anywhere in Rex; cmd+t opens a tab in the project's repo.</Text>
-        <Text dimColor>Links rex/alto.lua into ~/.config/rex and adds require("alto") to init.lua.</Text>
+        {saved}
+        {reminders}
+        <Box marginTop={1} flexDirection="column">
+          <Text bold>Pick an issue to hand to {agents[agent]?.label ?? "your agent"}.</Text>
+          <Text dimColor>alto makes a worktree, opens a Rex tab and starts the agent.{!offerRex || wroteRex ? " ctrl+0 brings you back." : ""}</Text>
+        </Box>
+        <Box flexDirection="column" marginTop={1}>
+          {firstIssues && !list.length && <Text dimColor>No open issues in these projects yet. s opens alto, where n files one.</Text>}
+          {groups.map(([mark, name, items]) =>
+            items.length ? (
+              <Box key={name} flexDirection="column">
+                <Text dimColor>
+                  {"  "}
+                  <Text color={mark === "◐" ? "yellow" : undefined}>{mark}</Text> {name}
+                </Text>
+                {items.map((i) => {
+                  const on = ++n === cursor;
+                  return (
+                    <Box key={i.identifier} backgroundColor={on ? selectedBg : undefined} width={width - 2}>
+                      <Text color={on ? accent : undefined}>{on ? "› " : "  "}</Text>
+                      <Box width={idW}>
+                        <Text dimColor>{i.identifier}</Text>
+                      </Box>
+                      <Box width={titleW}>
+                        <Text bold={on}>{truncate(i.title, titleW - 1)}</Text>
+                      </Box>
+                      <Text dimColor>{i.session}</Text>
+                    </Box>
+                  );
+                })}
+              </Box>
+            ) : null,
+          )}
+        </Box>
         {status}
-        <Hint>y install · n skip</Hint>
+        <Hint>{list.length ? "↑↓ choose · enter launch · s skip to alto · esc quit" : "s open alto · esc quit"}</Hint>
       </Box>
     );
+  }
 
   return (
     <Box flexDirection="column" paddingX={1} width={width}>
       {title}
-      <Text color="green">✓ Saved {entries.length} project{entries.length === 1 ? "" : "s"} to {tildify(CONFIG_PATH)}</Text>
-      {wroteRex && <Text color="green">✓ Rex keybindings installed</Text>}
+      <Text>
+        <Text color="green">✓</Text> Saved {plural(entries.length, "project")} to {tildify(CONFIG_PATH)}
+      </Text>
+      {wroteRex && (
+        <Text>
+          <Text color="green">✓</Text> Rex keys installed
+        </Text>
+      )}
       <Box flexDirection="column" marginTop={1}>
-        <Text bold>Next</Text>
-        {checks?.find((c) => c.name === "Rex")?.ok === false && <Text dimColor>· Turn on Rex → Settings → Rex Server → Remote Control</Text>}
-        {wroteRex === false && <Text dimColor>· Rex keybindings: run `alto init` again, or see the README</Text>}
-        <Text dimColor>· Status line hint: see the README</Text>
+        {reminders}
         <Text dimColor>· Run `alto init` any time to add or remove projects</Text>
       </Box>
       <Hint>enter done</Hint>

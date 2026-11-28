@@ -16,4 +16,12 @@ fi
 if command -v mise >/dev/null 2>&1; then
   exec mise exec node@24 -- "$root/node_modules/.bin/tsx" --tsconfig "$root/tsconfig.json" "$root/src/cli.tsx" "$@"
 fi
+# Older Node crashes inside tsx with a bare SyntaxError, before alto's own checks can say why.
+v=$(node -p process.versions.node 2>/dev/null)
+major=${v%%.*}; rest=${v#*.}; minor=${rest%%.*}
+if [ -z "$v" ] || [ "$major" -lt 20 ] || { [ "$major" -eq 20 ] && [ "$minor" -lt 12 ]; }; then
+  echo "alto needs Node 20.12 or newer; found ${v:-no node on your PATH}." >&2
+  echo "Install a newer one (brew install node), then run alto again." >&2
+  exit 1
+fi
 exec "$root/node_modules/.bin/tsx" --tsconfig "$root/tsconfig.json" "$root/src/cli.tsx" "$@"

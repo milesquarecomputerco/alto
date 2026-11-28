@@ -1,30 +1,47 @@
 // Prerequisite checks, shown by `alto init` and `alto doctor`.
 import { AuthenticationLinearError, LinearClient } from "@linear/sdk";
 import { execa } from "execa";
+import { findBin } from "./config.ts";
 import { hasLogin } from "./linear-mcp.ts";
 
-export type Check = { name: string; ok: boolean; /** What was found, or how to fix it */ detail: string; /** false → alto still runs without it */ required: boolean };
+export type Check = {
+  name: string;
+  ok: boolean;
+  /** What was found, or what's wrong */
+  detail: string;
+  /** false → alto still runs without it */
+  required: boolean;
+  /** A shell command that fixes it; `alto init` runs it on a key, `alto doctor` prints it */
+  fix?: string;
+  /** Optional checks: what's off without it */
+  off?: string;
+};
 
 const run = (cmd: string, args: string[]) => execa(cmd, args, { reject: false, timeout: 10_000 });
+const missing = (r: Awaited<ReturnType<typeof run>>) => (r as { code?: string }).code === "ENOENT";
+const REX_INVITE = "https://www.superlogical.com/updates/public-testing-beginning";
 
 async function rex(): Promise<Check> {
   const name = "Rex";
   const r = await run("rex", ["ls", "--json"]);
-  if (r.failed && (r as { code?: string }).code === "ENOENT") return { name, ok: false, required: true, detail: "rex isn't on your PATH (join the waitlist: https://www.superlogical.com/updates/public-testing-beginning)" };
-  if (r.exitCode !== 0) return { name, ok: false, required: true, detail: "Rex didn't answer: open Rex, then Settings → Rex Server → Remote Control" };
+  if (missing(r)) return { name, ok: false, required: true, detail: "not installed. Rex is invite-only for now: join its mailing list", fix: `open ${REX_INVITE}` };
+  if (r.exitCode !== 0) return { name, ok: false, required: true, detail: "not answering: in Rex, turn on Settings → Rex Server → Remote Control" };
   return { name, ok: true, required: true, detail: "answering" };
 }
 
-async function version(name: string, cmd: string, args: string[], required: boolean, missing: string): Promise<Check> {
+async function version(name: string, cmd: string, args: string[], fix: string): Promise<Check> {
   const r = await run(cmd, args);
-  return r.exitCode === 0 ? { name, ok: true, required, detail: r.stdout.split("\n")[0]!.trim() } : { name, ok: false, required, detail: missing };
+  return r.exitCode === 0
+    ? { name, ok: true, required: true, detail: r.stdout.split("\n")[0]!.trim() }
+    : { name, ok: false, required: true, detail: `${cmd} isn't on your PATH`, fix };
 }
 
 async function gh(): Promise<Check> {
   const name = "GitHub CLI";
+  const off = "PR status, Today's PR rows and merging";
   const r = await run("gh", ["auth", "status"]);
-  if ((r as { code?: string }).code === "ENOENT") return { name, ok: false, required: false, detail: "gh isn't installed: PR status and merging are off (https://cli.github.com)" };
-  return r.exitCode === 0 ? { name, ok: true, required: false, detail: "signed in" } : { name, ok: false, required: false, detail: "run `gh auth login`" };
+  if (missing(r)) return { name, ok: false, required: false, off, detail: "not installed", fix: findBin("brew") ? "brew install gh" : "open https://cli.github.com" };
+  return r.exitCode === 0 ? { name, ok: true, required: false, detail: "signed in" } : { name, ok: false, required: false, off, detail: "signed out", fix: "gh auth login" };
 }
 
 function node(): Check {
@@ -36,8 +53,8 @@ function node(): Check {
 export async function runChecks(): Promise<Check[]> {
   return Promise.all([
     rex(),
-    version("Claude Code", "claude", ["--version"], true, "claude isn't on your PATH (https://claude.com/claude-code)"),
-    version("git", "git", ["--version"], true, "git isn't on your PATH"),
+    version("Claude Code", "claude", ["--version"], "curl -fsSL https://claude.ai/install.sh | bash"),
+    version("git", "git", ["--version"], "xcode-select --install"),
     gh(),
     Promise.resolve(node()),
   ]);

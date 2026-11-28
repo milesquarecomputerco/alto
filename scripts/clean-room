@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run alto as a new user: a throwaway HOME with no alto config, agent-kit, Claude setup, Rex keys or repos.
+# Run alto as a new user: a throwaway HOME with no alto config, agent-kit, Claude setup or Rex keys; ~/Projects has only the demo repos.
 #   scripts/clean-room          open a shell in the clean room (creates it on first run)
 #   scripts/clean-room reset    wipe it, then open a fresh one
 #   scripts/clean-room rm       wipe it
@@ -7,7 +7,9 @@
 set -eu
 
 real=$HOME
-room=${ALTO_CLEAN_ROOM:-$real/.alto-clean-room}
+# Outside your HOME: Claude Code reads CLAUDE.md from every parent folder, so a room under ~ would pick up your own
+# ~/.claude/CLAUDE.md (and ask about its imports) in every agent it starts.
+room=${ALTO_CLEAN_ROOM:-/Users/Shared/alto-clean-room-$(id -un)}
 repo=$(cd "$(dirname "$0")/.." && pwd)
 
 wipe() {
@@ -31,6 +33,10 @@ create() {
 PROMPT='%F{yellow}(clean room)%f %~ %# '
 export PATH="$repo/bin:\$PATH"
 EOF
+  # The demo repos (docs/demo-video.md), cloned as a new user would have them. Override with ALTO_CLEAN_ROOM_REPOS.
+  for r in ${ALTO_CLEAN_ROOM_REPOS:-ajwaxman/alto-demo ajwaxman/alto-demo-lull}; do
+    git clone -q "https://github.com/$r.git" "$room/Projects/${r#*/}" || echo "Couldn't clone $r; setup will show it as not found" >&2
+  done
   echo "Created $room"
 }
 
