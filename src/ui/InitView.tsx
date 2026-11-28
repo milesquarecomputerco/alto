@@ -763,7 +763,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
         <Box flexDirection="column" marginTop={1}>
           <Text>
             {"  "}
-            <Text color={accent}>{"ctrl+0  hyper+1".padEnd(18)}</Text>back to alto
+            <Text color={accent}>{"ctrl+0".padEnd(18)}</Text>back to alto
           </Text>
           <Text>
             {"  "}

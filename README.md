@@ -54,7 +54,7 @@ mkdir -p ~/.config/alto && echo 'LINEAR_API_KEY=lin_api_…' > ~/.config/alto/.e
 # b) No API keys allowed (e.g. a work workspace): sign in through Linear's MCP server
 alto login
 
-# ctrl+0 or hyper+1 → back to alto (more with "homeKeys", see Customizing), from anywhere in Rex
+# ctrl+0 → back to alto (more with "homeKeys", see Customizing), from anywhere in Rex
 # cmd+t in a project's session → new tab in the project's repo
 ln -s "$PWD/rex/alto.lua" ~/.config/rex/alto.lua
 echo 'require("alto")' >> ~/.config/rex/init.lua
@@ -99,14 +99,16 @@ While alto runs it reloads Rex's config when `rex/alto.lua` changes (and once at
 | `1`-`7` / `tab` | Switch view: Issues, Backlog, Sessions, Today, Log, Stats, Settings | |
 | `r` / `q` | Refresh / quit | |
 | `?` | List every key, including the Rex ones (`/` searches them, `esc` closes) | |
-| `ctrl+0` / `hyper+1` | (in Rex) back to alto; add keys with `"homeKeys"` | |
+| `ctrl+0` | (in Rex) back to alto; add keys with `"homeKeys"` | |
 | `cmd+t` | (in Rex) new tab in the session's project repo; a normal new tab in other sessions | |
-| `cmd+shift+i` / `r` / `e` / `g` | (in an agent pane) open its issue, its PR, its worktree in your editor, or lazygit in a split beside it | |
+| `cmd+shift+i` / `r` / `e` / `l` | (in an agent pane) open its issue, its PR, its worktree in your editor, or lazygit in a split beside it | |
 | `cmd+shift+m` | (in an agent pane) merge its PR, after showing it and asking y/N | |
 | `cmd+shift+x` | (in an agent pane) close and clean up, like `X`, after a y/N | |
-| `cmd+shift+option+g` | (in an agent pane) lazygit in a popup | |
+| `cmd+shift+option+l` | (in an agent pane) lazygit in a popup | |
 | `cmd+shift+option+r` | (in an agent pane) its PR in a terminal-browser split, the other way from **Browser splits**: maximized by default, beside the agent when that's set to Maximized | |
 | `cmd+shift+b` | (in an agent pane) its worktree's running preview in [terminal-browser](docs/terminal-browser.md), split beside it; `ctrl+g` there sends a picked element to the agent | |
+
+The only Rex default these replace is `cmd+t` (New Tab), which still opens a normal tab outside project sessions.
 
 ## Launching
 
@@ -236,10 +238,11 @@ Status groups (Issues, and Sessions grouped by agent or Linear status) show an i
 
 `"editor": "cursor"` sets what `cmd+shift+e` opens a worktree with (Finder if unset).
 
-`"homeKeys"` adds Rex keys that jump back to alto, on top of `ctrl+0` and hyper+1 (cmd+ctrl+option+shift+1). None are bound by default because they can replace Rex's own shortcuts. Run `rex config reload` after changing it. For example:
+`"homeKeys"` adds Rex keys that jump back to alto, on top of `ctrl+0`. None are bound by default because they can replace Rex's own shortcuts or need a key not everyone has. Run `rex config reload` after changing it. For example:
 
 - `"cmd+p"`: replaces any app shortcut on cmd+p
-- `"cmd+enter"`: replaces Rex's New Session shortcut
+- `"cmd+enter"`: replaces Rex's Split Best Fit shortcut
+- `"cmd+ctrl+alt+shift+1"`: hyper+1, if you have a Hyper key (e.g. Raycast's caps lock)
 
 Other keys and their defaults (all in [`src/config.ts`](src/config.ts)):
 

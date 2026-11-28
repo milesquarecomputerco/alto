@@ -12,8 +12,8 @@ What a Claude Code session launched from a Linear issue should give you beyond t
 | `cmd+shift+r` | Open the branch's PR, or the branch on GitHub if there's no PR yet |
 | `cmd+shift+option+r` | The PR in a terminal-browser split whatever `prTarget` is, the other way from `zoomBrowser` (maximized by default). Linear's review page once synced |
 | `cmd+shift+e` | Open the worktree with `editor` from the config (Finder if unset) |
-| `cmd+shift+g` | lazygit in a split to the right of the agent; `q` closes it |
-| `cmd+shift+option+g` | lazygit in a floating layer over the tab; `q` closes it |
+| `cmd+shift+l` | lazygit in a split to the right of the agent; `q` closes it |
+| `cmd+shift+option+l` | lazygit in a floating layer over the tab; `q` closes it |
 | `cmd+shift+b` | The worktree's running preview in terminal-browser, in a split to the right (maximized with `zoomBrowser`). `ctrl+g` in the browser sends a picked element to the agent |
 | `cmd+shift+m` | Merge the branch's PR in a popup, after a y/N. Squash if the repo allows it, else merge, else rebase. Deletes the remote branch |
 
@@ -23,7 +23,7 @@ Why Rex bindings and not the alternatives:
 
 - **A companion TUI pane** (a split beside each agent) costs screen space on every tab for actions you take a few times per issue. Rejected.
 - **Claude Code's status line** can't take keys. It can show clickable OSC 8 links, but Claude Code's support for them has broken before ([#21586](https://github.com/anthropics/claude-code/issues/21586), [#35040](https://github.com/anthropics/claude-code/issues/35040), both since closed). Good for display, not for actions. See below.
-- **Rex floating layers** (`session.new_layer`) are the equivalent of tmux's `display-popup`, for when lazygit should overlay the agent instead of taking a split (`cmd+shift+option+g`).
+- **Rex floating layers** (`session.new_layer`) are the equivalent of tmux's `display-popup`, for when lazygit should overlay the agent instead of taking a split (`cmd+shift+option+l`).
 
 Gotchas found while building it:
 

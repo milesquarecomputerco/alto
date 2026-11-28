@@ -66,7 +66,7 @@
           "type": "array"
         },
         "homeKeys": {
-          "description": "Extra Rex keys that jump back to alto, on top of ctrl+0 and hyper+1, e.g. [\"cmd+p\", \"cmd+enter\"]. Read by rex/alto.lua",
+          "description": "Extra Rex keys that jump back to alto, on top of ctrl+0, e.g. [\"cmd+p\", \"cmd+ctrl+alt+shift+1\"] (hyper+1). Read by rex/alto.lua",
           "items": {
             "type": "string"
           },
