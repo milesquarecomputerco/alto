@@ -228,7 +228,7 @@ alto checks the file against [`config.schema.json`](config.schema.json) on launc
 }
 ```
 
-Agents and quick capture follow a built-in Linear workflow ([`prompts/workflow.md`](prompts/workflow.md)): how an agent works an issue (branch, commits and PR titled with the ID, a closing comment) and how capture files one (title, description, label, status). Override it like any prompt. `"guidelines"` adds your own files on top for capture (title style, team table…).
+Agents and quick capture follow a Linear workflow in two parts. The linking rules ([`prompts/workflow.md`](prompts/workflow.md)) are always on: work on the issue's branch, put its ID in commits and the PR title, no `Fixes` line. The style rules come from `"linearStyle"`, chosen in `alto init`: `"alto"` (default, [`prompts/workflow-style.md`](prompts/workflow-style.md): read the issue first, tick its checklist, comment when done, how capture titles, labels and files issues), `"none"`, or `{ "file": "~/notes/linear.md" }` to inline your own instead. Override either prompt like any other. `"guidelines"` adds more files on top for capture (title style, team table…).
 
 Status groups (Issues, and Sessions grouped by agent or Linear status) show an icon before each title. Set `"groupIcons": false` for a more minimal view.
 
@@ -263,7 +263,7 @@ Per project: `project` (omit to match the whole team), `worktrees`, `setup`, `te
 
 ### Prompts
 
-Every prompt alto sends to Claude is a file in [`prompts/`](prompts): `launch` (`launch-checkout` for `worktrees: false`), `brief`, `capture`, `workflow`, and `log-day`, `log-rollup`, `log-signoff`, plus the `log-rules` they share. To change one, copy it to `~/.config/alto/prompts/` with the same name and edit it. Your copy replaces the built-in and is read on each use, so no restart is needed.
+Every prompt alto sends to Claude is a file in [`prompts/`](prompts): `launch` (`launch-checkout` for `worktrees: false`), `brief`, `capture`, `workflow`, `workflow-style`, and `log-day`, `log-rollup`, `log-signoff`, plus the `log-rules` they share. To change one, copy it to `~/.config/alto/prompts/` with the same name and edit it. Your copy replaces the built-in and is read on each use, so no restart is needed.
 
 `{{name}}` placeholders are filled in when the prompt is sent: `{{id}}`, `{{title}}`, `{{url}}`, `{{branch}}`, `{{worktree}}`, `{{description}}`, `{{comments}}` and `{{workflow}}` in the launch prompts (alto fetches the description and comments only if the prompt uses them), `{{workflow}}` and `{{guidelines}}` in capture, `{{facts}}` in the brief and logs, and so on. Each file shows the ones it gets. An unknown placeholder is left as written.
 

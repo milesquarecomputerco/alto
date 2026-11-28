@@ -30,6 +30,12 @@ export type ProjectConfig = {
 /** Where `O` and PR rows open a pull request: GitHub, Linear's review page for it, or that review page in a terminal-browser split. */
 export type PrTarget = "github" | "linear" | "terminal";
 
+/**
+ * How agents and capture work and file issues, on top of the always-on linking rules (`prompts/workflow.md`):
+ * alto's defaults (`prompts/workflow-style.md`), none, or a guidelines file of your own.
+ */
+export type LinearStyle = "alto" | "none" | { file: string };
+
 /** Agent presets for the Settings tab; each fills `agentCommand`. Only Claude gets pinned session IDs (resume) and pane status. */
 export const AGENTS = [
   { label: "Claude Code", bin: "claude", command: "claude {prompt}" },
@@ -68,6 +74,8 @@ export type Config = {
   captureModel: string;
   /** Quick capture starts work on the new issues in the background (like `b`); `tab` flips it per note */
   captureAutoStart: boolean;
+  /** Working and filing rules after the linking rules in every launch and capture prompt: "alto" (built-in), "none", or `{ "file": "~/my-linear.md" }` (~ is expanded) */
+  linearStyle: LinearStyle;
   /** Extra guideline files inlined into the capture prompt after the built-in workflow (title style, team table…); ~ is expanded */
   guidelines: string[];
   /** Model that writes the Today brief; a stronger writer is worth the wait (it's cached daily) */
@@ -105,6 +113,7 @@ const DEFAULT_CONFIG: Config = {
   staleWorktreeDays: 7,
   captureModel: "haiku",
   captureAutoStart: false,
+  linearStyle: "alto",
   guidelines: [],
   briefModel: "sonnet",
   autoLog: true,

@@ -1,19 +1,21 @@
 // `alto init`: welcome (first run), check prerequisites, connect Linear, pick teams/projects, confirm repos and save,
 // then (first run) launch a first agent.
+import { readFileSync, statSync } from "node:fs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { type Check, runChecks } from "../checks.ts";
-import { AGENTS, CONFIG_PATH, configuredAgentCommand, findBin, loadConfig, type ProjectConfig, projectFor, saveConfig } from "../config.ts";
+import { AGENTS, CONFIG_PATH, configuredAgentCommand, expandHome, findBin, type LinearStyle, loadConfig, type ProjectConfig, projectFor, saveConfig } from "../config.ts";
 import {
   browseAll, cloneRepo, cloneTarget, completePath, detectAgents, fetchSetupData, findRepos, installRexKeys, isActive, linearConnected, type LocalRepo, type Pick,
   isRepo, pickKey, pickLabel, preselectAgent, recommend, rexKeysInstalled, saveApiKey, type SetupData, spotlightRepos, suggestRepo, tildify, toProject,
 } from "../init.ts";
 import { fetchIssues, type Issue } from "../linear.ts";
 import { login } from "../linear-mcp.ts";
+import { promptTemplate } from "../prompts.ts";
 import { type Draft, editDraft, emptyDraft } from "./CaptureModal.tsx";
 import { accent, scrollOffset, selectedBg, truncate } from "./theme.tsx";
 
-type Step = "welcome" | "checks" | "connect" | "load" | "pick" | "repos" | "agent" | "keys" | "first" | "done";
+type Step = "welcome" | "checks" | "connect" | "load" | "pick" | "repos" | "agent" | "style" | "keys" | "first" | "done";
 /** `source`: how the suggested repo was found; shown while the path is still the suggestion. */
 type Entry = { pick: Pick; repo: Draft; session: Draft; suggested?: { path: string; source: string } };
 
@@ -29,10 +31,27 @@ const STEPS = {
   pick: ["Choose projects", "suggested from issues assigned to you"],
   repos: ["Point each at its repo", "found from your PRs and code folders"],
   agent: ["Choose your agent", "preselected from what's installed"],
+  style: ["Linear workflow", "alto's rules, your own, or none"],
   keys: ["Rex shortcuts", "jump back to alto from any tab"],
   first: ["Start your first agent", ""],
 } as const;
 type Counted = keyof typeof STEPS;
+
+/** The `linearStyle` choices (SIDE-267). alto's rules first: preselected on a first run. */
+const STYLES = [
+  { id: "alto", label: "alto's rules", note: "read the issue first, tick its checklist, comment when done, file issues tersely" },
+  { id: "file", label: "My own guidelines file", note: "inlined into every agent and capture prompt instead" },
+  { id: "none", label: "None", note: "your agent's own instructions (CLAUDE.md…) decide" },
+] as const;
+const isFile = (p: string) => !!p.trim() && !!statSync(expandHome(p.trim()), { throwIfNoEntry: false })?.isFile();
+/** The file's text for the preview; empty when unreadable. */
+const readText = (p: string) => {
+  try {
+    return isFile(p) ? readFileSync(expandHome(p.trim()), "utf8").trim() : "";
+  } catch {
+    return "";
+  }
+};
 const RECHECK_MS = 2000;
 /** Issues offered for a first agent */
 const FIRST_ISSUES = 5;
@@ -188,7 +207,15 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
   const agentChoices = agents.length + (customAgent ? 1 : 0);
   /** What config.json gets: the preset's command, or the custom one kept as written. */
   const agentCommand = agents[agent]?.command ?? customAgent ?? AGENTS[0].command;
-  const counted: Counted[] = ["connect", "pick", "repos", "agent", ...(offerRex ? (["keys"] as const) : []), ...(firstRun ? (["first"] as const) : [])];
+  // Linear workflow: rerunning starts from config.json's choice.
+  const initialStyle = useMemo(() => loadConfig().linearStyle, []);
+  const [style, setStyle] = useState(() => STYLES.findIndex((x) => x.id === (typeof initialStyle === "object" ? "file" : initialStyle)));
+  const [styleFile, setStyleFile] = useState(() => draft(typeof initialStyle === "object" ? initialStyle.file : ""));
+  const linearStyle = (): LinearStyle => {
+    const id = STYLES[style]!.id;
+    return id === "file" ? { file: styleFile.text.trim() } : id;
+  };
+  const counted: Counted[] = ["connect", "pick", "repos", "agent", "style", ...(offerRex ? (["keys"] as const) : []), ...(firstRun ? (["first"] as const) : [])];
 
   // first agent
   const [firstIssues, setFirstIssues] = useState<(Issue & { session: string })[]>();
@@ -281,7 +308,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
 
   /** Writes config.json after the last settings step, then the first agent (first run) or done. */
   const save = async (keys: boolean) => {
-    saveConfig({ projects: projects(), agentCommand });
+    saveConfig({ projects: projects(), agentCommand, linearStyle: linearStyle() });
     if (keys) {
       setBusy("Installing the Rex keys…");
       try {
@@ -425,12 +452,28 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
       if (k.escape) return setStep("repos");
       if (k.downArrow || input === "j") return setAgent((a) => Math.min(agentChoices - 1, a + 1));
       if (k.upArrow || input === "k") return setAgent((a) => Math.max(0, a - 1));
-      if (k.return) return offerRex ? setStep("keys") : void save(false);
+      if (k.return) return setStep("style");
+      return;
+    }
+
+    if (step === "style") {
+      const onFile = STYLES[style]!.id === "file";
+      if (k.escape) return setStep("agent");
+      if (k.downArrow || (!onFile && input === "j")) return setStyle((x) => Math.min(STYLES.length - 1, x + 1));
+      if (k.upArrow || (!onFile && input === "k")) return setStyle((x) => Math.max(0, x - 1));
+      if (k.return) {
+        if (onFile && !isFile(styleFile.text)) return setError(styleFile.text.trim() ? "No file at that path" : "Type the path to your guidelines file");
+        return offerRex ? setStep("keys") : void save(false);
+      }
+      if (!onFile) return;
+      if (k.tab) return setStyleFile(draft(completePath(styleFile.text, true)));
+      const next = editDraft(styleFile, input, k);
+      if (next) setStyleFile(next);
       return;
     }
 
     if (step === "keys") {
-      if (k.escape) return setStep("agent");
+      if (k.escape) return setStep("style");
       if (k.return || input === "y") return void save(true);
       if (input === "s" || input === "n") return void save(false);
       return;
@@ -746,10 +789,73 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
           <Text dimColor>Runs: {agentCommand}</Text>
           {picked && !picked.path && <Text color="yellow">{picked.bin} isn't installed yet</Text>}
           {picked?.bin !== "claude" && <Text dimColor>Resume and pane status work with Claude Code only</Text>}
-          {!offerRex && <Text dimColor>{saveNote}</Text>}
         </Box>
         {status}
-        <Hint>{`↑↓ choose · enter ${offerRex ? "next" : "save"} · esc back · change it later in Settings`}</Hint>
+        <Hint>↑↓ choose · enter next · esc back · change it later in Settings</Hint>
+      </Box>
+    );
+  }
+
+  if (step === "style") {
+    const id = STYLES[style]!.id;
+    const text = id === "alto" ? promptTemplate("workflow-style") : id === "file" ? readText(styleFile.text) : "";
+    const lines = text.split("\n");
+    const height = Math.max(4, rows - 18);
+    return (
+      <Box flexDirection="column" paddingX={1} width={width}>
+        {title}
+        <Text bold>How should agents work and file Linear issues?</Text>
+        <Text dimColor>Always on: agents work on the issue's branch and put its ID in commits and the PR title, which links the PR.</Text>
+        <Box flexDirection="column" marginTop={1}>
+          {STYLES.map((r, i) => {
+            const on = i === style;
+            return (
+              <Box key={r.id} width={width - 2}>
+                <Text color={on ? accent : undefined}>{on ? "(•) " : "( ) "}</Text>
+                <Box width={26}>
+                  <Text bold={on} color={on ? accent : undefined}>
+                    {r.label}
+                  </Text>
+                </Box>
+                {r.id === "file" && on ? (
+                  <>
+                    <Text color={isFile(styleFile.text) ? "green" : "red"}>{isFile(styleFile.text) ? "✓ " : "✗ "}</Text>
+                    <Field d={styleFile} on placeholder="~/path/to/linear.md" />
+                  </>
+                ) : (
+                  <Text dimColor>{truncate(r.note, width - 32)}</Text>
+                )}
+              </Box>
+            );
+          })}
+        </Box>
+        {text && (
+          <Box flexDirection="column" marginTop={1} borderStyle="round" borderColor="gray" paddingX={1} width={width - 2}>
+            {lines.slice(0, height).map((l, i) =>
+              l.startsWith("#") ? (
+                <Text key={i} bold>
+                  {l.replace(/^#+\s*/, "")}
+                </Text>
+              ) : (
+                // Bullets wrap under their text, not under the dash.
+                <Box key={i}>
+                  <Box width={l.startsWith("- ") ? 2 : 0} flexShrink={0}>
+                    <Text dimColor>{l.startsWith("- ") ? "-" : ""}</Text>
+                  </Box>
+                  <Text dimColor>{l.replace(/^- /, "") || " "}</Text>
+                </Box>
+              ),
+            )}
+            {lines.length > height && <Text dimColor>… {plural(lines.length - height, "more line")}</Text>}
+          </Box>
+        )}
+        {!offerRex && (
+          <Box marginTop={1}>
+            <Text dimColor>{saveNote}</Text>
+          </Box>
+        )}
+        {status}
+        <Hint>{`↑↓ choose${id === "file" ? " · type a path (tab completes)" : ""} · enter ${offerRex ? "next" : "save"} · esc back`}</Hint>
       </Box>
     );
   }

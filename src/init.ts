@@ -274,10 +274,10 @@ export async function cloneRepo(ghRepo: string): Promise<string> {
 }
 
 /**
- * Tab completion for a path: the longest common extension of the last segment among folders that start with it, plus
- * a "/" when exactly one matches. Unchanged when nothing does.
+ * Tab completion for a path: the longest common extension of the last segment among folders (and files, with `files`)
+ * that start with it, plus a "/" when exactly one folder matches. Unchanged when nothing does.
  */
-export function completePath(typed: string): string {
+export function completePath(typed: string, files = false): string {
   const full = typed.startsWith("~/") ? join(home, typed.slice(2)) : typed === "~" ? home + "/" : typed;
   const slash = full.lastIndexOf("/");
   if (slash < 0) return typed;
@@ -286,14 +286,19 @@ export function completePath(typed: string): string {
   let names: string[];
   try {
     // statSync follows symlinks: ~/Projects may link to another drive.
-    names = readdirSync(dir).filter((n) => n.startsWith(part) && (part.startsWith(".") || !n.startsWith(".")) && statSync(join(dir, n), { throwIfNoEntry: false })?.isDirectory());
+    names = readdirSync(dir).filter((n) => {
+      if (!n.startsWith(part) || (!part.startsWith(".") && n.startsWith("."))) return false;
+      const st = statSync(join(dir, n), { throwIfNoEntry: false });
+      return st?.isDirectory() || (files && st?.isFile());
+    });
   } catch {
     return typed;
   }
   if (!names.length) return typed;
   let common = names[0]!;
   for (const n of names) while (!n.startsWith(common)) common = common.slice(0, -1);
-  const done = dir + common + (names.length === 1 ? "/" : "");
+  const folder = names.length === 1 && statSync(join(dir, common)).isDirectory();
+  const done = dir + common + (folder ? "/" : "");
   return typed === "~" || typed.startsWith("~/") ? tildify(done) : done;
 }
 

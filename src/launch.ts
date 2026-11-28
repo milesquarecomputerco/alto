@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { execa } from "execa";
 import { type Config, expandHome, otherHome, projectFor, type ProjectConfig, STATE_DIR } from "./config.ts";
 import { fetchIssueDetail, type Issue, type IssueDetail, isFinished, markInProgress } from "./linear.ts";
-import { prompt, promptTemplate } from "./prompts.ts";
+import { prompt, promptTemplate, workflow } from "./prompts.ts";
 import * as rex from "./rex.ts";
 import { readState, saveLaunch, type Launch } from "./state.ts";
 
@@ -143,8 +143,8 @@ const formatComments = (d: IssueDetail) =>
  * The launch prompt with the issue inlined, so the agent doesn't need Linear access. Fetches the description and
  * comments only when the template uses them; if that fails, the agent is pointed at the URL instead.
  */
-async function launchPrompt(issue: Issue, name: "launch" | "launch-checkout", cwd: string): Promise<string> {
-  const vars: Record<string, string> = { id: issue.identifier, title: issue.title, url: issue.url, branch: issue.branchName, worktree: cwd, workflow: prompt("workflow") };
+async function launchPrompt(issue: Issue, name: "launch" | "launch-checkout", cwd: string, config: Config): Promise<string> {
+  const vars: Record<string, string> = { id: issue.identifier, title: issue.title, url: issue.url, branch: issue.branchName, worktree: cwd, workflow: workflow(config.linearStyle) };
   if (/\{\{(description|comments)\}\}/.test(promptTemplate(name))) {
     const unavailable = `(Couldn't load from Linear; see ${issue.url})`;
     const detail = await fetchIssueDetail(issue.identifier).catch(() => undefined);
@@ -167,7 +167,7 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode, foc
   if (useWorktree) await excludeWorktreesDir(repo).catch(() => {});
   const [create, text] = await Promise.all([
     fresh ? worktreeAddCommand(repo, cwd, issue) : undefined,
-    task ?? launchPrompt(issue, useWorktree ? "launch" : "launch-checkout", cwd),
+    task ?? launchPrompt(issue, useWorktree ? "launch" : "launch-checkout", cwd, config),
   ]);
   let command = config.agentCommand.replace("{prompt}", () => promptArg(issue, text));
   // Pin the Claude session ID so the issue can be resumed after it's finished and its tab closed.

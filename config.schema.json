@@ -72,6 +72,10 @@
           },
           "type": "array"
         },
+        "linearStyle": {
+          "$ref": "#/definitions/LinearStyle",
+          "description": "Working and filing rules after the linking rules in every launch and capture prompt: \"alto\" (built-in), \"none\", or `{ \"file\": \"~/my-linear.md\" }` (~ is expanded)"
+        },
         "logModel": {
           "description": "Model that writes the daily log and its weekly/monthly rollups",
           "type": "string"
@@ -100,6 +104,31 @@
         }
       },
       "type": "object"
+    },
+    "LinearStyle": {
+      "anyOf": [
+        {
+          "const": "alto",
+          "type": "string"
+        },
+        {
+          "const": "none",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "file": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "file"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "How agents and capture work and file issues, on top of the always-on linking rules (`prompts/workflow.md`): alto's defaults (`prompts/workflow-style.md`), none, or a guidelines file of your own."
     },
     "PrTarget": {
       "description": "Where `O` and PR rows open a pull request: GitHub, Linear's review page for it, or that review page in a terminal-browser split.",

@@ -5,7 +5,7 @@ import { basename, extname } from "node:path";
 import { execa } from "execa";
 import { type Config, expandHome } from "./config.ts";
 import { createIssue, type IssueDraft, issueUuid, searchOpenIssues, uploadFile } from "./linear.ts";
-import { prompt } from "./prompts.ts";
+import { prompt, workflow } from "./prompts.ts";
 
 /** `sub`: filed as a sub-issue (of another item in the same capture, or of an existing issue). */
 export type CaptureResult = { id: string; title: string; url?: string; duplicate: boolean; sub?: boolean };
@@ -16,8 +16,8 @@ type Item = { duplicate: string } | (Omit<IssueDraft, "parentId"> & { parent?: n
 const PROMPT = (note: string, guidelines: string, config: Config, project: string | null, candidates: string) =>
   prompt("capture", {
     note,
-    workflow: prompt("workflow"),
-    // Optional extras from config, after the built-in workflow.
+    workflow: workflow(config.linearStyle),
+    // Optional extras from config, after the workflow.
     guidelines: guidelines && `\n<guidelines>\n${guidelines}\n</guidelines>\n`,
     candidates: candidates || "(none found)",
     projects: config.projects.map((p) => `- ${p.team}${p.project ? ` / ${p.project}` : ""} → ${p.session}`).join("\n"),
@@ -108,12 +108,16 @@ function placeFiles(drafts: { description?: string }[], links: string[]) {
   if (rest.length && drafts[0]) drafts[0].description = [drafts[0].description, ...rest].filter(Boolean).join("\n\n");
 }
 
+/** `guidelines` files, less the one `linearStyle` already inlines into the workflow. */
+const extraGuidelines = ({ guidelines, linearStyle: s }: Config) =>
+  typeof s === "object" ? guidelines.filter((f) => expandHome(f) !== expandHome(s.file)) : guidelines;
+
 export async function captureIssues(text: string, config: Config, projectSession: string | null): Promise<CaptureResult[]> {
   const files = findFiles(text);
   // Paths make the duplicate search miss.
   const term = files.reduceRight((t, f) => t.slice(0, f.start) + t.slice(f.end), text);
   const [guidelines, candidates, { note, links }] = await Promise.all([
-    Promise.all(config.guidelines.map((f) => readFile(expandHome(f), "utf8").catch(() => ""))).then((g) => g.filter(Boolean).join("\n\n")),
+    Promise.all(extraGuidelines(config).map((f) => readFile(expandHome(f), "utf8").catch(() => ""))).then((g) => g.filter(Boolean).join("\n\n")),
     searchOpenIssues(term).catch(() => []),
     withUploads(text, files),
   ]);
