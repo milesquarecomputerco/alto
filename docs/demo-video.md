@@ -3,11 +3,11 @@
 Two cuts from the same footage:
 
 - **Walkthrough** (~4 min, narrated): every scene below
-- **Short** (~60s, silent, captions): scenes 1, 2, 3 and 6, sped up. For the README and sharing
+- **Short** (~60s, silent, captions): scenes 1-5, sped up. For the README and sharing
 
-The story: one person, a finished coffee site with bugs to fix and features to add, and six agents working at once. Merged PRs show up on the page live.
+The story: one person, two products with bugs to fix, a coffee site and an iPhone app, and seven agents working on both at once. Merged PRs show up live on the page and in the simulator.
 
-`npm run demo` sets up the demos and resets them between takes. There are two, each a Linear project in the `DEMO` team with its own repo: **Kettle & Comet**, the coffee site the script below uses, and **Lull**, an iPhone screen time app.
+`npm run demo` sets up the demos and resets them between takes. There are two, each a Linear project in the `DEMO` team with its own repo: **Kettle & Comet**, a coffee site, and **Lull**, an iPhone screen time app. The script uses both.
 
 ## Real tasks or demo projects
 
@@ -15,7 +15,7 @@ Demo projects, on your real alto with **Demo mode** on. Issues, Backlog, Session
 
 - Agents on real work take too long, and their diffs and PRs go on camera
 - Demo issues are small and touch separate files, so agents open PRs in a minute or two and they merge in any order
-- Stats stays real: it reads Claude Code transcripts, so it needs real history. Check the project and issue names there are fine to show, or skip scene 7
+- Stats stays real: it reads Claude Code transcripts, so it needs real history. Check the project and issue names there are fine to show, or skip Stats in scene 6
 
 ## Kettle & Comet (coffee)
 
@@ -28,7 +28,7 @@ The issues are features to add and bugs planted in the site, each in its own fil
 | Night Shift (dark roast) shows the Kochere bag | `js/roasts.js` |
 | The 1kg plan shows $32 instead of $60 | `js/pricing.js` |
 | The logo dot is squashed into an oval | `style.css` |
-| The header's Subscribe link goes to `#pricng` (not seeded: filed on camera in scene 3) | `index.html` |
+| The header's Subscribe link goes to `#pricng` (not seeded: filed on camera in scene 2) | `index.html` |
 
 `npm run demo -- serve coffee` serves the main checkout at http://localhost:4321. It pulls `main` every 3 seconds and reloads the page, so each merge shows up by itself.
 
@@ -80,98 +80,88 @@ npm run demo -- reset
 
 This cancels leftover demo issues, so alto closes their panes. It also closes open PRs, removes worktrees and branches, force-pushes `main` back to `demo-seed` and seeds fresh issues. If the seed in `scripts/demo/<site>` changed, it's committed as the new `demo-seed` first.
 
-- In a spare Rex tab: `npm run demo -- serve coffee`
-- In alto's tab, split right and run `terminal-browser open http://localhost:4321`. alto stays on the left, the page on the right
+- In a spare Rex tab: `npm run demo -- serve` (both demos: the site on :4321, Lull in the **Alto Demo** simulator)
+- In alto's tab, split right and run `terminal-browser open http://localhost:4321`
+- Lay out the main screen: the terminal (alto left, the site right) on about two-thirds, the Simulator window on the rest. `scripts/record` captures the whole main screen, so both are in the shot
 - Close stray tabs in Rex; Do Not Disturb on; hide the menu bar clock
-- Font size up 2 steps; window around 1600×1000 so a split stays readable
-- `r` in alto to refresh; check the demo issues show
+- Font size up 2 steps so a split stays readable
+- `r` in alto to refresh; check both projects' issues show under Todo
 
-Seeded Kettle & Comet issues (newest first in Todo, which is the order they appear):
+Seeded issues used on camera (Todo; Backlog issues aren't used):
 
-| Issue | Status | Scene |
+| Project | Issue | Scene |
 |---|---|---|
-| Fix Night Shift showing the wrong bag | Todo | 1, 5, 6 |
-| Fix the 1kg plan showing the Duo price | Todo | 2, 6 |
-| Fix the squashed logo | Todo | 2, 6 |
-| Show the next roast date in the hero | Todo | 2, 6 |
-| Show the price per bag under the total | Todo | 2, 6 |
-| Add a newsletter signup above the footer | Todo | 4 |
-| Add gift subscriptions | Backlog | 4 |
-| Translate the site to Spanish | Backlog | |
+| Kettle & Comet | Fix Night Shift showing the wrong bag | 1, 4 |
+| Kettle & Comet | Fix the 1kg plan showing the Duo price | 3, 5 |
+| Kettle & Comet | Fix the squashed logo | 3, 5 |
+| Lull | Fix times gaining an extra hour | 3, 5 |
+| Lull | Fix the chart highlighting the wrong day | 3, 5 |
+| Lull | Fix the app list showing least-used apps first | 3, 5 |
+| Kettle & Comet | Subscribe link goes nowhere (not seeded: filed in scene 2) | 2, 5 |
+
+The features (next roast date, price per bag, newsletter, pickups, daily average, bedtime reminder) stay in Todo as background. Add them to scene 3's marks for a bigger fan-out.
 
 ## Script (~4 min)
 
 Each scene lists what to press, then what to say. Times are cumulative.
 
-### 0. Open: what alto is (0:00-0:25)
+### 0. Open: two products, both broken (0:00-0:25)
 
-Issues tab (1), page on the right. Click the dark roast dot: the wrong bag shows.
+Issues tab (1). Click the dark roast dot on the site: the wrong bag shows. In the simulator, point at Instagram's 1h 45m and the first bar in ink.
 
-> This is alto, a command center for running Claude Code agents on Linear issues. Linear is the source of truth: these are my issues, grouped by status. On the right is the site, and it has bugs: the logo's squashed, and the dark roast shows the wrong bag.
+> This is alto, a command center for running Claude Code agents on Linear issues. I have two products: a coffee site and an iPhone app, and both have bugs. The dark roast shows the wrong bag, and the app adds an hour to every time and highlights the wrong day.
 
-### 1. Run a task (0:25-0:55)
+### 1. Press enter on a task (0:25-0:55)
 
 `enter` on **Fix Night Shift showing the wrong bag**. The tab opens in the Kettle & Comet session, the worktree checks out and Claude starts. Let it run for 5 seconds, then `ctrl+0` back to alto.
 
 > Enter launches an agent. alto moves the issue to In Progress, makes a git worktree on the issue's branch, and opens Claude in a new tab with the issue as its prompt.
 
-### 2. Fan out (0:55-1:25)
+### 2. Create a task (0:55-1:30)
 
-`b` on the other two bugs and the two features above the newsletter. `3` for Sessions: five agents, all under Kettle & Comet, each showing what it's doing.
+Click **Subscribe** in the site's header: nothing happens. `n`, type `@Kettle` and pick **Kettle & Comet**, then: `the subscribe button in the header doesn't go anywhere`. `tab` so it shows auto-start, then `enter`. Wait for the new issue to appear and start.
 
-> b starts one without leaving alto. Four more agents, two bugs and two features, all running at once. Sessions organize themselves by project, and each pane shows what its agent is doing.
+> That Subscribe button is dead. n is quick capture: I write a rough note, pick the project with @, and Claude files it as a proper Linear issue with a title, description and label. Tab starts an agent on it as soon as it exists.
 
-### 3. Spot a bug, file it, start it (1:25-2:00)
+### 3. Mark several, launch in the background (1:30-2:10)
 
-Click **Subscribe** on the page: nothing happens. `1`, then `n`. Type `@Kettle` and pick **Kettle & Comet**, then: `the subscribe button in the header doesn't go anywhere`. `tab` so it shows auto-start, then `enter`. Wait for the new issue to appear and start.
+`x` on the three Lull bugs and on **Fix the 1kg plan showing the Duo price** and **Fix the squashed logo**: five marks across both projects. `b`: alto launches them one by one and stays in front. Then `3` for Sessions: two sessions, **Kettle & Comet** and **Lull**, seven agents, each showing what it's doing.
 
-> That Subscribe button is dead. n is quick capture: I write a rough note, pick the project with @, and Claude files it as a proper Linear issue with a title, description and label. Tab tells alto to start an agent on it as soon as it exists. That's six.
+> x marks issues, from any project. b launches them all in the background, so I never leave alto. Sessions sort themselves by project: the site's agents in one, the app's in the other, seven agents across two codebases at once.
 
-### 4. Triage (2:00-2:20)
-
-`s` on **Add a newsletter signup above the footer**, pick Backlog. `2` for Backlog to show it there. `P` on **Add gift subscriptions** to show the project picker, then `esc` (moving it out of the demo projects would hide it in Demo mode).
-
-> Triage happens here too. s changes status, P moves an issue to another project, and Linear updates right away.
-
-### 5. PR ready (2:20-2:50)
+### 4. A finished task with its PR (2:10-2:45)
 
 `1`, then `enter` on **Fix Night Shift showing the wrong bag** to focus its agent. When it opens the PR, Linear's review page opens in a terminal-browser split beside it, without taking focus. Scroll the diff a little.
 
-> When an agent opens its PR, alto opens the review in Linear, right beside the agent, in a browser inside the terminal. I can read the diff and tell the agent what to change without switching apps.
+> When an agent opens its PR, alto opens the review in Linear, right beside the agent, in a browser inside the terminal. I read the diff and tell the agent what to change, without switching apps.
 
 If the PR isn't up yet, cut here and resume when it is.
 
-### 6. Merge, and the page gets fixed (2:50-3:30)
+### 5. Merge, and both products get fixed (2:45-3:30)
 
-In the agent pane: `cmd+shift+m`, `y`. Within about 10 seconds the issue goes Done and the tab closes. `ctrl+0`: the dark roast shows Night Shift. Then merge the rest as their PRs land (cut between them): the logo rounds out, the 1kg price reads $60, the next roast date and the price per bag appear, and Subscribe scrolls to pricing.
+In the agent pane: `cmd+shift+m`, `y`. Within about 10 seconds the issue goes Done and the tab closes. `ctrl+0`: the dark roast shows Night Shift. Then merge the rest as their PRs land (cut between them), alternating projects: the simulator rebuilds and Instagram reads 45m, the logo rounds out, today's bar takes the ink, the 1kg price reads $60, the app list puts Safari first, and Subscribe scrolls to pricing.
 
-> Cmd-shift-M merges the PR from the agent's pane. Linear marks the issue Done, and alto closes the agent and its tab by itself. Six agents, six PRs, and the site is fixed and a little better. Nothing to tidy up.
+> Cmd-shift-M merges the PR from the agent's pane. Linear marks the issue Done, and alto closes the agent and its tab by itself. Each merge shows up on its own, on the site and in the app. Seven agents, seven PRs, two products fixed.
 
-### 7. Stats (3:30-3:55)
+### 6. Stats and close (3:30-4:00)
 
-`6` for Stats. `→` to 30 days. `m` through issues, PRs, tokens and agent time; `s` to switch the table to by-project.
+`6` for Stats, `→` to 30 days, `s` to switch the table to by-project. Then `4` for Today: everything under Done.
 
-> Stats shows what all this adds up to: issues done, PRs merged, tokens and agent time, by project and by issue, read from Claude Code's own transcripts.
-
-### 8. Close (3:55-4:10)
-
-`4` for Today: everything under Done. Scroll the page.
-
-> That's alto: pick issues, hand them to agents, review and merge, and let it clean up after itself.
+> Stats shows what this adds up to: issues done, PRs merged, tokens and agent time, by project. That's alto: pick issues, hand them to agents, review and merge, and let it clean up after itself.
 
 ## Short cut (~60s)
 
-Same footage, silent, one caption per shot. Speed up the waits (agents working, PRs landing) 4-8×.
+Same footage, silent, one caption per shot. Speed up the waits (agents working, PRs landing, the simulator rebuilding) 4-8×.
 
 | Shot | Footage | Caption |
 |---|---|---|
-| 1 | Scene 0: the issues and the wrong bag | Linear issues in, a site to fix |
+| 1 | Scene 0: the site and the app, both broken | Two products, a list of bugs |
 | 2 | Scene 1: `enter` on the wrong-bag bug | Enter starts an agent on an issue |
-| 3 | Scene 2: `b` × 4, then Sessions | Five agents at once |
-| 4 | Scene 3: dead Subscribe → `n` | Spot a bug, file it, start it |
-| 5 | Scene 5: PR review beside the agent | Review the PR beside the agent |
-| 6 | Scene 6: merges, the site gets fixed (time-lapse) | Merge, and the session closes itself |
-| 7 | The fixed page | alto |
+| 3 | Scene 2: dead Subscribe → `n` | Spot a bug, file it, start it |
+| 4 | Scene 3: `x` × 5, `b`, then Sessions | Seven agents, two codebases |
+| 5 | Scene 4: PR review beside the agent | Review the PR beside the agent |
+| 6 | Scene 5: merges, site and app get fixed (time-lapse) | Merge, and the session closes itself |
+| 7 | The fixed site and app | alto |
 
 ## Recording and editing
 
@@ -185,7 +175,7 @@ scripts/autozoom take1.mov            # → take1.zoomed.mp4
 
 - **Badges replace most captions.** They already show `enter`, `b` and `⌘⇧M`, so short-cut captions only need to say why (the table above)
 - **Background changes don't move the camera.** With a key log, only changes right after a keypress count. Agents streaming output and the page reloading after a merge stay at full window, which is the framing you want for the page filling in
-- **Mouse clicks aren't logged.** Clicking Subscribe in scene 3 won't zoom; the `n` after it will
+- **Mouse clicks aren't logged.** Clicking Subscribe in scene 2 won't zoom; the `n` after it will
 - If the page split pulls the zoom away from alto, rerun with `--ignore x,y,w,h` over the split
 
 Then cut the zoomed takes with ffmpeg:
@@ -205,4 +195,4 @@ Captions and the voiceover are easiest in iMovie.
 
 ## Cut list if running long
 
-Drop in this order: the `P` half of scene 4, Today in scene 8.
+Drop in this order: Stats in scene 6, then merges past the first one per project in scene 5 (show the rest fixed in the closing shot).
