@@ -48,7 +48,7 @@ Decided in a prototype round (SIDE-206):
 npm run demo -- setup
 ```
 
-This creates `~/Projects/personal/alto-demo` and its private GitHub repo, tagged `demo-seed`. It also creates the Linear project `Alto Demo` in `SIDE`, adds a `Demo` session row to `config.json` and seeds the issues. Then:
+This creates `~/Projects/personal/alto-demo` and its private GitHub repo, tagged `demo-seed`. It also creates the Linear project `Alto Demo` in the `ALT` team (Alto Demo), adds a `Demo` session row to `config.json` and seeds the issues. Then:
 
 - Linear → Settings → Integrations → GitHub: check the integration can see `alto-demo`. Without it, PRs don't link to issues and auto-open review doesn't fire
 - Settings tab (7): **Open PRs in** Terminal browser, **Auto-open review** on, **Browser splits** Beside agent, **Auto-fix conflicts** on (in case two agents both touch `index.html` or `style.css`), **Demo mode** on (hides every project but Demo; Stats still shows them all)
@@ -56,7 +56,7 @@ This creates `~/Projects/personal/alto-demo` and its private GitHub repo, tagged
 
 `npm run demo -- teardown` cancels the demo issues and removes the config row. The repo and the Linear project stay.
 
-Each setup or reset seeds 8 new issues in `SIDE` and cancels the old ones. To keep them out of `SIDE`, run with `DEMO_TEAM=<key>` for a throwaway team.
+Each setup or reset seeds 8 new issues in `ALT` and cancels the old ones. `DEMO_TEAM=<key>` uses another team.
 
 ## Before each take
 

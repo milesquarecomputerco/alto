@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execa } from "execa";
-import { type Config, expandHome, projectFor, STATE_DIR } from "./config.ts";
+import { type Config, expandHome, otherHome, projectFor, STATE_DIR } from "./config.ts";
 import { fetchIssueDetail, type Issue, type IssueDetail, isFinished, markInProgress } from "./linear.ts";
 import { prompt, promptTemplate } from "./prompts.ts";
 import * as rex from "./rex.ts";
@@ -92,7 +92,9 @@ async function openAgentPane(issue: Issue, sessionLabel: string, repo: string, c
   }
   await rex.renameBlock(target.sessionId, target.blockId, issue.identifier).catch(() => {});
   // cd first: a reused fresh-session shell starts in the repo root, not the worktree.
-  await rex.runInBlock(target.sessionId, target.blockId, `${before ? `${before} && ` : ""}cd ${shellQuote(cwd)} && ${command}`);
+  // Rex starts panes with the account's HOME; under a throwaway one, the agent gets alto's.
+  const env = otherHome ? `export HOME=${shellQuote(otherHome)} && ` : "";
+  await rex.runInBlock(target.sessionId, target.blockId, `${env}${before ? `${before} && ` : ""}cd ${shellQuote(cwd)} && ${command}`);
 
   let warning: string | undefined;
   if (focus) await rex.jumpTo(target.sessionId, target.windowId, target.blockId).catch((e: Error) => (warning = e.message));

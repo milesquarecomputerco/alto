@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, userInfo } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Ajv } from "ajv";
@@ -87,6 +87,8 @@ export type ConfigFile = Partial<Config> & {
 };
 
 const home = homedir();
+/** HOME when alto runs under a throwaway one (scripts/clean-room), else undefined. */
+export const otherHome = home !== userInfo().homedir ? home : undefined;
 export const CONFIG_PATH = join(process.env.XDG_CONFIG_HOME ?? join(home, ".config"), "alto", "config.json");
 export const STATE_DIR = join(process.env.XDG_STATE_HOME ?? join(home, ".local", "state"), "alto");
 

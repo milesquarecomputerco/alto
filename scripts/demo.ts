@@ -6,7 +6,7 @@
 //   npm run demo -- site <dir>  write the seed site to <dir>, to check design changes without a reset
 //   npm run demo -- teardown   cancel demo issues and drop the config row (repo and project are kept)
 //
-// Env: DEMO_TEAM (default SIDE), DEMO_REPO (default ~/Projects/personal/alto-demo).
+// Env: DEMO_TEAM (default ALT), DEMO_REPO (default ~/Projects/personal/alto-demo).
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
@@ -17,7 +17,7 @@ import { CONFIG_PATH, expandHome } from "../src/config.ts";
 const envFile = join(dirname(CONFIG_PATH), ".env");
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 
-const TEAM = process.env.DEMO_TEAM ?? "SIDE";
+const TEAM = process.env.DEMO_TEAM ?? "ALT";
 const PROJECT = "Alto Demo";
 const SESSION = "Demo";
 const REPO_CONFIG = process.env.DEMO_REPO ?? "~/Projects/personal/alto-demo";

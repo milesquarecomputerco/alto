@@ -8,13 +8,15 @@ import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { execa, execaSync } from "execa";
+import { otherHome } from "./config.ts";
 import type { SetupData } from "./init.ts";
 import { sortStates, type IssueCandidate, type IssueDetail, type IssueDraft, type IssueEvent, type Issue, type IssueState } from "./linear.ts";
 
 const SERVER = new URL("https://mcp.linear.app/mcp");
 const PORT = 8787;
 const REDIRECT = `http://localhost:${PORT}/callback`;
-const KEYCHAIN = ["-a", "alto", "-s", "alto-linear-mcp"];
+// Under a throwaway HOME the Keychain is still the account's, so the login gets its own item.
+const KEYCHAIN = ["-a", otherHome ? `alto:${otherHome}` : "alto", "-s", "alto-linear-mcp"];
 
 // ── Credentials (macOS Keychain) ─────────────────────────────────────────────
 

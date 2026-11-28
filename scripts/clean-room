@@ -1,0 +1,47 @@
+#!/bin/sh
+# Run alto as a new user: a throwaway HOME with no alto config, agent-kit, Claude setup, Rex keys or repos.
+#   scripts/clean-room          open a shell in the clean room (creates it on first run)
+#   scripts/clean-room reset    wipe it, then open a fresh one
+#   scripts/clean-room rm       wipe it
+# See docs/clean-room.md.
+set -eu
+
+real=$HOME
+room=${ALTO_CLEAN_ROOM:-$real/.alto-clean-room}
+repo=$(cd "$(dirname "$0")/.." && pwd)
+
+wipe() {
+  # alto keeps the clean room's Linear login under its own Keychain account (src/linear-mcp.ts).
+  security delete-generic-password -a "alto:$room" -s alto-linear-mcp >/dev/null 2>&1 || true
+  rm -rf "$room"
+  echo "Wiped $room"
+}
+
+create() {
+  mkdir -p "$room/Library" "$room/.config" "$room/Projects"
+  # The account's Keychain: Claude Code and gh stay signed in.
+  ln -s "$real/Library/Keychains" "$room/Library/Keychains"
+  # Tools a new alto user already has set up.
+  for f in .gitconfig .gitignore_global .ssh .config/gh; do
+    [ -e "$real/$f" ] && ln -s "$real/$f" "$room/$f"
+  done
+  # Skip Claude Code's own first-run screens; its CLAUDE.md, skills and plugins stay empty.
+  echo '{ "hasCompletedOnboarding": true }' >"$room/.claude.json"
+  cat >"$room/.zshrc" <<EOF
+PROMPT='%F{yellow}(clean room)%f %~ %# '
+export PATH="$repo/bin:\$PATH"
+EOF
+  echo "Created $room"
+}
+
+case ${1:-} in
+  rm) wipe; exit ;;
+  reset) wipe ;;
+  "") ;;
+  *) echo "Usage: scripts/clean-room [reset|rm]" >&2; exit 1 ;;
+esac
+
+[ -d "$room" ] || create
+echo "alto here is $repo/bin/alto. exit to leave."
+cd "$room"
+exec env -u XDG_CONFIG_HOME -u XDG_STATE_HOME -u LINEAR_API_KEY -u CLAUDE_CONFIG_DIR HOME="$room" zsh -i
