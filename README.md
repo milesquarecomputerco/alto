@@ -30,7 +30,7 @@ A command center for [Rex](https://www.superlogical.com/updates/public-testing-b
 ## Quickstart
 
 ```sh
-git clone https://github.com/ajwaxman/alto.git && cd alto
+git clone https://github.com/milesquarecomputerco/alto.git && cd alto
 npm install
 ln -s "$PWD/bin/alto" ~/.local/bin/alto   # any folder on your PATH
 alto init
