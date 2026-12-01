@@ -1522,7 +1522,7 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
                 ? `${todaySummary(dRows)} · enter launch · i details · o open · ←→ brief`
                 : "Loading…"
             : tab === "sessions"
-            ? `${sessionFilter ?? `${tree.length} sessions`} · enter jump · ←→ session · s group · c Claude only · i details · x close · z pause · ? keys`
+            ? `${sessionFilter ?? `${shownTree.length} sessions`} · enter jump · ←→ session · s group · c Claude only · i details · x close · z pause · ? keys`
             : loading
               ? "Loading Linear…"
               : marked.size
