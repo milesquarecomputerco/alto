@@ -43,11 +43,14 @@ Linear personal API keys can be restricted to the **Create issues** permission a
 - New team, e.g. **Alto Feedback**, with Triage on. Issues land there; good ones move to SIDE / Alto
 - A personal key with only Create issues, scoped to that team. Leaked, it can only add issues to that one team. Revoke and rotate in Linear
 - Issues show me as creator (it's my key). An OAuth app acting as itself would show "alto" instead, but needs more setup; not worth it yet
-- **Unverified:** whether Create issues alone allows `fileUpload` (images) and reading the team's states/labels. If not, hardcode team and state IDs in the service's env, and test upload with that key before building the rest
+- **Verified (SIDE-291):** team **Alto Feedback** (`FEED`, ID `f43e28b4-42fe-47f7-89b3-89a4542497ca`), Triage on. With the Create-issues key:
+  - `fileUpload` works, so images go through the same key. The signed upload URL expires in 60s and only accepts the declared size
+  - `issueCreate` works, and with no `stateId` the issue lands in Triage. Issues are unassigned, creator is me
+  - Reads fail (`Invalid scope: read required`), so the service can't look up the team. The team ID goes in env; no state ID needed
 
 ### Service
 
-Two route handlers in **adam-portfolio** (Next.js on Vercel, already hosts the `/alto` landing page), under `app/api/alto/feedback/`. No new project or deploy pipeline; the key is one more env var there (`ALTO_FEEDBACK_LINEAR_KEY`, plus team and state IDs).
+Two route handlers in **adam-portfolio** (Next.js on Vercel, already hosts the `/alto` landing page), under `app/api/alto/feedback/`. No new project or deploy pipeline; the key is one more env var there (`ALTO_FEEDBACK_LINEAR_KEY`, Production only, plus `ALTO_FEEDBACK_TEAM_ID`).
 
 1. `POST /upload` `{ name, type, size }` → calls Linear `fileUpload`, returns `{ uploadUrl, headers, assetUrl }`. alto PUTs the file straight to Linear's storage, so images skip the function's request-size limit. Images only, ≤10 MB, ≤4 per note
 2. `POST /issue` `{ title, description, context }` → `issueCreate` in the feedback team. Title ≤ 120 chars, description ≤ 10 KB; image links must be Linear asset URLs from step 1
@@ -76,7 +79,7 @@ The endpoint is public and alto is open source, so any shared secret in the clie
 
 ## Build plan
 
-1. **Me:** create the Alto Feedback team and a Create-issues key scoped to it; check whether `fileUpload` works with that key (XS)
+1. ~~**Me:** create the Alto Feedback team and a Create-issues key scoped to it; check whether `fileUpload` works with that key (XS)~~ Done (SIDE-291)
 2. `f` → feedback, sub-issues-only → `F`; feedback modal (title, locked target, context line); `feedback` config (S)
 3. `captureIssues` option to force team/project and append context (S)
 4. adam-portfolio `app/api/alto/feedback/`: `/upload`, `/issue`, caps, kill switch, rate limit (M; SIDE / Personal Website)
