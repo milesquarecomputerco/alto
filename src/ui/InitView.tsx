@@ -4,7 +4,7 @@ import { readFileSync, statSync } from "node:fs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { type Check, runChecks } from "../checks.ts";
-import { AGENTS, CONFIG_PATH, configuredAgentCommand, expandHome, findBin, type LinearStyle, loadConfig, type ProjectConfig, projectFor, saveConfig } from "../config.ts";
+import { AGENTS, CONFIG_PATH, configuredAgentCommand, EXPERIMENTAL_AGENT_NOTE, expandHome, findBin, type LinearStyle, loadConfig, type ProjectConfig, projectFor, saveConfig } from "../config.ts";
 import {
   browseAll, cloneRepo, cloneTarget, completePath, detectAgents, fetchSetupData, findRepos, installRexKeys, isActive, linearConnected, type LocalRepo, type Pick,
   isRepo, pickKey, pickLabel, preselectAgent, recommend, rexKeysInstalled, saveApiKey, type SetupData, spotlightRepos, suggestRepo, tildify, toProject,
@@ -30,7 +30,7 @@ const STEPS = {
   connect: ["Connect Linear", "API key or browser sign-in"],
   pick: ["Choose projects", "suggested from issues assigned to you"],
   repos: ["Point each at its repo", "found from your PRs and code folders"],
-  agent: ["Choose your agent", "preselected from what's installed"],
+  agent: ["Choose your agent", "Claude Code; others experimental"],
   style: ["Linear workflow", "alto's rules, your own, or none"],
   keys: ["Rex shortcuts", "jump back to alto from any tab"],
   first: ["Start your first agent", ""],
@@ -755,8 +755,8 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
 
   if (step === "agent") {
     const options = [
-      ...agents.map((a) => ({ label: a.label, note: a.path ? tildify(a.path) : `${a.bin} isn't on your PATH`, installed: !!a.path })),
-      ...(customAgent ? [{ label: "Custom (from config.json)", note: customAgent, installed: true }] : []),
+      ...agents.map((a) => ({ label: a.label, note: a.path ? tildify(a.path) : `${a.bin} isn't on your PATH`, installed: !!a.path, experimental: a.experimental })),
+      ...(customAgent ? [{ label: "Custom (from config.json)", note: customAgent, installed: true, experimental: true }] : []),
     ];
     const picked = agents[agent];
     return (
@@ -764,7 +764,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
         {title}
         <Text bold>Which agent should work on your issues?</Text>
         <Text dimColor>
-          alto opens it in a new tab with the issue as its prompt. {agents.some((a) => a.path) ? "Preselected from the agent CLIs on your PATH." : "No agent CLI found on your PATH; install one before launching issues."}
+          alto opens it in a new tab with the issue as its prompt.
         </Text>
         <Box flexDirection="column" marginTop={1}>
           {options.map((r, i) => {
@@ -776,6 +776,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
                   <Text bold={on} color={on ? accent : r.installed ? undefined : "gray"}>
                     {r.label}
                   </Text>
+                  {r.experimental && <Text color="gray"> experimental</Text>}
                 </Box>
                 <Box width={15}>
                   <Text color={r.installed ? "green" : "gray"}>{r.installed ? "installed" : "not installed"}</Text>
@@ -788,7 +789,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
         <Box flexDirection="column" marginTop={1}>
           <Text dimColor>Runs: {agentCommand}</Text>
           {picked && !picked.path && <Text color="yellow">{picked.bin} isn't installed yet</Text>}
-          {picked?.bin !== "claude" && <Text dimColor>Resume and pane status work with Claude Code only</Text>}
+          {picked?.bin !== "claude" && <Text dimColor>{EXPERIMENTAL_AGENT_NOTE}</Text>}
         </Box>
         {status}
         <Hint>↑↓ choose · enter next · esc back · change it later in Settings</Hint>

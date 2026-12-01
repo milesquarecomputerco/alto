@@ -1,5 +1,5 @@
 import { Box, Text } from "ink";
-import { AGENTS, type Config, findBin, type PrTarget, type ProjectConfig } from "../config.ts";
+import { AGENTS, type Config, EXPERIMENTAL_AGENT_NOTE, findBin, type PrTarget, type ProjectConfig } from "../config.ts";
 import { accent, selectedBg } from "./theme.tsx";
 
 export const PR_TARGETS: { id: PrTarget; label: string }[] = [
@@ -34,7 +34,7 @@ export function settingsRows(config: Config): SettingRow[] {
   const preset = AGENTS[agent];
   const agentHelp: SettingRow["help"] = [{ text: `Runs: ${config.agentCommand}` }];
   if (preset && !findBin(preset.bin)) agentHelp.push({ text: `${preset.bin} isn't on your PATH`, color: "yellow" });
-  if (preset?.bin !== "claude") agentHelp.push({ text: "Resume and pane status work with Claude Code only", color: "gray" });
+  if (preset?.bin !== "claude") agentHelp.push({ text: EXPERIMENTAL_AGENT_NOTE, color: "gray" });
   const pr = PR_TARGETS.findIndex((t) => t.id === config.prTarget);
   const prHelp: SettingRow["help"] = [{ text: PR_HELP[config.prTarget] ?? PR_HELP.github }];
   const missing = { text: "terminal-browser isn't installed (brew install terminal-browser)", color: "yellow" };

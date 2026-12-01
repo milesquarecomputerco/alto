@@ -36,13 +36,19 @@ export type PrTarget = "github" | "linear" | "terminal";
  */
 export type LinearStyle = "alto" | "none" | { file: string };
 
-/** Agent presets for the Settings tab; each fills `agentCommand`. Only Claude gets pinned session IDs (resume) and pane status. */
+/**
+ * Agent presets for setup and the Settings tab; each fills `agentCommand`. Claude Code is the supported one (SIDE-271):
+ * the others are experimental, since capture, brief and logs still run `claude -p`, and only Claude panes get status, resume (pinned session IDs), `C` and Stats.
+ */
 export const AGENTS = [
-  { label: "Claude Code", bin: "claude", command: "claude {prompt}" },
-  { label: "Codex", bin: "codex", command: "codex {prompt}" },
-  { label: "Pi", bin: "pi", command: "pi {prompt}" },
-  { label: "OpenCode", bin: "opencode", command: "opencode --prompt {prompt}" },
+  { label: "Claude Code", bin: "claude", command: "claude {prompt}", experimental: false },
+  { label: "Codex", bin: "codex", command: "codex {prompt}", experimental: true },
+  { label: "Pi", bin: "pi", command: "pi {prompt}", experimental: true },
+  { label: "OpenCode", bin: "opencode", command: "opencode --prompt {prompt}", experimental: true },
 ] as const;
+
+/** Shown when an experimental agent is picked. */
+export const EXPERIMENTAL_AGENT_NOTE = "Experimental: no pane status, resume, C or Stats";
 
 export type Config = {
   projects: ProjectConfig[];

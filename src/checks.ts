@@ -29,11 +29,12 @@ async function rex(): Promise<Check> {
   return { name, ok: true, required: true, detail: "answering" };
 }
 
-async function version(name: string, cmd: string, args: string[], fix: string): Promise<Check> {
+/** `why`: appended to the detail when it's missing. */
+async function version(name: string, cmd: string, args: string[], fix: string, why?: string): Promise<Check> {
   const r = await run(cmd, args);
   return r.exitCode === 0
     ? { name, ok: true, required: true, detail: r.stdout.split("\n")[0]!.trim() }
-    : { name, ok: false, required: true, detail: `${cmd} isn't on your PATH`, fix };
+    : { name, ok: false, required: true, detail: `${cmd} isn't on your PATH${why ? `: ${why}` : ""}`, fix };
 }
 
 async function gh(): Promise<Check> {
@@ -53,7 +54,7 @@ function node(): Check {
 export async function runChecks(): Promise<Check[]> {
   return Promise.all([
     rex(),
-    version("Claude Code", "claude", ["--version"], "curl -fsSL https://claude.ai/install.sh | bash"),
+    version("Claude Code", "claude", ["--version"], "curl -fsSL https://claude.ai/install.sh | bash", "needed for agents, capture, the brief and logs"),
     version("git", "git", ["--version"], "xcode-select --install"),
     gh(),
     Promise.resolve(node()),

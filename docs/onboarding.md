@@ -22,6 +22,8 @@ A repo it can't find: type a path (`tab` completes), or `c` to clone the one its
 
 ![Path completed](onboarding/guided/3c-repos-completed.png)
 
+Claude Code is the supported agent; the others are marked experimental (recaptured at SIDE-271).
+
 ![Choose your agent](onboarding/guided/4-agent.png)
 
 ![Rex shortcuts](onboarding/guided/5-keys.png)
@@ -103,7 +105,7 @@ Repo and Rex session for each pick, suggested from `~/Projects`.
 
 ## 4. Agent
 
-Agent presets, each marked installed (✓, with its path) or not. Preselects the configured one, else the first installed (Claude Code first). A custom `agentCommand` already in config.json gets its own row. Captured later, at SIDE-248, with Claude Code and OpenCode on PATH.
+Agent presets, each marked installed (with its path) or not. Claude Code is the supported agent; the others are marked experimental (SIDE-271). Preselects the configured one, else Claude Code. A custom `agentCommand` already in config.json gets its own row. Recaptured at SIDE-271 with Codex picked, Claude Code and OpenCode on PATH.
 
 ![Agent](onboarding/10a-agent.png)
 

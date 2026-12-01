@@ -315,10 +315,10 @@ export type DetectedAgent = (typeof AGENTS)[number] & { /** Full path when it's 
 /** Every agent preset, with where its CLI is installed. */
 export const detectAgents = (): DetectedAgent[] => AGENTS.map((a) => ({ ...a, path: findBin(a.bin) }));
 
-/** The preset to preselect: the configured one; else the first installed (Claude Code first); else Claude Code. -1 for a custom command. */
+/** The preset to preselect: the configured one, else Claude Code (the others are experimental). -1 for a custom command. */
 export function preselectAgent(agents: DetectedAgent[], current?: string): number {
   if (current) return agents.findIndex((a) => a.command === current);
-  return Math.max(0, agents.findIndex((a) => a.path));
+  return Math.max(0, agents.findIndex((a) => !a.experimental));
 }
 
 // ── Rex keys ─────────────────────────────────────────────────────────────────

@@ -2,7 +2,7 @@
   "name": "alto",
   "version": "0.1.0",
   "private": true,
-  "description": "Linear-driven command center for Rex",
+  "description": "Linear-driven command center for Rex and Claude Code",
   "type": "module",
   "bin": {
     "alto": "bin/alto"
