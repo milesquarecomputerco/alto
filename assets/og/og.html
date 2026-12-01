@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>alto OG image</title>
+<!-- Source for og.png (1200×630). Re-render: see assets/og/README.md -->
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Inter:opsz,wght@14..32,400;14..32,600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    /* src/ui/theme.tsx */
+    --accent: #7aa2f7;
+    --sel: #2a3142;
+    --inprog: #f0bf00;
+    --todo: #a6a6a6;
+    /* ANSI colors as a One Dark-ish terminal draws them */
+    --yellow: #e5c07b;
+    --magenta: #c678dd;
+    --bg: #0d1017;
+    --fg: #d7dae0;
+    --dim: #5c6370;
+    --gray: #8b929e;
+    --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+    --sans: "Inter", -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1200px; height: 630px; overflow: hidden; background: var(--bg); -webkit-font-smoothing: antialiased; }
+  .og { position: relative; width: 1200px; height: 630px; overflow: hidden; background: var(--bg); color: var(--fg); font-family: var(--mono); font-size: 26px; line-height: 44px; padding: 44px 56px; }
+  .hdr { display: flex; justify-content: space-between; margin-bottom: 28px; }
+  .tab { color: var(--dim); margin-right: 28px; }
+  .tab .n { margin-right: 10px; }
+  .tab.on { color: var(--fg); font-weight: 700; }
+  .tab.on .n { background: var(--accent); color: var(--bg); padding: 0 7px; }
+  .grp { color: var(--gray); font-weight: 700; }
+  .grp + .row { margin-top: 2px; }
+  .row + .grp { margin-top: 20px; }
+  .grp .c { color: var(--dim); font-weight: 400; }
+  .row { display: grid; grid-template-columns: 30px 140px 1fr 250px; white-space: nowrap; }
+  .row.sel { background: var(--sel); margin: 0 -14px; padding: 0 14px; }
+  .id { color: var(--gray); }
+  .t { overflow: hidden; text-overflow: ellipsis; padding-right: 24px; }
+  .fade { position: absolute; inset: auto 0 0 0; height: 230px; background: linear-gradient(to bottom, rgba(13,16,23,0), rgba(13,16,23,.9) 50%, var(--bg)); }
+  .brand { position: absolute; left: 56px; right: 56px; bottom: 44px; display: flex; align-items: baseline; justify-content: space-between; font-family: var(--sans); }
+  .brand b { font-size: 64px; font-weight: 600; letter-spacing: -0.04em; line-height: 1; }
+  .brand span { font-size: 30px; color: var(--gray); letter-spacing: -0.01em; }
+</style>
+</head>
+<body>
+<div class="og">
+  <div class="hdr">
+    <div><span class="tab on"><span class="n">1</span>Issues</span><span class="tab"><span class="n">2</span>Sessions</span><span class="tab"><span class="n">3</span>Today</span></div>
+    <div><span style="color:var(--yellow)">● 2 working</span>&nbsp;&nbsp;&nbsp;<span style="color:var(--magenta)">◆ 1 needs input</span></div>
+  </div>
+
+  <div class="grp"><span style="color:var(--inprog)">◐</span> In Progress <span class="c">3</span></div>
+  <div class="row sel"><span style="color:var(--accent)">›</span><span class="id">NYC-9</span><span class="t">Automate artist and event dedup</span><span style="color:var(--yellow)">● working</span></div>
+  <div class="row"><span></span><span class="id">SIDE-1</span><span class="t">Add skills guide to personal site</span><span style="color:var(--magenta)">◆ needs input</span></div>
+  <div class="row"><span></span><span class="id">HAR-31</span><span class="t">Retry webhooks with backoff</span><span style="color:var(--accent)">◉ replied</span></div>
+
+  <div class="grp"><span style="color:var(--todo)">○</span> Todo <span class="c">6</span></div>
+  <div class="row"><span></span><span class="id">HAR-5</span><span class="t">Turn on early-access form</span><span style="color:var(--yellow)">● working</span></div>
+  <div class="row"><span></span><span class="id">NYC-14</span><span class="t">Build search API route</span><span></span></div>
+  <div class="row"><span></span><span class="id">SIDE-12</span><span class="t">Add weekly digest email</span><span></span></div>
+
+  <div class="fade"></div>
+  <div class="brand"><b>alto</b><span>A command center for Claude Code agents</span></div>
+</div>
+</body>
+</html>
