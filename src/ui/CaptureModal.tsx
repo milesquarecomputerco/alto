@@ -55,22 +55,29 @@ export function dropMention(d: Draft, at: number): Draft {
   return { text: head + gap + tail, caret: head.length + gap.length };
 }
 
-/** `start`: launch the new issues in the background once filed (`tab` flips it). `cursor`: highlighted row in the `@` menu. */
-export function CaptureModal({ draft, target, projects, cursor, start, width }: { draft: Draft; target: string | null; projects: string[]; cursor: number; start: boolean; width: number }) {
+/** Feedback about alto (`f`): where it's filed, locked, and the context sent with it. */
+export type FeedbackDraft = { target: string; context: [string, string][] };
+
+/**
+ * `start`: launch the new issues in the background once filed (`tab` flips it). `cursor`: highlighted row in the `@` menu.
+ * `feedback`: the Feedback variant, with its target locked and no `@` menu or start toggle.
+ */
+export function CaptureModal({ draft, target, projects, cursor, start, width, feedback }: { draft: Draft; target: string | null; projects: string[]; cursor: number; start: boolean; width: number; feedback?: FeedbackDraft }) {
   const { text, caret } = draft;
-  const mention = mentionAt(draft, projects);
+  const mention = feedback ? null : mentionAt(draft, projects);
+  const into = feedback?.target ?? target;
   return (
     <Box flexDirection="column" borderStyle="round" borderColor={accent} paddingX={1} width={width}>
       <Box>
         <Text bold color={accent}>
-          New issue
+          {feedback ? "Feedback" : "New issue"}
         </Text>
         <Box flexGrow={1} />
-        {target ? (
+        {into ? (
           <Text>
             <Text dimColor>in </Text>
             <Text bold color={accent}>
-              {target}
+              {into}
             </Text>
           </Text>
         ) : (
@@ -87,7 +94,11 @@ export function CaptureModal({ draft, target, projects, cursor, start, width }: 
         ) : (
           <Text>
             <Text inverse> </Text>
-            <Text dimColor>What needs doing? Type @ to file it in a project. Several things become several issues.</Text>
+            <Text dimColor>
+              {feedback
+                ? "What's wrong with alto, or what would make it better? Drag in screenshots."
+                : "What needs doing? Type @ to file it in a project. Several things become several issues."}
+            </Text>
           </Text>
         )}
         {mention && (
@@ -105,9 +116,17 @@ export function CaptureModal({ draft, target, projects, cursor, start, width }: 
           </Box>
         )}
       </Box>
-      <Text color={start ? "green" : "gray"}>{start ? "◉" : "○"} Start work once filed</Text>
+      {feedback ? (
+        <Text dimColor wrap="truncate-end">
+          Sent with: {feedback.context.map(([k, v]) => `${k} ${v}`).join(" · ")}
+        </Text>
+      ) : (
+        <Text color={start ? "green" : "gray"}>{start ? "◉" : "○"} Start work once filed</Text>
+      )}
       <Text dimColor>
-        {mention?.matches.length
+        {feedback
+          ? "enter send · esc cancel"
+          : mention?.matches.length
           ? "tab/enter pick · ↑↓ move · keep typing to filter"
           : `enter ${start ? "file + start" : "file"} · tab ${start ? "don't start" : "also start"} · @ project · esc cancel`}
       </Text>

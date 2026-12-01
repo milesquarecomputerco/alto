@@ -54,6 +54,10 @@
           "description": "Command that opens a worktree from Rex (cmd+shift+e), e.g. \"cursor\"; unset opens Finder",
           "type": "string"
         },
+        "feedback": {
+          "$ref": "#/definitions/FeedbackConfig",
+          "description": "`f` files feedback about alto into this team and project; unset, `f` says how to set it"
+        },
         "groupIcons": {
           "description": "Status icon before each group title (In Progress, Working…); false for a more minimal view",
           "type": "boolean"
@@ -95,7 +99,7 @@
           "type": "number"
         },
         "subIssuesOnly": {
-          "description": "Issues and Backlog start with sub-issues only: each parent swapped for its open sub-issues assigned to me (`f` flips it)",
+          "description": "Issues and Backlog start with sub-issues only: each parent swapped for its open sub-issues assigned to me (`F` flips it)",
           "type": "boolean"
         },
         "zoomBrowser": {
@@ -103,6 +107,24 @@
           "type": "boolean"
         }
       },
+      "type": "object"
+    },
+    "FeedbackConfig": {
+      "additionalProperties": false,
+      "description": "Where `f` files feedback about alto: always this team and project, whatever the note says.",
+      "properties": {
+        "project": {
+          "description": "Linear project name; omit to file in the team with no project",
+          "type": "string"
+        },
+        "team": {
+          "description": "Linear team key, e.g. \"SIDE\"",
+          "type": "string"
+        }
+      },
+      "required": [
+        "team"
+      ],
       "type": "object"
     },
     "LinearStyle": {

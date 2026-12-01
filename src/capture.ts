@@ -2,8 +2,9 @@ import { statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname } from "node:path";
-import { execa } from "execa";
-import { type Config, expandHome } from "./config.ts";
+import { fileURLToPath } from "node:url";
+import { execa, execaSync } from "execa";
+import { AGENTS, type Config, expandHome, type FeedbackConfig } from "./config.ts";
 import { createIssue, type IssueDraft, issueUuid, searchOpenIssues, uploadFile } from "./linear.ts";
 import { prompt, workflow } from "./prompts.ts";
 
@@ -108,11 +109,37 @@ function placeFiles(drafts: { description?: string }[], links: string[]) {
   if (rest.length && drafts[0]) drafts[0].description = [drafts[0].description, ...rest].filter(Boolean).join("\n\n");
 }
 
+let commit: string | undefined;
+/** alto's own short commit, read once. */
+function altoCommit() {
+  try {
+    commit ??= execaSync("git", ["-C", fileURLToPath(new URL("..", import.meta.url)), "rev-parse", "--short", "HEAD"]).stdout.trim();
+  } catch {
+    commit = "unknown";
+  }
+  return commit;
+}
+
+/** What a feedback note was written in: alto's commit, the tab, terminal size and agent. Shown in the modal and filed with the note. */
+export function feedbackContext(config: Config, tab: string, columns: number, rows: number): [string, string][] {
+  const agent = AGENTS.find((a) => a.command === config.agentCommand)?.label ?? config.agentCommand.split(" ")[0]!;
+  return [
+    ["alto", altoCommit()],
+    ["Tab", tab],
+    ["Terminal", `${columns}×${rows}`],
+    ["Agent", agent],
+  ];
+}
+
+/** `feedback`: file in this team/project whatever the model picks, with `context` in a collapsed section. */
+export type CaptureOptions = { feedback?: FeedbackConfig; context?: [string, string][] };
+
 /** `guidelines` files, less the one `linearStyle` already inlines into the workflow. */
 const extraGuidelines = ({ guidelines, linearStyle: s }: Config) =>
   typeof s === "object" ? guidelines.filter((f) => expandHome(f) !== expandHome(s.file)) : guidelines;
 
-export async function captureIssues(text: string, config: Config, projectSession: string | null): Promise<CaptureResult[]> {
+export async function captureIssues(text: string, config: Config, projectSession: string | null, opts: CaptureOptions = {}): Promise<CaptureResult[]> {
+  const { feedback, context } = opts;
   const files = findFiles(text);
   // Paths make the duplicate search miss.
   const term = files.reduceRight((t, f) => t.slice(0, f.start) + t.slice(f.end), text);
@@ -122,7 +149,8 @@ export async function captureIssues(text: string, config: Config, projectSession
     withUploads(text, files),
   ]);
   const list = candidates.map((c) => `- ${c.identifier} ${c.title} (${c.team}${c.project ? ` / ${c.project}` : ""})`).join("\n");
-  const items = await draft(PROMPT(note, guidelines, config, projectSession, list), config.captureModel);
+  const focus = feedback ? `${feedback.team}${feedback.project ? ` / ${feedback.project}` : ""}` : projectSession;
+  const items = await draft(PROMPT(note, guidelines, config, focus, list), config.captureModel);
   if (!items.length) throw new Error("Couldn't create issue: empty reply");
   // Validate everything first so a bad item doesn't leave earlier ones half-filed.
   for (const item of items) {
@@ -136,7 +164,19 @@ export async function captureIssues(text: string, config: Config, projectSession
   const unknown = named.filter((id) => !existing.get(id));
   if (unknown.length) throw new Error(`Couldn't create issue: no parent issue ${unknown.join(", ")}`);
 
-  placeFiles(items.filter((i) => !("duplicate" in i)) as { description?: string }[], links);
+  const drafts = items.filter((i): i is Exclude<Item, { duplicate: string }> => !("duplicate" in i));
+  // Feedback goes where config says; the model can't file it elsewhere.
+  if (feedback) {
+    for (const d of drafts) {
+      d.team = feedback.team;
+      d.project = feedback.project ?? null;
+    }
+  }
+  placeFiles(drafts, links);
+  if (context?.length) {
+    const section = `+++ Context\n\n${context.map(([k, v]) => `- ${k}: ${v}`).join("\n")}\n\n+++`;
+    for (const d of drafts) d.description = [d.description, section].filter(Boolean).join("\n\n");
+  }
 
   // In order, so a parent exists before its sub-issues. Linear UUIDs of created items, by index.
   const uuids: (string | undefined)[] = [];

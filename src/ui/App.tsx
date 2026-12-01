@@ -16,7 +16,7 @@ import { fetchPRs, mergePR, type PR, repoProjects, withPRs } from "../github.ts"
 import { scanUsage } from "../usage.ts";
 import { buildStats, type Metric, RANGES, rangeStart, type StatsInput, type StatsRange } from "../stats.ts";
 import { METRICS, type StatsGroup, StatsFooter, statsRows, StatsView } from "./StatsView.tsx";
-import { captureIssues } from "../capture.ts";
+import { captureIssues, feedbackContext } from "../capture.ts";
 import { type Brief, briefFacts, loadBrief, writeBrief } from "../brief.ts";
 import { BriefView, briefLines } from "./BriefView.tsx";
 import { detailMarkdown } from "./IssueDetail.ts";
@@ -32,7 +32,7 @@ import { type IssueOf, linearRows, pausedTreeRows, SESSIONS_BY, SessionsTree, ty
 import { accent, type AgentInfo, COMPACT_W } from "./theme.tsx";
 import { Header } from "./Header.tsx";
 import { KeysOverlay, keysMaxScroll } from "./KeysOverlay.tsx";
-import { CaptureModal, type Draft, dropMention, editDraft, emptyDraft, mentionAt } from "./CaptureModal.tsx";
+import { CaptureModal, type Draft, dropMention, editDraft, emptyDraft, type FeedbackDraft, mentionAt } from "./CaptureModal.tsx";
 import { BROWSER_SPLITS, PR_TARGETS, SettingsFooter, settingsRows, SettingsView } from "./SettingsView.tsx";
 import { briefCutoff, type TodayData, type TodayRow, todayRows, todaySummary, TodayView } from "./TodayView.tsx";
 
@@ -105,13 +105,15 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
   const [capturing, setCapturing] = useState(0);
   /** Quick capture launches the new issues in the background once created; `tab` flips it per note. */
   const [captureStart, setCaptureStart] = useState(config.captureAutoStart);
-  /** Last note that failed to file; `n` reopens it to retry. */
-  const [failedCapture, setFailedCapture] = useState<{ text: string; target: string | null; start: boolean } | null>(null);
+  /** The capture modal is the Feedback variant (`f`): locked target, this context sent with the note. */
+  const [feedback, setFeedback] = useState<FeedbackDraft | null>(null);
+  /** Last note that failed to file; `n` (or `f`, for feedback) reopens it to retry. */
+  const [failedCapture, setFailedCapture] = useState<{ text: string; target: string | null; start: boolean; feedback?: FeedbackDraft } | null>(null);
   /** Issue IDs whose sub-issues are shown. */
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   /** Paused issue IDs (state.json): their panes are closed and they sit in a Paused section until resumed. */
   const [paused, setPausedIds] = useState<Set<string>>(() => pausedIssues());
-  /** Issues and Backlog list my open sub-issues in place of their parents; f flips it. */
+  /** Issues and Backlog list my open sub-issues in place of their parents; F flips it. */
   const [subsOnly, setSubsOnly] = useState(config.subIssuesOnly);
   /** Paused sections start collapsed; Z shows them. */
   const [showPaused, setShowPaused] = useState(false);
@@ -384,11 +386,11 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
   // Display name per issue: the Rex session label from config ("Web App"), else Linear project or team.
   // Runs in the background: you can keep working, and several can be in flight.
   const capture = useCallback(
-    async (text: string, target: string | null, start: boolean) => {
+    async (text: string, target: string | null, start: boolean, fb?: FeedbackDraft) => {
       setCapturing((n) => n + 1);
-      say(`Creating issue: "${text}"…`, "cyan");
+      say(`${fb ? "Sending feedback" : "Creating issue"}: "${text}"…`, "cyan");
       try {
-        const rs = await captureIssues(text, config, target);
+        const rs = await captureIssues(text, config, target, fb && config.feedback ? { feedback: config.feedback, context: fb.context } : {});
         const created = rs.filter((r) => !r.duplicate);
         const dupes = rs.filter((r) => r.duplicate);
         // One issue: its title. Several: just the IDs, to fit the status line.
@@ -423,8 +425,8 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
           void refreshTree();
         }
       } catch (e) {
-        setFailedCapture({ text, target, start });
-        say(`${(e as Error).message} · n to retry`, "red");
+        setFailedCapture({ text, target, start, feedback: fb });
+        say(`${(e as Error).message} · ${fb ? "f" : "n"} to retry`, "red");
       } finally {
         setCapturing((n) => n - 1);
       }
@@ -1117,7 +1119,16 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
 
     if (mode === "capture") {
       if (key.escape) return (setNote(emptyDraft), setMode("normal"));
-      const mention = mentionAt(note, captureProjects);
+      if (feedback && key.return) {
+        const text = note.text.trim();
+        setNote(emptyDraft);
+        setMode("normal");
+        if (text) void capture(text, null, false, feedback);
+        return;
+      }
+      // Feedback's target is locked: no @ menu, start toggle or clearing it.
+      if (feedback && key.tab) return;
+      const mention = feedback ? null : mentionAt(note, captureProjects);
       if (mention?.matches.length) {
         const n = mention.matches.length;
         if (key.upArrow) return setMentionCursor((c) => (c + n - 1) % n);
@@ -1138,7 +1149,7 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
         return;
       }
       // Backspace at the very start clears the project back to auto.
-      if ((key.backspace || key.delete) && note.caret === 0 && captureTarget) return setCaptureTarget(null);
+      if ((key.backspace || key.delete) && note.caret === 0 && captureTarget && !feedback) return setCaptureTarget(null);
       const next = editDraft(note, input, key);
       if (next) {
         setNote(next);
@@ -1202,8 +1213,9 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
     if (input === "q") return exit();
     if (input === "?") return (setKeysScroll(0), setKeysQuery(""), setKeysTyping(false), setMode("keys"));
     if (input === "n") {
+      setFeedback(null);
       // After a failure, reopen the failed note as it was sent, once.
-      if (failedCapture) {
+      if (failedCapture && !failedCapture.feedback) {
         setNote({ text: failedCapture.text, caret: failedCapture.text.length });
         setCaptureStart(failedCapture.start);
         setCaptureTarget(failedCapture.target);
@@ -1213,6 +1225,18 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
         setCaptureTarget(project && captureProjects.includes(project) ? project : null);
       }
       setMentionCursor(0);
+      return setMode("capture");
+    }
+    if (input === "f") {
+      const fb = config.feedback;
+      if (!fb) return say(`Set "feedback": { "team", "project" } in ${CONFIG_PATH} to send feedback with f`, "yellow");
+      if (failedCapture?.feedback) {
+        setNote({ text: failedCapture.text, caret: failedCapture.text.length });
+        setFeedback(failedCapture.feedback);
+        setFailedCapture(null);
+      } else {
+        setFeedback({ target: fb.project ? `${fb.team} / ${fb.project}` : fb.team, context: feedbackContext(config, tab, columns, termRows) });
+      }
       return setMode("capture");
     }
     if (/^[1-7]$/.test(input)) return switchTab(TABS[Number(input) - 1]!);
@@ -1317,7 +1341,7 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
 
     if (input === "Z" && (tab === "issues" || tab === "backlog" || tab === "sessions")) return setShowPaused((v) => !v);
 
-    if (input === "f" && (tab === "issues" || tab === "backlog")) return (setSubsOnly((v) => !v), setIssueCursor(1));
+    if (input === "F" && (tab === "issues" || tab === "backlog")) return (setSubsOnly((v) => !v), setIssueCursor(1));
 
     if (tab !== "sessions") {
       if (down) return moveIssue(1);
@@ -1485,7 +1509,7 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
               by <Text color="gray">{statsGroup}</Text> · s{"   "}chart <Text color="gray">{statsChart ? "on" : "off"}</Text> · c
             </Text>
           ) : tab === "issues" || tab === "backlog" ? (
-            subsOnly && <Text color="gray">Sub-issues only · f</Text>
+            subsOnly && <Text color="gray">Sub-issues only · F</Text>
           ) : tab === "sessions" && (
             <Text dimColor>
               {claudeOnly && <Text color="gray">Claude only · c  </Text>}
@@ -1527,7 +1551,7 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
               ? "Loading Linear…"
               : marked.size
               ? `${marked.size} marked · enter launch all · S split all · b background all · x unmark · esc clear`
-              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · enter launch · / filter · ←→ project · space expand · f subs only · S split · b background · x mark · z pause · i details · o open · O PR · P move · ? keys`
+              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · enter launch · / filter · ←→ project · space expand · F subs only · S split · b background · x mark · z pause · i details · o open · O PR · P move · ? keys`
         }
       />
       <Box flexDirection="column" height={listHeight} marginTop={1}>
@@ -1536,7 +1560,7 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
         ) : mode === "add" && adding ? (
           <AddProjectModal add={adding} width={Math.min(width, 100)} />
         ) : mode === "capture" ? (
-          <CaptureModal draft={note} target={captureTarget} projects={captureProjects} cursor={mentionCursor} start={captureStart} width={Math.min(width, 100)} />
+          <CaptureModal draft={note} target={captureTarget} projects={captureProjects} cursor={mentionCursor} start={captureStart} width={Math.min(width, 100)} feedback={feedback ?? undefined} />
         ) : mode === "keys" ? (
           <KeysOverlay tab={tab} width={width} height={listHeight} offset={keysScroll} query={keysQuery} typing={keysTyping} />
         ) : mode === "palette" ? (

@@ -76,7 +76,7 @@ While alto runs it reloads Rex's config when `rex/alto.lua` changes (and once at
 | `b` | Launch in a new tab in the background, staying on alto | |
 | `x` | Mark an issue; with any marked, `enter` / `S` / `b` launch them all (`esc` clears) | Close tab or pane, or remove a stale worktree (asks first) |
 | `space` / `e` | Show or hide sub-issues | |
-| `f` | Sub-issues only: list your open sub-issues in place of their parents | |
+| `F` | Sub-issues only: list your open sub-issues in place of their parents | |
 | `i` | Issue details: description, sub-issues and comments, without leaving alto (`j`/`k` scroll, `enter` launch, `o` open in Linear, `esc` close) | Same, for the pane's issue |
 | `o` | Open in Linear | |
 | `O` | Open the issue's PR (newest), on GitHub or Linear per Settings | |
@@ -90,6 +90,7 @@ While alto runs it reloads Rex's config when `rex/alto.lua` changes (and once at
 | `Z` | Show or hide the Paused section | Show or hide the Paused section |
 | `/` | Filter | |
 | `n` | Quick capture: write a note in a panel (type `@` to pick the project; it starts at the project filter, and backspace at the start of the note clears it), Claude files it as a Linear issue in the background. Files dragged into the note are uploaded and embedded in the issue. `tab` also starts work on it, like `b`. If filing fails, the next `n` reopens the note to retry | |
+| `f` | Feedback about alto: like `n`, but always filed in the `feedback` team/project, with alto's commit, the tab, terminal size and agent in a collapsed Context section. Needs `"feedback"` in config | |
 | `g` | Go-to palette: sessions, tabs, issues | |
 | `p` `1-9` | Jump to the Nth Rex session | |
 | `←` `→` / `h` `l` | Filter by project (Stats: range) | Filter by session |
@@ -234,7 +235,9 @@ Status groups (Issues, and Sessions grouped by agent or Linear status) show an i
 
 `"captureAutoStart": true` makes quick capture start work on new issues by default (`tab` still flips it per note). Sub-issues it files aren't started; their parent's agent covers them.
 
-`"subIssuesOnly": true` starts Issues and Backlog with sub-issues only (`f` flips it). Each parent is swapped for its open sub-issues assigned to you, flat under their own status; a parent with none, or a paused one, stays as it is.
+`"subIssuesOnly": true` starts Issues and Backlog with sub-issues only (`F` flips it). Each parent is swapped for its open sub-issues assigned to you, flat under their own status; a parent with none, or a paused one, stays as it is.
+
+`"feedback": { "team": "SIDE", "project": "Alto" }` turns on `f`: feedback about alto, filed in that team and project whatever the note says. Unset, `f` only says how to set it.
 
 `"editor": "cursor"` sets what `cmd+shift+e` opens a worktree with (Finder if unset).
 

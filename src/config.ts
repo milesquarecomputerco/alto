@@ -50,8 +50,18 @@ export const AGENTS = [
 /** Shown when an experimental agent is picked. */
 export const EXPERIMENTAL_AGENT_NOTE = "Experimental: no pane status, resume, C or Stats";
 
+/** Where `f` files feedback about alto: always this team and project, whatever the note says. */
+export type FeedbackConfig = {
+  /** Linear team key, e.g. "SIDE" */
+  team: string;
+  /** Linear project name; omit to file in the team with no project */
+  project?: string;
+};
+
 export type Config = {
   projects: ProjectConfig[];
+  /** `f` files feedback about alto into this team and project; unset, `f` says how to set it */
+  feedback?: FeedbackConfig;
   /** Command that opens a worktree from Rex (cmd+shift+e), e.g. "cursor"; unset opens Finder */
   editor?: string;
   /** Extra Rex keys that jump back to alto, on top of ctrl+0, e.g. ["cmd+p", "cmd+ctrl+alt+shift+1"] (hyper+1). Read by rex/alto.lua */
@@ -70,7 +80,7 @@ export type Config = {
   autoCloseDone: boolean;
   /** Status icon before each group title (In Progress, Working…); false for a more minimal view */
   groupIcons: boolean;
-  /** Issues and Backlog start with sub-issues only: each parent swapped for its open sub-issues assigned to me (`f` flips it) */
+  /** Issues and Backlog start with sub-issues only: each parent swapped for its open sub-issues assigned to me (`F` flips it) */
   subIssuesOnly: boolean;
   /** Remove a finished issue's worktree and local branch once its work is merged and nothing is open in it */
   cleanWorktrees: boolean;
