@@ -1249,12 +1249,15 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
     }
     if (input === "p") return (say("Jump to session: press 1-9", "cyan"), setMode("jump"));
     if (input === "r") {
-      say("Refreshing…");
-      void refreshIssues();
-      void refreshTree();
-      if (tab === "today") void refreshToday();
-      if (tab === "stats") void refreshStats();
-      if (tab === "log") void loadPeriodLog(logPeriod);
+      const note = { text: "Refreshing…", color: "gray" };
+      setFlash(note);
+      void Promise.allSettled([
+        refreshIssues(),
+        refreshTree(),
+        tab === "today" && refreshToday(),
+        tab === "stats" && refreshStats(),
+        tab === "log" && loadPeriodLog(logPeriod),
+      ]).then(() => setFlash((f) => (f === note ? null : f))); // keep any message a refresh flashed since
       return;
     }
 
