@@ -265,11 +265,16 @@ function serveIos(d: Demo, scheme: string, bundleId: string) {
   const REPO = repoDir(d), sim = simulator();
   const sh = (cmd: string, ...args: string[]) => execFileSync(cmd, args, { cwd: REPO, stdio: "pipe", encoding: "utf8" });
   if (sim.state !== "Booted") sh("xcrun", "simctl", "boot", sim.udid);
-  try {
-    sh("open", "-a", "Simulator");
-  } catch {
-    console.warn("Couldn't open the Simulator app; the app still runs, open its window by hand");
-  }
+  // Xcode 27 replaced Simulator.app with DeviceHub (com.apple.dt.Devices)
+  const opened = [["-a", "Simulator"], ["-b", "com.apple.dt.Devices"]].some((args) => {
+    try {
+      sh("open", ...args);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  if (!opened) console.warn("Couldn't open Simulator or DeviceHub; the app still runs, open its window by hand");
   const relaunch = () => {
     try {
       sh("xcodebuild", "-scheme", scheme, "-destination", `id=${sim.udid}`, "-derivedDataPath", "build", "CODE_SIGNING_ALLOWED=NO", "-quiet", "build");

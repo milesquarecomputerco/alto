@@ -52,7 +52,7 @@ A made-up screen time app for iPhone, in SwiftUI, in the GitHub repo `alto-demo-
 | The chart highlights the first day instead of today | `WeekChart.swift` |
 | Apps are listed least-used first | `AppList.swift` |
 
-`npm run demo -- serve screentime` builds the main checkout and runs it in a simulator named **Alto Demo**, created on the newest iOS runtime if missing (`DEMO_SIMULATOR=<name or UDID>` picks another). It pulls `main` every 3 seconds and rebuilds and relaunches the app, so each merge shows up by itself. If the Simulator app doesn't open by itself, open its window by hand.
+`npm run demo -- serve screentime` builds the main checkout and runs it in a simulator named **Alto Demo**, created on the newest iOS runtime if missing (`DEMO_SIMULATOR=<name or UDID>` picks another). It pulls `main` every 3 seconds and rebuilds and relaunches the app, so each merge shows up by itself. It opens the Simulator app, or DeviceHub on Xcode 27 and later; if neither opens by itself, open its window by hand.
 
 Seeded issues: the three bugs; Show pickups under today's total, Show the daily average under the chart, Add a bedtime reminder setting (Todo); Add a home screen widget, Sync screen time across devices (Backlog).
 
@@ -82,7 +82,7 @@ This cancels leftover demo issues, so alto closes their panes. It also closes op
 
 - In a spare Rex tab: `npm run demo -- serve` (both demos: the site on :4321, Lull in the **Alto Demo** simulator)
 - In alto's tab, split right and run `terminal-browser open http://localhost:4321`
-- Lay out the main screen: the terminal (alto left, the site right) on about two-thirds, the Simulator window on the rest. `scripts/record` captures the whole main screen, so both are in the shot
+- Lay out the main screen: the terminal (alto left, the site right) on about two-thirds, the Simulator (or DeviceHub) window on the rest. `scripts/record` captures the whole main screen, so both are in the shot
 - Close stray tabs in Rex; Do Not Disturb on; hide the menu bar clock
 - Font size up 2 steps so a split stays readable
 - `r` in alto to refresh; check both projects' issues show under Todo
