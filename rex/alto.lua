@@ -183,12 +183,11 @@ fail() { [ -n "$1" ] && printf '%s\n' "$1"; printf '\npress enter to close'; rea
 command -v terminal-browser >/dev/null || fail "terminal-browser isn't installed (brew install terminal-browser)"
 ]]
 
--- terminal-browser starts once a client has sized the pane: until then Rex gives it 80x24 with 8x16 cells, and
+-- terminal-browser starts once the pane has a real cell size: until then Rex gives it 80x24 with 8x16 cells, and
 -- terminal-browser scales page zoom by the cell-size change when the real size lands (200%+ on Retina), then keeps
--- that zoom for the site. A pane can get an owner before any size, so this waits for a size request too. Same wait
--- as browserArgv in src/rex.ts.
+-- that zoom for the site. Same wait as browserArgv in src/rex.ts.
 local WAIT_FOR_CLIENT = [[
-rex="${REX_BIN_DIR:+$REX_BIN_DIR/}rex"; while "$rex" block call size 2>/dev/null | grep -qE '"owner":null|"desired":\[\]'; do sleep 0.2; done
+rex="${REX_BIN_DIR:+$REX_BIN_DIR/}rex"; while "$rex" block call size 2>/dev/null | grep -q '"cell_width_px":8,"cell_height_px":16'; do sleep 0.2; done
 ]]
 
 local function browser_split(name, label, find_url, l, ctx, zoom)

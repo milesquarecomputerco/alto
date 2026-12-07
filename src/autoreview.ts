@@ -59,6 +59,8 @@ export async function openNewReviews(agents: Map<string, AgentInfo>, issues: Iss
       skip(issue.identifier, pr, `split failed: ${(e as Error).message.split("\n")[0]}`, true);
       continue;
     }
+    // No client shows a background tab: size the pane so the review loads now instead of when the tab is opened.
+    await rex.sizeLikeAlto(sessionId, blockId).catch(() => {});
     if (zoom) await rex.zoom(sessionId, blockId).catch(() => {});
     opened.push(issue.identifier);
   }

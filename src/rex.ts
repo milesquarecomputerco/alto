@@ -115,14 +115,26 @@ export async function splitRun(sessionId: string, anchorBlockId: string, label: 
 }
 
 /**
- * argv for a pane that runs `terminal-browser open <url>` once a Rex client has sized the pane. Until then Rex gives it
- * 80x24 with 8x16 cells, and terminal-browser scales page zoom by the cell-size change when the real size lands
- * (200%+ on Retina), then keeps that zoom for the site. A pane can get an owner before any size, so this waits for a
- * size request too. Same wait as WAIT_FOR_CLIENT in rex/alto.lua.
+ * argv for a pane that runs `terminal-browser open <url>` once the pane has a real cell size. Until a client or
+ * `sizeLikeAlto` sizes it, Rex gives it 80x24 with 8x16 cells, and terminal-browser scales page zoom by the cell-size
+ * change when the real size lands (200%+ on Retina), then keeps that zoom for the site. Same wait as WAIT_FOR_CLIENT in rex/alto.lua.
  */
 export function browserArgv(bin: string, url: string) {
-  const wait = `rex="\${REX_BIN_DIR:+$REX_BIN_DIR/}rex"; while "$rex" block call size 2>/dev/null | grep -qE '"owner":null|"desired":\\[\\]'; do sleep 0.2; done`;
+  const wait = `rex="\${REX_BIN_DIR:+$REX_BIN_DIR/}rex"; while "$rex" block call size 2>/dev/null | grep -q '"cell_width_px":8,"cell_height_px":16'; do sleep 0.2; done`;
   return ["/bin/sh", "-c", `${wait}; exec "$0" open "$1"`, bin, url];
+}
+
+/**
+ * Gives a pane no client shows yet alto's own size and cell size, so a browser in it can load in the background at the
+ * right zoom. Does nothing outside Rex, or when a client owns the pane (Rex applies a non-owner's size only once it owns it).
+ */
+export async function sizeLikeAlto(sessionId: string, blockId: string) {
+  const self = currentBlock(), selfSession = currentSession();
+  if (!self || !selfSession) return;
+  const s = await rexJson<{ columns: number; rows: number; cell_width_px: number; cell_height_px: number }>(["block", "call", "size", "-s", selfSession, "-b", self]);
+  if (s.cell_width_px === 8 && s.cell_height_px === 16) return;
+  const size = { columns: s.columns, rows: s.rows, cell_width_px: s.cell_width_px, cell_height_px: s.cell_height_px };
+  await rex(["block", "call", "resize", JSON.stringify(size), "-s", sessionId, "-b", blockId]);
 }
 
 /** Maximizes a pane over its tab (display only; Rex's zoom toggles it back). */
