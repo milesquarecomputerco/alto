@@ -1,6 +1,7 @@
 ## Working an issue
 - Read the issue first: description, comments and attachments.
 - Tick off the description's checklist items as you finish them.
+- A change someone can see: run the app and take before and after screenshots (a short clip for motion), and put them in the PR. Can't upload images? List their paths in your summary. Never call a change that shows on screen "No visual change".
 - When done, comment on the issue: one short summary of what changed, with a link to the PR.
 - Found an unrelated bug or TODO? Mention it instead of expanding the scope.
 

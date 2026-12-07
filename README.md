@@ -229,7 +229,7 @@ alto checks the file against [`config.schema.json`](config.schema.json) on launc
 }
 ```
 
-Agents and quick capture follow a Linear workflow in two parts. The linking rules ([`prompts/workflow.md`](prompts/workflow.md)) are always on: work on the issue's branch, put its ID in commits and the PR title, no `Fixes` line. The style rules come from `"linearStyle"`, chosen in `alto init`: `"alto"` (default, [`prompts/workflow-style.md`](prompts/workflow-style.md): read the issue first, tick its checklist, comment when done, how capture titles, labels and files issues), `"none"`, or `{ "file": "~/notes/linear.md" }` to inline your own instead. Override either prompt like any other. `"guidelines"` adds more files on top for capture (title style, team table…).
+Agents and quick capture follow a Linear workflow in two parts. The linking rules ([`prompts/workflow.md`](prompts/workflow.md)) are always on: work on the issue's branch, put its ID in commits and the PR title, no `Fixes` line. The style rules come from `"linearStyle"`, chosen in `alto init`: `"alto"` (default, [`prompts/workflow-style.md`](prompts/workflow-style.md): read the issue first, tick its checklist, before and after screenshots for visible changes, comment when done, how capture titles, labels and files issues), `"none"`, or `{ "file": "~/notes/linear.md" }` to inline your own instead. Override either prompt like any other. `"guidelines"` adds more files on top for capture (title style, team table…).
 
 Status groups (Issues, and Sessions grouped by agent or Linear status) show an icon before each title. Set `"groupIcons": false` for a more minimal view.
 
