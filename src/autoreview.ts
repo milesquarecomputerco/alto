@@ -16,8 +16,8 @@ const reported = new Set<string>();
 /**
  * Opens Linear's review page in a terminal-browser split beside each launched agent whose issue has a new PR.
  * A PR counts once Linear has synced it (`linearReviewUrl` resolves); until then it's retried on the next poll.
- * Each PR opens once, recorded in state.json. With `zoom`, the split is maximized unless the agent's tab is its
- * session's active tab, so it doesn't cover the agent pane you may be typing in. Returns the issue IDs it opened a
+ * Each PR opens once, recorded in state.json. With `zoom`, the split is maximized (Rex can't say which tab the app
+ * shows, so it can't skip the one you're looking at). Returns the issue IDs it opened a
  * review for, and "ID (reason)" for each PR it newly gave up on or has skipped for MISSES_BEFORE_REPORT polls.
  */
 export async function openNewReviews(agents: Map<string, AgentInfo>, issues: Issue[], zoom: boolean): Promise<{ opened: string[]; skipped: string[] }> {
@@ -51,7 +51,7 @@ export async function openNewReviews(agents: Map<string, AgentInfo>, issues: Iss
     misses.delete(`${pr} ${UNSYNCED}`);
     // Recorded first: a failed split isn't retried every poll.
     markReviewOpened(issue.identifier, [pr]);
-    const { sessionId, windowId } = agent;
+    const { sessionId } = agent;
     let blockId: string;
     try {
       blockId = await rex.splitRun(sessionId, agent.block.blockId, rex.PR_PANE, rex.browserArgv(bin, review), false);
@@ -59,9 +59,7 @@ export async function openNewReviews(agents: Map<string, AgentInfo>, issues: Iss
       skip(issue.identifier, pr, `split failed: ${(e as Error).message.split("\n")[0]}`, true);
       continue;
     }
-    if (zoom && (await rex.activeWindow(sessionId).catch(() => windowId)) !== windowId) {
-      await rex.zoom(sessionId, blockId).catch(() => {});
-    }
+    if (zoom) await rex.zoom(sessionId, blockId).catch(() => {});
     opened.push(issue.identifier);
   }
   return { opened, skipped };
