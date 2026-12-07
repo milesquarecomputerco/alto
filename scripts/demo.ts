@@ -171,6 +171,8 @@ function resetRepo(d: Demo) {
   for (const d of existsSync(wt) ? readdirSync(wt) : []) git("worktree", "remove", "--force", join(wt, d));
   git("worktree", "prune");
   git("checkout", "-q", "main");
+  // Rewind the remote first: alto's cleanup can pull main mid-reset and would bring the merged fixes back.
+  git("push", "-q", "--force", "origin", `${SEED_TAG}^{commit}:refs/heads/main`);
   git("reset", "-q", "--hard", SEED_TAG);
   // The seed in scripts/demo may have changed since setup: replace the repo's files with it and commit it as the new seed.
   git("rm", "-rq", "--", ".");
