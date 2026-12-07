@@ -4,7 +4,8 @@ Demo repo for recording alto: a made-up screen time app for iPhone, in SwiftUI. 
 
 - Make the change and open the PR quickly. Don't ask questions; pick a sensible default
 - Other agents work on other issues at the same time. Touch only what your issue needs
-- Commit, push and open the PR as soon as the change is in. Skip screenshots and previews
+- Commit, push and open the PR as soon as the change is in, with before and after screenshots of the screen you changed: before from the main checkout, after from your worktree, in the state the issue describes
+- Take them on an iPhone simulator of your own, without a window: `xcrun simctl create`, `simctl boot`, build with `-destination id=<udid>`, `simctl install`, `simctl launch`, `simctl io <udid> screenshot`. Never open Simulator or DeviceHub, and never use the "Alto Demo" simulator. Delete yours when done
 - `Lull/` is a synchronized folder: add Swift files there and Xcode picks them up. Don't edit `project.pbxproj`
 - Check it builds: `xcodebuild -scheme Lull -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build`
 
