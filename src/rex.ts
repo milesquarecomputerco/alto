@@ -162,7 +162,16 @@ export async function jumpTo(sessionId: string, windowId?: string, blockId?: str
     if (msg.includes("Remote Control")) throw new Error("Turn on Remote Control in Rex → Settings → Rex Server to switch sessions");
     throw e;
   }
-  if (blockId) await rex(["block", "focus", blockId, "-s", sessionId]).catch(() => {});
+  if (blockId && !(await otherPaneZoomed(sessionId, windowId, blockId))) await rex(["block", "focus", blockId, "-s", sessionId]).catch(() => {});
+}
+
+/** Whether another pane is maximized in the tab: focusing this one would un-maximize it (e.g. an open PR review). */
+async function otherPaneZoomed(sessionId: string, windowId: string | undefined, blockId: string) {
+  type Win = { window_id: string; zoomed_block_id?: string | null; layers?: { blocks?: { block_id: string }[] }[] };
+  const view = await rexJson<{ windows?: Win[] }>(["api", "call", "session.view", "-s", sessionId]).catch(() => ({ windows: [] as Win[] }));
+  const has = (w: Win) => (w.layers ?? []).some((l) => (l.blocks ?? []).some((b) => b.block_id === blockId));
+  const win = view.windows?.find((w) => (windowId ? w.window_id === windowId : has(w)));
+  return !!win?.zoomed_block_id && win.zoomed_block_id !== blockId;
 }
 
 /** Labels the tab containing a pane. */
