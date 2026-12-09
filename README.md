@@ -19,9 +19,7 @@ alto runs on **macOS** inside Rex.
 ## Quickstart
 
 ```sh
-git clone https://github.com/milesquarecomputerco/alto.git && cd alto
-npm install
-npm link     # puts `alto` on your PATH
+npm install -g @milesquarecomputerco/alto
 alto init
 alto         # inside a Rex tab
 ```
@@ -510,7 +508,7 @@ Shows the issue ID, its Linear status and these keys in an agent's Claude Code s
 SIDE-35 · In Progress · ⌘⇧ i issue · r PR · e editor · g lazygit · b preview · m merge · x close
 ```
 
-`npm link` also installs the `alto-statusline` helper. Call it from your status line script with the session ID from its stdin:
+The npm package also installs the `alto-statusline` helper. Call it from your status line script with the session ID from its stdin:
 
 ```sh
 # in ~/.claude/statusline-command.sh:
