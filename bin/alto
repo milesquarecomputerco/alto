@@ -5,7 +5,7 @@ while [ -L "$self" ]; do
   target=$(readlink "$self")
   case "$target" in /*) self="$target" ;; *) self="$(dirname "$self")/$target" ;; esac
 done
-root=$(cd "$(dirname "$self")/.." && pwd)
+root=$(cd "$(dirname "$self")/.." && pwd -P)
 # A clone with dev deps runs the source through tsx, so edits apply without a build.
 # The published package has no src/ and runs the bundle (npm run build).
 if [ -f "$root/src/cli.tsx" ] && [ -x "$root/node_modules/.bin/tsx" ]; then
