@@ -105,7 +105,7 @@ Tracked in Linear: phases 1–2 under SIDE-39, phase 3 under SIDE-135.
 - [ ] Create the `milesquarecomputerco` GitHub org (owned by my personal account) and npm org; transfer the repo (GitHub redirects the old URL)
 - [ ] MIT `LICENSE`, CONTRIBUTING (personal tool; issues welcome, PRs by discussion), bug/feature issue templates, `SECURITY.md`. Contact is `hi@milesquarecomputer.co` there, in `package.json` `author` and on the org profile; commits use noreply
 - [x] CI: `npm run typecheck` (+ tests if any land) on PRs
-- [ ] Release: tag → GitHub Action → `npm publish`, release notes from PR titles. Homebrew tap later if asked
+- [x] Release: tag → GitHub Action → `npm publish`, release notes from PR titles. Homebrew tap later if asked
 - [ ] Rewrite history's author email (personal Gmail) → my GitHub noreply address (`1845114+ajwaxman@users.noreply.github.com`) with `git filter-repo --mailmap`, plus `--replace-text` for the Gmail address itself: an earlier version of this doc names it in file contents. A `.mailmap` alone isn't enough: the raw commits still carry the old address. Force-push `main`, then flip the repo public. Every SHA changes, so do it with no open PRs or worktrees. New commits already use noreply (repo-level `user.email`), which always links to my personal account
 
 Not now: keybinding remaps, themes, a docs site, Linux/Windows. Add when someone asks.
