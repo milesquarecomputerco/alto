@@ -10,7 +10,8 @@
   },
   "type": "module",
   "bin": {
-    "alto": "bin/alto"
+    "alto": "bin/alto",
+    "alto-statusline": "bin/alto-statusline"
   },
   "files": [
     "dist",

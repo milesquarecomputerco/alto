@@ -19,12 +19,12 @@ export type Check = {
 
 const run = (cmd: string, args: string[]) => execa(cmd, args, { reject: false, timeout: 10_000 });
 const missing = (r: Awaited<ReturnType<typeof run>>) => (r as { code?: string }).code === "ENOENT";
-const REX_INVITE = "https://www.superlogical.com/updates/public-testing-beginning";
+const REX_DOWNLOAD = "https://www.superlogical.com/rex/download";
 
 async function rex(): Promise<Check> {
   const name = "Rex";
   const r = await run("rex", ["ls", "--json"]);
-  if (missing(r)) return { name, ok: false, required: true, detail: "not installed. Rex is invite-only for now: join its mailing list", fix: `open ${REX_INVITE}` };
+  if (missing(r)) return { name, ok: false, required: true, detail: "not installed. Download it free from Superlogical", fix: `open ${REX_DOWNLOAD}` };
   if (r.exitCode !== 0) return { name, ok: false, required: true, detail: "not answering: in Rex, turn on Settings → Rex Server → Remote Control" };
   return { name, ok: true, required: true, detail: "answering" };
 }
