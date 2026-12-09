@@ -183,7 +183,8 @@ async function otherPaneZoomed(sessionId: string, windowId: string | undefined, 
   const view = await rexJson<{ windows?: Win[] }>(["api", "call", "session.view", "-s", sessionId]).catch(() => ({ windows: [] as Win[] }));
   const has = (w: Win) => (w.layers ?? []).some((l) => (l.blocks ?? []).some((b) => b.block_id === blockId));
   const win = view.windows?.find((w) => (windowId ? w.window_id === windowId : has(w)));
-  return !!win?.zoomed_block_id && win.zoomed_block_id !== blockId;
+  // alto's own pane doesn't count: jumping away from a maximized alto should leave it.
+  return !!win?.zoomed_block_id && win.zoomed_block_id !== blockId && win.zoomed_block_id !== currentBlock();
 }
 
 /** Labels the tab containing a pane. */
