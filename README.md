@@ -338,3 +338,13 @@ Without a key log, `autozoom` works on any recording by guessing actions from wh
 - [Clean-room onboarding test](docs/clean-room.md): run first-run setup as a new user (`scripts/clean-room`)
 - [Onboarding, step by step](docs/onboarding.md): screenshots of each `alto init` step
 - [Demo videos](docs/demo-video.md): walkthrough and short-cut scripts, and a repeatable demo (`npm run demo`)
+
+## Contributing
+
+alto is a personal tool, shared as is. Forks, personal adaptations and experiments are welcome; you don't need to send anything back. The supported stack is macOS, Rex, Claude Code, Linear, git and `gh`. Other agents and integrations are experimental, with no promise to keep each one working. Issues are welcome; discuss a PR in an issue first. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+alto has no telemetry.
+
+## License
+
+[MIT](LICENSE)
