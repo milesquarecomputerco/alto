@@ -56,7 +56,7 @@ The states are `idle`, `working`, `blocked`, `done`, `error`. `msg` describes th
 
 ## Limitations
 
-- App actions (`session.select`, `client.tab.*`, `pane.*`) need **Rex → Settings → Rex Server → Remote Control** turned on.
+- App actions (`session.select`, `client.tab.*`, `pane.*`) need **Rex → Settings → General → Remote Control** turned on.
 - `rex send-key` assumes a US keyboard layout.
 - `rex run` doesn't parse its command through a shell, so pipes and `&&` need `sh -c`.
 - `rex.action{keywords=…}` takes a string, not a table, despite what the docs suggest.

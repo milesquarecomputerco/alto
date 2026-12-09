@@ -10,7 +10,7 @@ A command center for [Rex](https://www.superlogical.com/rex), with Linear as the
 
 alto runs on **macOS** inside Rex.
 
-- [Rex](https://www.superlogical.com/rex/download) (free), with **Rex → Settings → Rex Server → Remote Control** on
+- [Rex](https://www.superlogical.com/rex/download) (free), with **Rex → Settings → General → Remote Control** on
 - [Claude Code](https://claude.com/claude-code), signed in. other agents are experimental
 - git and Node 20.12+
 - A Linear account: a personal API key, or a browser sign-in where API keys aren't allowed

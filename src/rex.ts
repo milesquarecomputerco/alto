@@ -171,7 +171,7 @@ export async function jumpTo(sessionId: string, windowId?: string, blockId?: str
     await rex(["do", "session.select", "--args", JSON.stringify(args)]);
   } catch (e) {
     const msg = (e as { stderr?: string }).stderr ?? String(e);
-    if (msg.includes("Remote Control")) throw new Error("Turn on Remote Control in Rex → Settings → Rex Server to switch sessions");
+    if (msg.includes("Remote Control")) throw new Error("Turn on Remote Control in Rex → Settings → General to switch sessions");
     throw e;
   }
   if (blockId && !(await otherPaneZoomed(sessionId, windowId, blockId))) await rex(["block", "focus", blockId, "-s", sessionId]).catch(() => {});
