@@ -58,6 +58,7 @@ The states are `idle`, `working`, `blocked`, `done`, `error`. `msg` describes th
 
 - App actions (`session.select`, `client.tab.*`, `pane.*`) need **Rex → Settings → Rex Server → Remote Control** turned on.
 - `rex send-key` assumes a US keyboard layout.
+- With more than one Rex app connected, `rex do` needs `-C <client>`. alto picks the app that owns its own pane.
 - `rex run` doesn't parse its command through a shell, so pipes and `&&` need `sh -c`.
 - `rex.action{keywords=…}` takes a string, not a table, despite what the docs suggest.
 - Some flags in the docs (e.g. `--interactive`) aren't in the current build. Check `--help`.
