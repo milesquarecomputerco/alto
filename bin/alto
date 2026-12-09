@@ -1,22 +1,28 @@
 #!/bin/sh
-# Resolve symlinks so `npm link` / ~/.local/bin symlinks find the repo.
+# Resolve symlinks so `npm link` / ~/.local/bin symlinks find the package.
 self="$0"
 while [ -L "$self" ]; do
   target=$(readlink "$self")
   case "$target" in /*) self="$target" ;; *) self="$(dirname "$self")/$target" ;; esac
 done
 root=$(cd "$(dirname "$self")/.." && pwd)
-# A fresh checkout or worktree has no node_modules; say so instead of a raw exec error.
-if [ ! -x "$root/node_modules/.bin/tsx" ]; then
+# A clone with dev deps runs the source through tsx, so edits apply without a build.
+# The published package has no src/ and runs the bundle (npm run build).
+if [ -f "$root/src/cli.tsx" ] && [ -x "$root/node_modules/.bin/tsx" ]; then
+  set -- "$root/node_modules/.bin/tsx" --tsconfig "$root/tsconfig.json" "$root/src/cli.tsx" "$@"
+elif [ -f "$root/dist/cli.js" ]; then
+  set -- node "$root/dist/cli.js" "$@"
+else
+  # A fresh checkout or worktree has no node_modules; say so instead of a raw exec error.
   echo "alto: dependencies not installed. Run \`npm install\` in $root" >&2
   exit 1
 fi
 # With mise and no global node, the shim picks node from the current repo's pin, and
 # alto runs from tabs in any repo. Ask mise for alto's own Node instead.
 if command -v mise >/dev/null 2>&1; then
-  exec mise exec node@24 -- "$root/node_modules/.bin/tsx" --tsconfig "$root/tsconfig.json" "$root/src/cli.tsx" "$@"
+  exec mise exec node@24 -- "$@"
 fi
-# Older Node crashes inside tsx with a bare SyntaxError, before alto's own checks can say why.
+# Older Node fails on syntax before alto's own checks can say why.
 v=$(node -p process.versions.node 2>/dev/null)
 major=${v%%.*}; rest=${v#*.}; minor=${rest%%.*}
 if [ -z "$v" ] || [ "$major" -lt 20 ] || { [ "$major" -eq 20 ] && [ "$minor" -lt 12 ]; }; then
@@ -24,4 +30,4 @@ if [ -z "$v" ] || [ "$major" -lt 20 ] || { [ "$major" -eq 20 ] && [ "$minor" -lt
   echo "Install a newer one (brew install node), then run alto again." >&2
   exit 1
 fi
-exec "$root/node_modules/.bin/tsx" --tsconfig "$root/tsconfig.json" "$root/src/cli.tsx" "$@"
+exec "$@"
