@@ -55,8 +55,11 @@ export function dropMention(d: Draft, at: number): Draft {
   return { text: head + gap + tail, caret: head.length + gap.length };
 }
 
-/** Feedback about alto (`f`): where it's filed, locked, and the context sent with it. */
-export type FeedbackDraft = { target: string; context: [string, string][] };
+/**
+ * Feedback about alto (`f`): where it goes, locked, and the context sent with it. `endpoint`: sent there (alto's maintainer
+ * by default) instead of filed in `target` with your own Linear.
+ */
+export type FeedbackDraft = { target: string; endpoint?: string; context: [string, string][] };
 
 /**
  * `start`: launch the new issues in the background once filed (`tab` flips it). `cursor`: highlighted row in the `@` menu.
@@ -75,7 +78,7 @@ export function CaptureModal({ draft, target, projects, cursor, start, width, fe
         <Box flexGrow={1} />
         {into ? (
           <Text>
-            <Text dimColor>in </Text>
+            <Text dimColor>{feedback?.endpoint ? "to " : "in "}</Text>
             <Text bold color={accent}>
               {into}
             </Text>

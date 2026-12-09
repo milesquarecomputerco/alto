@@ -60,8 +60,10 @@ export type FeedbackConfig = {
 
 export type Config = {
   projects: ProjectConfig[];
-  /** `f` files feedback about alto into this team and project; unset, `f` says how to set it */
+  /** `f` files feedback about alto into this team and project with your own Linear; unset, `f` sends it to alto's maintainer through `feedbackUrl` */
   feedback?: FeedbackConfig;
+  /** Endpoint `f` sends feedback to when `feedback` is unset (default: alto's maintainer); false turns `f` off */
+  feedbackUrl?: string | false;
   /** Command that opens a worktree from Rex (cmd+shift+e), e.g. "cursor"; unset opens Finder */
   editor?: string;
   /** Extra Rex keys that jump back to alto, on top of ctrl+0, e.g. ["cmd+p", "cmd+ctrl+alt+shift+1"] (hyper+1). Read by rex/alto.lua */

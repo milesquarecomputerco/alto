@@ -56,7 +56,19 @@
         },
         "feedback": {
           "$ref": "#/definitions/FeedbackConfig",
-          "description": "`f` files feedback about alto into this team and project; unset, `f` says how to set it"
+          "description": "`f` files feedback about alto into this team and project with your own Linear; unset, `f` sends it to alto's maintainer through `feedbackUrl`"
+        },
+        "feedbackUrl": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "const": false,
+              "type": "boolean"
+            }
+          ],
+          "description": "Endpoint `f` sends feedback to when `feedback` is unset (default: alto's maintainer); false turns `f` off"
         },
         "groupIcons": {
           "description": "Status icon before each group title (In Progress, Working…); false for a more minimal view",

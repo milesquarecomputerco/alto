@@ -90,7 +90,7 @@ While alto runs it reloads Rex's config when `rex/alto.lua` changes (and once at
 | `Z` | Show or hide the Paused section | Show or hide the Paused section |
 | `/` | Filter | |
 | `n` | Quick capture: write a note in a panel (type `@` to pick the project; it starts at the project filter, and backspace at the start of the note clears it), Claude files it as a Linear issue in the background. Files dragged into the note are uploaded and embedded in the issue. `tab` also starts work on it, like `b`. If filing fails, the next `n` reopens the note to retry | |
-| `f` | Feedback about alto: like `n`, but always filed in the `feedback` team/project, with alto's commit, the tab, terminal size and agent in a collapsed Context section. Needs `"feedback"` in config | |
+| `f` | Feedback about alto: like `n`, but sent to alto's maintainer, with alto's commit, the tab, terminal size and agent in a collapsed Context section. With `"feedback"` in config, filed in that team/project instead | |
 | `g` | Go-to palette: sessions, tabs, issues | |
 | `p` `1-9` | Jump to the Nth Rex session | |
 | `←` `→` / `h` `l` | Filter by project (Stats: range) | Filter by session |
@@ -237,7 +237,7 @@ Status groups (Issues, and Sessions grouped by agent or Linear status) show an i
 
 `"subIssuesOnly": true` starts Issues and Backlog with sub-issues only (`F` flips it). Each parent is swapped for its open sub-issues assigned to you, flat under their own status; a parent with none, or a paused one, stays as it is.
 
-`"feedback": { "team": "SIDE", "project": "Alto" }` turns on `f`: feedback about alto, filed in that team and project whatever the note says. Unset, `f` only says how to set it.
+`f` sends feedback about alto to its maintainer. Your own `claude -p` drafts the issue from your note; the note, any dragged-in images (PNG, JPEG, GIF, WebP, up to 4) and the context line shown in the modal go to a small hosted endpoint that files it in the maintainer's Linear. `"feedbackUrl"` points `f` at another endpoint, or `false` turns it off. `"feedback": { "team": "SIDE", "project": "Alto" }` instead files it with your own Linear, in that team and project whatever the note says.
 
 `"editor": "cursor"` sets what `cmd+shift+e` opens a worktree with (Finder if unset).
 
@@ -266,7 +266,7 @@ Per project: `project` (omit to match the whole team), `worktrees`, `setup`, `te
 
 ### Prompts
 
-Every prompt alto sends to Claude is a file in [`prompts/`](prompts): `launch` (`launch-checkout` for `worktrees: false`), `brief`, `capture`, `workflow`, `workflow-style`, and `log-day`, `log-rollup`, `log-signoff`, plus the `log-rules` they share. To change one, copy it to `~/.config/alto/prompts/` with the same name and edit it. Your copy replaces the built-in and is read on each use, so no restart is needed.
+Every prompt alto sends to Claude is a file in [`prompts/`](prompts): `launch` (`launch-checkout` for `worktrees: false`), `brief`, `capture`, `feedback`, `workflow`, `workflow-style`, and `log-day`, `log-rollup`, `log-signoff`, plus the `log-rules` they share. To change one, copy it to `~/.config/alto/prompts/` with the same name and edit it. Your copy replaces the built-in and is read on each use, so no restart is needed.
 
 `{{name}}` placeholders are filled in when the prompt is sent: `{{id}}`, `{{title}}`, `{{url}}`, `{{branch}}`, `{{worktree}}`, `{{description}}`, `{{comments}}` and `{{workflow}}` in the launch prompts (alto fetches the description and comments only if the prompt uses them), `{{workflow}}` and `{{guidelines}}` in capture, `{{facts}}` in the brief and logs, and so on. Each file shows the ones it gets. An unknown placeholder is left as written.
 

@@ -72,6 +72,7 @@ The endpoint is public and alto is open source, so any shared secret in the clie
 - `feedback` config set (me) → files straight into that team/project with my own credentials, as above
 - Unset (everyone else) → the endpoint. The modal says where it goes ("Sends to the alto maintainer"), and a context line (alto version, tab, terminal size, agent) is shown before sending
 - `feedbackUrl` config to point at another endpoint, or `false` to hide the key
+- **Built (SIDE-294):** `src/feedback.ts`, default endpoint `https://www.ajwaxman.com/api/alto/feedback` (www: the apex 307s). Non-image files are refused before sending; links other than Linear assets lose their scheme so `/issue` accepts them
 
 ## Not in scope, worth an issue
 

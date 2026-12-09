@@ -27,8 +27,8 @@ const PROMPT = (note: string, guidelines: string, config: Config, project: strin
       : "No project selected; infer team/project from the note.",
   });
 
-/** One model call with no tools; alto does the Linear search and create itself. */
-async function draft(prompt: string, model: string): Promise<Item[]> {
+/** One model call with no tools; alto does the Linear search and create itself. Feedback (`feedback.ts`) uses it too. */
+export async function draft<T = Item>(prompt: string, model: string): Promise<T[]> {
   const { stdout } = await execa(
     "claude",
     // No tools, MCP servers, skills or user settings (plugins, output styles): a single fast turn.
@@ -41,14 +41,14 @@ async function draft(prompt: string, model: string): Promise<Item[]> {
   const start = reply.search(/[[{]/);
   const json = reply.slice(start, Math.max(reply.lastIndexOf("]"), reply.lastIndexOf("}")) + 1);
   try {
-    const parsed = JSON.parse(json) as Item | Item[];
+    const parsed = JSON.parse(json) as T | T[];
     return Array.isArray(parsed) ? parsed : [parsed];
   } catch {
     throw new Error(`Couldn't create issue: ${reply.trim().split("\n")[0]?.slice(0, 120) || "no reply"}`);
   }
 }
 
-const TYPES: Record<string, string> = {
+export const TYPES: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".heic": "image/heic", ".svg": "image/svg+xml",
   ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".pdf": "application/pdf",
   ".txt": "text/plain", ".log": "text/plain", ".md": "text/markdown", ".json": "application/json", ".csv": "text/csv", ".zip": "application/zip",
@@ -95,7 +95,7 @@ async function withUploads(text: string, files: ReturnType<typeof findFiles>) {
 }
 
 /** Replaces `{{file N}}` with the uploaded file; any the model left out go at the end of the first issue. */
-function placeFiles(drafts: { description?: string }[], links: string[]) {
+export function placeFiles(drafts: { description?: string }[], links: string[]) {
   const used = new Set<number>();
   for (const d of drafts) {
     d.description = d.description?.replace(/\{\{\s*file\s*(\d+)\s*\}\}/gi, (_, n: string) => {

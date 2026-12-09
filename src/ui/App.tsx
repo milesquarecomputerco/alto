@@ -17,6 +17,7 @@ import { scanUsage } from "../usage.ts";
 import { buildStats, type Metric, RANGES, rangeStart, type StatsInput, type StatsRange } from "../stats.ts";
 import { METRICS, type StatsGroup, StatsFooter, statsRows, StatsView } from "./StatsView.tsx";
 import { captureIssues, feedbackContext } from "../capture.ts";
+import { FEEDBACK_URL, feedbackEndpoint, sendFeedback } from "../feedback.ts";
 import { type Brief, briefFacts, loadBrief, writeBrief } from "../brief.ts";
 import { BriefView, briefLines } from "./BriefView.tsx";
 import { detailMarkdown } from "./IssueDetail.ts";
@@ -390,7 +391,11 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
       setCapturing((n) => n + 1);
       say(`${fb ? "Sending feedback" : "Creating issue"}: "${text}"…`, "cyan");
       try {
-        const rs = await captureIssues(text, config, target, fb && config.feedback ? { feedback: config.feedback, context: fb.context } : {});
+        const rs = fb?.endpoint
+          ? [await sendFeedback(text, config, fb.context, fb.endpoint)]
+          : await captureIssues(text, config, target, fb && config.feedback ? { feedback: config.feedback, context: fb.context } : {});
+        // Sent to the maintainer: nothing in your Linear to refresh or start.
+        if (fb?.endpoint) return say(`Sent ${rs[0]!.id} ${rs[0]!.title} · thanks`, "green");
         const created = rs.filter((r) => !r.duplicate);
         const dupes = rs.filter((r) => r.duplicate);
         // One issue: its title. Several: just the IDs, to fit the status line.
@@ -1229,13 +1234,17 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
     }
     if (input === "f") {
       const fb = config.feedback;
-      if (!fb) return say(`Set "feedback": { "team", "project" } in ${CONFIG_PATH} to send feedback with f`, "yellow");
+      const endpoint = fb ? null : feedbackEndpoint(config);
+      // feedbackUrl: false turns f off.
+      if (!fb && !endpoint) return;
       if (failedCapture?.feedback) {
         setNote({ text: failedCapture.text, caret: failedCapture.text.length });
         setFeedback(failedCapture.feedback);
         setFailedCapture(null);
       } else {
-        setFeedback({ target: fb.project ? `${fb.team} / ${fb.project}` : fb.team, context: feedbackContext(config, tab, columns, termRows) });
+        const context = feedbackContext(config, tab, columns, termRows);
+        if (fb) setFeedback({ target: fb.project ? `${fb.team} / ${fb.project}` : fb.team, context });
+        else setFeedback({ target: endpoint === FEEDBACK_URL ? "alto's maintainer" : (URL.parse(endpoint!)?.host ?? endpoint!), endpoint: endpoint!, context });
       }
       return setMode("capture");
     }

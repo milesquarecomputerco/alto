@@ -20,7 +20,7 @@ export const KEY_SECTIONS: Section[] = [
       ["tab (in n)", "also start it in background"],
       ["@ (in n)", "pick project"],
       ["⌥←→ ^w ^u (in n)", "word jump, delete"],
-      ["f", "feedback about alto (needs feedback in config)"],
+      ["f", "feedback about alto, to its maintainer"],
       ["r", "refresh"],
       ["?", "this list (/ search)"],
       ["q", "quit"],
