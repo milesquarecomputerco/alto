@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { render } from "ink";
 import { CONFIG_PATH, configuredProjects, loadConfig } from "./config.ts";
@@ -150,7 +150,35 @@ async function appCommand(launch?: string) {
   }
 }
 
-if (process.argv[2] === "init") {
+const HELP = `alto: Linear-driven command center for Rex and Claude Code
+
+Usage: alto [command]
+
+Commands:
+  (none)                 Open alto (runs init first when there's no config)
+  init                   Set up or change projects, then launch an agent
+  doctor                 Check requirements; exits 1 when a required one fails
+  log [day|week|month] [YYYY-MM-DD] [--facts] [--rewrite] [--signoff]
+                         Print a work log
+  close <ISSUE-ID> [agent block ID]
+                         Close an issue's agent and clean up its worktree
+  preview <worktree>     Print the worktree's running preview URL
+  review-url <PR URL>    Print the PR's Linear review page
+  login                  Sign in to Linear through its MCP server
+  logout                 Sign out of Linear
+
+Options:
+  -h, --help             Show this help
+  -v, --version          Show the version
+
+Docs: https://github.com/milesquarecomputerco/alto#readme`;
+
+const arg = process.argv[2];
+if (arg === "-h" || arg === "--help" || arg === "help") console.log(HELP);
+else if (arg === "-v" || arg === "-V" || arg === "--version") {
+  // src/cli.tsx and the bundled dist/cli.js both sit one level below package.json.
+  console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version);
+} else if (process.argv[2] === "init") {
   const r = await initCommand();
   if (r.open) await appCommand(r.open.launch);
 }
