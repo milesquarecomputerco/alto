@@ -1,4 +1,4 @@
-import { execa } from "execa";
+import { execa, execaSync } from "execa";
 
 export type AgentState = "idle" | "working" | "done" | "blocked" | "error";
 
@@ -14,7 +14,7 @@ export type RexBlock = {
 export type RexWindow = { windowId: string; label: string; active: boolean; blocks: RexBlock[] };
 export type RexSession = { sessionId: string; label: string; windows: RexWindow[] };
 
-/** Note: -b is resolved inside the caller's session (REX_SESSION) unless -s is passed, even for full IDs. */
+/** Note: -b is resolved inside the caller's session unless -s is passed, even for full IDs. */
 async function rex(args: string[]): Promise<string> {
   const { stdout } = await execa("rex", args, { timeout: 10_000 });
   return stdout;
@@ -197,4 +197,13 @@ export async function renameBlock(sessionId: string, blockId: string, label: str
 }
 
 export const currentBlock = () => process.env.REX_BLOCK;
-export const currentSession = () => process.env.REX_SESSION;
+/** The pane's session: REX_SESSION before Rex 1.0, which stopped setting it, then `rex whoami`. */
+let paneSession: string | undefined;
+export function currentSession(): string | undefined {
+  if (process.env.REX_SESSION || !currentBlock()) return process.env.REX_SESSION;
+  if (!paneSession) {
+    const { stdout, exitCode } = execaSync("rex", ["whoami", "--json"], { reject: false, timeout: 10_000 });
+    if (exitCode === 0) paneSession = (JSON.parse(stdout) as { session_id?: string }).session_id;
+  }
+  return paneSession;
+}
