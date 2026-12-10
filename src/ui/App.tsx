@@ -14,6 +14,7 @@ import { type DevServer, devServerFor, fetchDevServers } from "../devservers.ts"
 import { cleanupWorktrees, closeIssue, closePrompt, issueWorktrees, removeStaleWorktree, removeWorktrees, type StaleWorktree } from "../cleanup.ts";
 import { fetchPRs, mergePRs, type PR, prLabel, repoProjects, withPRs } from "../github.ts";
 import { scanUsage } from "../usage.ts";
+import { fromSource, refreshLatest, updateNotice } from "../update.ts";
 import { buildStats, type Metric, RANGES, rangeStart, type StatsInput, type StatsRange } from "../stats.ts";
 import { METRICS, type StatsGroup, StatsFooter, statsRows, StatsView } from "./StatsView.tsx";
 import { captureIssues, feedbackContext } from "../capture.ts";
@@ -76,7 +77,8 @@ function agentsByIssue(tree: rex.RexSession[]): Map<string, AgentInfo> {
 }
 
 /** `launch`: an issue to launch once issues first load (setup's "Start your first agent"). */
-export function App({ config: initialConfig, launch: firstLaunch }: { config: Config; launch?: string }) {
+/** `onUpgrade`: `U` on the new-version notice; the caller runs npm once alto has closed. */
+export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: { config: Config; launch?: string; onUpgrade?: () => void }) {
   /** State so the Settings tab applies changes without a restart. */
   const [config, setConfig] = useState(initialConfig);
   const [settingsCursor, setSettingsCursor] = useState(0);
@@ -84,6 +86,8 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
   const { columns, rows: termRows } = useWindowSize();
   const [tab, setTab] = useState<Tab>("issues");
   const [mode, setMode] = useState<Mode>("normal");
+  // From the cache, so launch never waits on npm; the hourly tick refetches at most once a day.
+  const [update, setUpdate] = useState(() => updateNotice());
   const [keysScroll, setKeysScroll] = useState(0);
   const [keysQuery, setKeysQuery] = useState("");
   const [keysTyping, setKeysTyping] = useState(false);
@@ -384,6 +388,13 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
     const t = setInterval(refresh, DEV_POLL_MS);
     return () => clearInterval(t);
   }, [config]);
+
+  useEffect(() => {
+    const check = () => void refreshLatest().then((v) => setUpdate(updateNotice(v)));
+    check();
+    const t = setInterval(check, 60 * 60_000);
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     void refreshIssues();
@@ -1237,6 +1248,7 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
 
     // normal mode
     if (input === "q") return exit();
+    if (input === "U" && update && onUpgrade && !fromSource) return (onUpgrade(), exit());
     if (input === "?") return (setKeysScroll(0), setKeysQuery(""), setKeysTyping(false), setMode("keys"));
     if (input === "n") {
       setFeedback(null);
@@ -1514,7 +1526,7 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
   const width = Math.max(60, columns - 2);
   const listWidth = compact ? Math.max(20, columns - 2) : width;
   // The full header is 4 lines (tabs, rule, chips, hint); compact is 1.
-  const listHeight = Math.max(5, termRows - 12 + (compact ? 3 : 0));
+  const listHeight = Math.max(5, termRows - 12 + (compact ? 3 : 0) - (update ? 1 : 0));
   const working = shownAgents.filter((a) => a.block?.status?.state === "working").length;
   const blocked = shownAgents.filter((a) => a.block?.status?.state === "blocked").length;
   const treeRow = tRows[treeCursor];
@@ -1700,6 +1712,12 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
           <Text dimColor wrap="truncate-end">? keys · g go to · p+1-9 session · 1-7 / tab switch view · n new issue · r refresh · q quit · ctrl+0 back to alto</Text>
         )}
       </Box>
+      {update && (
+        <Text color="yellow" wrap="truncate-end">
+          {update}
+          {onUpgrade && !fromSource && <Text dimColor> · U update</Text>}
+        </Text>
+      )}
     </Box>
   );
 }

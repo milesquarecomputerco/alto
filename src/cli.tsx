@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { render } from "ink";
 import { CONFIG_PATH, configuredProjects, loadConfig } from "./config.ts";
@@ -133,7 +133,8 @@ async function initCommand(): Promise<InitResult> {
 async function doctorCommand() {
   const { styleText } = await import("node:util");
   const { linear, runChecks } = await import("./checks.ts");
-  const checks = (await Promise.all([runChecks(), linear()])).flat();
+  const { refreshLatest, updateNotice } = await import("./update.ts");
+  const [checks, latest] = await Promise.all([Promise.all([runChecks(), linear()]).then((c) => c.flat()), refreshLatest(true)]);
   for (const c of checks) {
     const mark = c.ok ? styleText("green", "✓") : c.required ? styleText("red", "✗") : styleText("yellow", "!");
     console.log(`${mark} ${c.name.padEnd(12)} ${styleText("dim", c.detail)}`);
@@ -141,6 +142,8 @@ async function doctorCommand() {
     if (!c.ok && c.off) console.log(`${pad}${styleText("dim", `Off without it: ${c.off}`)}`);
     if (!c.ok && c.fix) console.log(`${pad}${styleText("dim", "Fix:")} ${c.fix}`);
   }
+  const notice = updateNotice(latest);
+  if (notice) console.log(`\n${styleText("yellow", notice)}`);
   if (checks.some((c) => !c.ok && c.required)) process.exitCode = 1;
 }
 
@@ -149,14 +152,47 @@ async function appCommand(launch?: string) {
   if (!(await claimInstance())) return;
   const config = loadConfig();
   const stopWatching = (await import("./init.ts")).watchRexKeys();
-  const { waitUntilExit } = render(<App config={config} launch={launch} />, { alternateScreen: true, exitOnCtrlC: false });
-  await waitUntilExit();
+  let upgraded = false;
+  // `U` closes the screen so npm's output shows here. A failed install reopens this version.
+  for (;;) {
+    let upgrade = false;
+    const app = <App config={config} launch={launch} onUpgrade={() => (upgrade = true)} />;
+    const { waitUntilExit } = render(app, { alternateScreen: true, exitOnCtrlC: false });
+    await waitUntilExit();
+    launch = undefined;
+    if (!upgrade) break;
+    upgraded = await runUpgrade();
+    if (upgraded) break;
+  }
   stopWatching();
   const state = readState();
   if (state.instance?.pid === process.pid) {
     delete state.instance;
     writeState(state);
   }
+  if (upgraded) await relaunch();
+}
+
+/** `npm i -g …@latest` in the terminal; true when it succeeded. */
+async function runUpgrade(): Promise<boolean> {
+  const { execa } = await import("execa");
+  const { UPGRADE_CMD } = await import("./update.ts");
+  console.log(`$ ${UPGRADE_CMD}`);
+  const r = await execa("sh", ["-c", UPGRADE_CMD], { stdio: "inherit", reject: false });
+  if (r.exitCode === 0) return true;
+  console.log(`\nUpdate failed (exit ${r.exitCode}). Back to alto…`);
+  await new Promise((res) => setTimeout(res, 2500));
+  return false;
+}
+
+/** Start the freshly installed alto in this terminal. Node can't exec, so it runs as a child that this process waits on. */
+async function relaunch() {
+  const { execa } = await import("execa");
+  // The new bundle is at the same path. Its raw-mode input means ctrl+c reaches it as a key, not a signal to us.
+  // Ink left our stdin reading the terminal: stop, or this process swallows the child's keys.
+  process.stdin.pause();
+  const r = await execa(process.execPath, [process.argv[1]!], { stdio: "inherit", reject: false });
+  process.exitCode = r.exitCode ?? 0;
 }
 
 const HELP = `alto: Linear-driven command center for Rex and Claude Code
@@ -187,8 +223,10 @@ Docs: https://github.com/milesquarecomputerco/alto#readme`;
 const arg = process.argv[2];
 if (arg === "-h" || arg === "--help" || arg === "help") console.log(HELP);
 else if (arg === "-v" || arg === "-V" || arg === "--version") {
-  // src/cli.tsx and the bundled dist/cli.js both sit one level below package.json.
-  console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version);
+  const { currentVersion, updateNotice } = await import("./update.ts");
+  console.log(currentVersion());
+  const notice = updateNotice();
+  if (notice) console.log(notice);
 } else if (process.argv[2] === "init") {
   const r = await initCommand();
   if (r.open) await appCommand(r.open.launch);
