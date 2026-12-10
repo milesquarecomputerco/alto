@@ -35,7 +35,7 @@ export const pickLabel = (p: { team: string; project?: string | null }, projectT
 /** An assigned issue, reduced to what ranking needs. */
 export type SetupIssue = { team: string; teamName: string; project: string | null; open: boolean; started: boolean; doneRecently: boolean; repos: string[] };
 export type SetupTeam = { key: string; name: string; projects: string[] };
-export type SetupData = { issues: SetupIssue[]; teams: SetupTeam[] };
+export type SetupData = { issues: SetupIssue[]; teams: SetupTeam[]; /** The workspace's name, shown before alto writes to it */ workspace: string };
 
 const DAYS_30 = 30 * 86_400_000;
 const OPEN = ["triage", "backlog", "unstarted", "started"];
@@ -60,7 +60,7 @@ const SETUP_ISSUES = /* GraphQL */ `
 
 const SETUP_TEAMS = /* GraphQL */ `
   query AltoSetupTeams {
-    viewer { teams(first: 50) { nodes { key name projects(first: 50, filter: { status: { type: { nin: ["completed", "canceled"] } } }) { nodes { name } } } } }
+    viewer { organization { name } teams(first: 50) { nodes { key name projects(first: 50, filter: { status: { type: { nin: ["completed", "canceled"] } } }) { nodes { name } } } } }
   }
 `;
 
@@ -70,7 +70,7 @@ async function fetchViaApi(): Promise<SetupData> {
     completedAt: string | null; state: { type: string }; team: { key: string; name: string }; project: { name: string } | null;
     parent: { project: { name: string } | null } | null; attachments: { nodes: { sourceType: string | null; url: string }[] };
   };
-  type RawTeams = { viewer: { teams: { nodes: { key: string; name: string; projects: { nodes: { name: string }[] } }[] } } };
+  type RawTeams = { viewer: { organization: { name: string }; teams: { nodes: { key: string; name: string; projects: { nodes: { name: string }[] } }[] } } };
   const since = new Date(Date.now() - DAYS_30);
   const [issues, teams] = await Promise.all([
     client.rawRequest<{ issues: { nodes: RawIssue[] } }, { since: string }>(SETUP_ISSUES, { since: since.toISOString() }),
@@ -87,6 +87,7 @@ async function fetchViaApi(): Promise<SetupData> {
       repos: n.attachments.nodes.filter((a) => a.sourceType === "github").flatMap((a) => ghRepo(a.url) ?? []),
     })),
     teams: teams.data!.viewer.teams.nodes.map((t) => ({ key: t.key, name: t.name, projects: t.projects.nodes.map((p) => p.name) })),
+    workspace: teams.data!.viewer.organization.name,
   };
 }
 
@@ -154,6 +155,8 @@ export type LocalRepo = {
   title?: string;
   /** Not a git repo: a folder the agent works in directly. "claude" when found in Claude's history */
   folder?: "claude" | "spotlight";
+  /** Last worked in (ms): its newest commit or checkout for a repo, its newest Claude session for a folder */
+  used?: number;
 };
 
 /** First `# ` heading of the repo's README.md, CLAUDE.md or AGENTS.md. */
@@ -186,7 +189,11 @@ const isDir = (p: string) => {
   }
 };
 
-const toRepo = (p: string): LocalRepo => ({ path: p, name: basename(p), origin: originOf(p), title: titleOf(p) });
+const mtime = (p: string) => statSync(p, { throwIfNoEntry: false })?.mtimeMs;
+/** .git/logs/HEAD changes on every commit, checkout and pull; .git/HEAD when reflogs are off. */
+const repoUsed = (p: string) => mtime(join(p, ".git", "logs", "HEAD")) ?? mtime(join(p, ".git", "HEAD"));
+
+const toRepo = (p: string): LocalRepo => ({ path: p, name: basename(p), origin: originOf(p), title: titleOf(p), used: repoUsed(p) });
 
 /**
  * Git repos up to two levels under the usual roots (`~/Projects/x`, `~/Projects/personal/x`), plus `cwd` when it's
@@ -344,15 +351,15 @@ export function claudeFolders(dir = join(home, ".claude", "projects")): LocalRep
     // Most aren't plain folders: skip the dashed names of repos' worktrees and temp dirs before reading a file.
     if (p.includes("-claude-worktrees-") || /^-(private|tmp|var)-/.test(p)) continue;
     const pdir = join(dir, p);
-    let newest: string | undefined;
+    let newest: { f: string; t: number } | undefined;
     try {
       newest = readdirSync(pdir)
         .filter((f) => f.endsWith(".jsonl"))
         .map((f) => ({ f, t: statSync(join(pdir, f)).mtimeMs }))
-        .sort((a, b) => b.t - a.t)[0]?.f;
+        .sort((a, b) => b.t - a.t)[0];
     } catch {}
-    const cwd = newest && sessionCwd(join(pdir, newest));
-    if (cwd && !out.has(cwd) && plainFolder(cwd)) out.set(cwd, { path: cwd, name: basename(cwd), title: titleOf(cwd), folder: "claude" });
+    const cwd = newest && sessionCwd(join(pdir, newest.f));
+    if (cwd && !out.has(cwd) && plainFolder(cwd)) out.set(cwd, { path: cwd, name: basename(cwd), title: titleOf(cwd), folder: "claude", used: newest!.t });
   }
   return [...out.values()];
 }
@@ -384,6 +391,25 @@ export async function findPlaces(picks: Pick[], cwd = process.cwd()): Promise<Lo
     known,
   ).catch(() => []);
   return [...known, ...named];
+}
+
+/** Repos and Claude-history folders to offer as new projects when Linear has none to suggest: most recently worked in first. */
+export const diskProjects = (places: LocalRepo[], max = 12): LocalRepo[] =>
+  places
+    .filter((l) => l.folder !== "spotlight" && l.used)
+    .sort((a, b) => b.used! - a.used!)
+    .slice(0, max);
+
+/** A new project's name: the README/CLAUDE.md title when it's short ("Kettle & Comet"), else the folder's name. */
+export const diskProjectName = (l: LocalRepo) => (l.title && l.title.length <= 32 ? l.title : l.name);
+
+/** "3d ago" */
+export function ago(ms: number, now = Date.now()): string {
+  const m = Math.max(0, Math.round((now - ms) / 60_000));
+  if (m < 60) return `${m}m ago`;
+  if (m < 60 * 24) return `${Math.round(m / 60)}h ago`;
+  if (m < 60 * 24 * 60) return `${Math.round(m / 1440)}d ago`;
+  return `${Math.round(m / 43_200)}mo ago`;
 }
 
 /** Where `c` clones a pick's repo: ~/Projects/<name>. */

@@ -3,19 +3,20 @@
 import { readFileSync, statSync } from "node:fs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Text, useApp, useInput, useWindowSize } from "ink";
+import { execa } from "execa";
 import { type Check, runChecks } from "../checks.ts";
 import { AGENTS, CONFIG_PATH, configuredAgentCommand, EXPERIMENTAL_AGENT_NOTE, expandHome, findBin, type LinearStyle, loadConfig, type ProjectConfig, projectFor, saveConfig } from "../config.ts";
 import {
-  browseAll, cloneRepo, cloneTarget, completePath, detectAgents, fetchSetupData, findPlaces, installRexKeys, isActive, linearConnected, type LocalRepo, type Pick,
+  ago, browseAll, cloneRepo, cloneTarget, completePath, detectAgents, diskProjectName, diskProjects, fetchSetupData, findPlaces, installRexKeys, isActive, linearConnected, type LocalRepo, type Pick,
   isFolder, isRepo, KIND_NOTE, pathKind, pickKey, pickLabel, preselectAgent, recommend, rexKeysInstalled, saveApiKey, type SetupData, suggestRepo, tildify, toProject,
 } from "../init.ts";
-import { fetchIssues, type Issue } from "../linear.ts";
+import { createProject, fetchIssues, type Issue } from "../linear.ts";
 import { login } from "../linear-mcp.ts";
 import { promptTemplate } from "../prompts.ts";
 import { type Draft, editDraft, emptyDraft } from "./CaptureModal.tsx";
 import { accent, scrollOffset, selectedBg, truncate } from "./theme.tsx";
 
-type Step = "welcome" | "checks" | "connect" | "load" | "pick" | "repos" | "agent" | "style" | "keys" | "first" | "done";
+type Step = "welcome" | "checks" | "connect" | "load" | "seed" | "pick" | "repos" | "agent" | "style" | "keys" | "first" | "done";
 /** `source`: how the suggested repo was found; shown while the path is still the suggestion. */
 type Entry = { pick: Pick; repo: Draft; session: Draft; suggested?: { path: string; source: string } };
 
@@ -23,7 +24,9 @@ type Entry = { pick: Pick; repo: Draft; session: Draft; suggested?: { path: stri
 const METHODS = [
   { id: "key", label: "API key (recommended)", note: "Full features. Paste a personal key from Linear → Settings → Security & access." },
   { id: "browser", label: "Browser sign-in", note: "For workspaces that block API keys. Goes through Linear's MCP: about 2x slower, no manual sort order or status colors." },
+  { id: "signup", label: "I don't have Linear yet", note: "Opens Linear's sign-up in your browser. It's free; then sign in here." },
 ] as const;
+const SIGNUP_URL = "https://linear.app/signup";
 
 /** The counted steps, with the welcome's one-line note for each. Rex shortcuts only when missing; the first agent only on a first run. */
 const STEPS = {
@@ -178,6 +181,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
   const [enteringKey, setEnteringKey] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [loginLog, setLoginLog] = useState<string[]>([]);
+  const [signupOpened, setSignupOpened] = useState(false);
 
   // pick
   const [data, setData] = useState<SetupData>();
@@ -187,6 +191,22 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
   const [filtering, setFiltering] = useState(false);
   const [cursor, setCursor] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Projects made here (SIDE-321): shown with the suggestions, and their folder when made from one on disk.
+  const [created, setCreated] = useState<Pick[]>([]);
+  const [madeFrom, setMadeFrom] = useState<Map<string, string>>(new Map());
+  /** `n` in the picker: a name, an index into `teams`, then a confirm naming the workspace and team. */
+  const [newProject, setNewProject] = useState<{ name: Draft; team: number; confirm: boolean }>();
+  /** Row to move the cursor to once it's in the list */
+  const jumpTo = useRef<string | undefined>(undefined);
+  // seed: no suggestions, so offer a project per local repo or folder
+  const [disk, setDisk] = useState<LocalRepo[]>([]);
+  const [diskPicked, setDiskPicked] = useState<Set<string>>(new Set());
+  const [seedTeam, setSeedTeam] = useState(0);
+  const [seedConfirm, setSeedConfirm] = useState(false);
+  /** Names changed with `r`, by path; `renaming` is the one being edited. Renaming in Linear later would unlink config.json. */
+  const [diskNames, setDiskNames] = useState<Map<string, string>>(new Map());
+  const [renaming, setRenaming] = useState<Draft>();
+  const nameOf = (l: LocalRepo) => diskNames.get(l.path) ?? diskProjectName(l);
 
   // repos and save
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -238,7 +258,13 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
         setRepos(places);
         setSelected(new Set(existing.length ? existing.map(pickKey) : recs.filter(isActive).map(pickKey)));
         setBrowse(recs.length === 0 && existing.length === 0);
-        setStep("pick");
+        // Nothing to suggest: offer projects made from what's on disk first.
+        const fromDisk = recs.length === 0 && existing.length === 0 && d.teams.length ? diskProjects(places) : [];
+        setDisk(fromDisk);
+        setDiskPicked(new Set());
+        setSeedConfirm(false);
+        setCursor(0);
+        setStep(fromDisk.length ? "seed" : "pick");
       })
       .catch((e: Error) => setError(e.message));
   };
@@ -249,27 +275,93 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
   const recs = useMemo(() => (data ? recommend(data) : []), [data]);
   const all = useMemo(() => (data ? browseAll(data, recs) : []), [data, recs]);
   const teamName = (team: string) => data?.teams.find((t) => t.key === team)?.name ?? team;
-  // Configured projects stay on the recommended list even when they have no recent issues.
+  const teams = useMemo(() => [...(data?.teams ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [data]);
+  const workspace = data?.workspace ?? "your workspace";
+  // Configured projects, and ones made here, stay on the recommended list even when they have no recent issues.
   const recRows = useMemo(() => {
     const keys = new Set(recs.map(pickKey));
     const extra = existing.filter((p) => !keys.has(pickKey(p))).map((p): Pick => ({ team: p.team, teamName: teamName(p.team), project: p.project ?? null, open: 0, done: 0, started: 0, repos: [] }));
-    return [...recs, ...extra];
-  }, [recs, existing, data]);
+    const shown = new Set([...recs, ...extra].map(pickKey));
+    return [...recs, ...extra, ...created.filter((p) => !shown.has(pickKey(p)))];
+  }, [recs, existing, data, created]);
   const q = filter.toLowerCase();
   // Team rows read "(other issues)" when the team also has project rows here, "(all issues)" when it doesn't.
   const listTeams = new Set((browse ? all : recRows).filter((p) => p.project).map((p) => p.team));
   const entryTeams = new Set(entries.filter((e) => e.pick.project).map((e) => e.pick.team));
   const list = (browse ? all : recRows).filter((p) => !q || `${pickLabel(p, listTeams)} ${p.teamName}`.toLowerCase().includes(q));
+  useEffect(() => {
+    if (!jumpTo.current) return;
+    const i = list.findIndex((p) => pickKey(p) === jumpTo.current);
+    if (i >= 0) (setCursor(i), (jumpTo.current = undefined));
+  }, [list]);
 
-  const toEntries = () => {
-    const byKey = new Map([...all, ...recRows].map((p) => [pickKey(p), p]));
-    const order = [...recRows, ...all].map(pickKey).filter((k, i, a) => selected.has(k) && a.indexOf(k) === i);
+  // Arguments for the seed step, whose new rows aren't in state yet.
+  const toEntries = (sel = selected, made: Pick[] = [], from = madeFrom) => {
+    const byKey = new Map([...all, ...recRows, ...made].map((p) => [pickKey(p), p]));
+    const order = [...recRows, ...made, ...all].map(pickKey).filter((k, i, a) => sel.has(k) && a.indexOf(k) === i);
     return order.map((k): Entry => {
       const pick = byKey.get(k)!;
       const prev = existing.find((p) => pickKey(p) === k);
-      const suggested = prev ? { path: prev.repo, source: "your config" } : suggestRepo(pick, repos);
+      const suggested = prev ? { path: prev.repo, source: "your config" } : from.has(k) ? { path: from.get(k)!, source: "new project" } : suggestRepo(pick, repos);
       return { pick, repo: draft(suggested?.path ?? ""), session: draft(prev?.session ?? pick.project ?? pick.teamName), suggested };
     });
+  };
+
+  /** Records a project made (or found) in `team`: in the team's list, the suggestions and the picks. */
+  const addCreated = (team: string, name: string, folder?: string) => {
+    const pick: Pick = { team, teamName: teamName(team), project: name, open: 0, done: 0, started: 0, repos: [] };
+    setData((d) => d && { ...d, teams: d.teams.map((t) => (t.key === team && !t.projects.includes(name) ? { ...t, projects: [...t.projects, name] } : t)) });
+    setCreated((c) => [...c.filter((p) => pickKey(p) !== pickKey(pick)), pick]);
+    setSelected((s) => new Set(s).add(pickKey(pick)));
+    if (folder) setMadeFrom((m) => new Map(m).set(pickKey(pick), folder));
+    return pick;
+  };
+  /** A team's project by name, ignoring case: making one that exists picks it instead. */
+  const existingProject = (team: string, name: string) => data?.teams.find((t) => t.key === team)?.projects.find((p) => p.toLowerCase() === name.toLowerCase());
+
+  const makeProject = (team: number, name: string) => {
+    const t = teams[team]!;
+    const found = existingProject(t.key, name);
+    setNewProject(undefined);
+    if (found) {
+      jumpTo.current = pickKey(addCreated(t.key, found));
+      return setError(`${found} already exists in ${t.name}: picked it`);
+    }
+    setBusy(`Creating ${name}…`);
+    void createProject(t, name)
+      .then((saved) => (jumpTo.current = pickKey(addCreated(t.key, saved))))
+      .catch((e: Error) => setError(`Couldn't create ${name}: ${e.message}`))
+      .finally(() => setBusy(undefined));
+  };
+
+  /** One project per picked folder, in order; then straight to the folder step with each folder set. */
+  const makeFromDisk = async () => {
+    const t = teams[seedTeam]!;
+    const chosen = disk.filter((l) => diskPicked.has(l.path));
+    const dupe = chosen.map(nameOf).find((n, i, a) => a.findIndex((m) => m.toLowerCase() === n.toLowerCase()) !== i);
+    if (dupe) return (setSeedConfirm(false), setError(`Two folders would both be ${dupe}: r renames one`));
+    const made: Pick[] = [];
+    const from = new Map(madeFrom);
+    for (const [i, l] of chosen.entries()) {
+      const name = nameOf(l);
+      setBusy(`Creating ${name} (${i + 1} of ${chosen.length})…`);
+      try {
+        const saved = existingProject(t.key, name) ?? (await createProject(t, name));
+        const pick = addCreated(t.key, saved, tildify(l.path));
+        made.push(pick);
+        from.set(pickKey(pick), tildify(l.path));
+      } catch (e) {
+        setBusy(undefined);
+        setSeedConfirm(false);
+        // The ones made so far stay picked; skipping goes on with them.
+        return setError(`Couldn't create ${name}: ${(e as Error).message}`);
+      }
+    }
+    setBusy(undefined);
+    setEntries(toEntries(new Set([...selected, ...made.map(pickKey)]), made, from));
+    setCursor(0);
+    setField("repo");
+    setStep("repos");
   };
 
   const projects = () => entries.map((e) => toProject(e.pick, e.repo.text.trim(), e.session.text.trim(), existing.find((p) => pickKey(p) === pickKey(e.pick))));
@@ -366,6 +458,11 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
       if (k.upArrow || input === "k") return setMethod((m) => Math.max(0, m - 1));
       if (k.return) {
         if (METHODS[method]!.id === "key") return setEnteringKey(true);
+        if (METHODS[method]!.id === "signup") {
+          void execa("open", [SIGNUP_URL], { reject: false });
+          setSignupOpened(true);
+          return setMethod(METHODS.findIndex((m) => m.id === "browser"));
+        }
         setBusy("Waiting for the browser sign-in…");
         setSigningIn(true);
         setLoginLog([]);
@@ -383,7 +480,59 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
       return;
     }
 
+    if (step === "seed") {
+      if (seedConfirm) {
+        if (k.return || input === "y") return void makeFromDisk();
+        if (k.escape || input === "n") return setSeedConfirm(false);
+        return;
+      }
+      if (renaming) {
+        const l = disk[cursor]!;
+        if (k.escape) return setRenaming(undefined);
+        if (k.return) {
+          if (!renaming.text.trim()) return setError("Type a name");
+          setDiskNames((m) => new Map(m).set(l.path, renaming.text.trim()));
+          setDiskPicked((s) => new Set(s).add(l.path));
+          return setRenaming(undefined);
+        }
+        const next = editDraft(renaming, input, k);
+        if (next) setRenaming(next);
+        return;
+      }
+      if (k.escape || input === "s") return (setCursor(0), setStep("pick"));
+      if (input === "r" && disk[cursor]) return setRenaming(draft(nameOf(disk[cursor]!)));
+      if (k.downArrow || input === "j") return setCursor((c) => Math.min(disk.length - 1, c + 1));
+      if (k.upArrow || input === "k") return setCursor((c) => Math.max(0, c - 1));
+      if (k.tab) return setSeedTeam((t) => (t + 1) % teams.length);
+      if (input === " ") {
+        const l = disk[cursor];
+        if (!l) return;
+        return setDiskPicked((s) => {
+          const n = new Set(s);
+          if (n.has(l.path)) n.delete(l.path);
+          else n.add(l.path);
+          return n;
+        });
+      }
+      if (k.return) return diskPicked.size ? setSeedConfirm(true) : setError("Pick a folder (space), or s to skip");
+      return;
+    }
+
     if (step === "pick") {
+      if (newProject) {
+        const name = newProject.name.text.trim();
+        if (newProject.confirm) {
+          if (k.return || input === "y") return makeProject(newProject.team, name);
+          if (k.escape || input === "n") return setNewProject({ ...newProject, confirm: false });
+          return;
+        }
+        if (k.escape) return setNewProject(undefined);
+        if (k.tab) return setNewProject({ ...newProject, team: (newProject.team + 1) % teams.length });
+        if (k.return) return name ? setNewProject({ ...newProject, confirm: true }) : setError("Type a name for the project");
+        const next = editDraft(newProject.name, input, k);
+        if (next) setNewProject({ ...newProject, name: next });
+        return;
+      }
       if (filtering) {
         if (k.escape) return (setFilter(""), setFiltering(false), setCursor(0));
         if (k.return || k.downArrow) return setFiltering(false);
@@ -395,6 +544,10 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
       if (k.upArrow || input === "k") return setCursor((c) => Math.max(0, c - 1));
       if (input === "/") return setFiltering(true);
       if (k.tab) return (setBrowse((b) => !b), setCursor(0));
+      if (input === "n" && teams.length) {
+        const at = teams.findIndex((t) => t.key === list[cursor]?.team);
+        return setNewProject({ name: emptyDraft, team: Math.max(0, at), confirm: false });
+      }
       if (input === " ") {
         const p = list[cursor];
         if (!p) return;
@@ -489,7 +642,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
     if (step === "done" && (k.return || k.escape || input === "q")) finish({ wrote: true });
   });
 
-  const current: Counted = step === "welcome" || step === "checks" || step === "load" ? "connect" : step === "done" ? counted.at(-1)! : step;
+  const current: Counted = step === "welcome" || step === "checks" || step === "load" ? "connect" : step === "seed" ? "pick" : step === "done" ? counted.at(-1)! : step;
   const at = counted.indexOf(current);
   const title = (
     <Box marginBottom={1}>
@@ -603,6 +756,14 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
         </Text>
         {!connected && !enteringKey && !signingIn && (
           <Box flexDirection="column" marginTop={1}>
+            {signupOpened && (
+              <Box flexDirection="column" marginBottom={1}>
+                <Text>
+                  <Text color={accent}>Linear's sign-up is open in your browser.</Text> It's free. Come back when your workspace is ready, then choose Browser sign-in.
+                </Text>
+                <Text dimColor>Not open? {SIGNUP_URL}</Text>
+              </Box>
+            )}
             <Text bold>How should alto connect to Linear?</Text>
             <Box flexDirection="column" marginTop={1}>
               {METHODS.map((m, i) => {
@@ -621,6 +782,9 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
                   </Box>
                 );
               })}
+            </Box>
+            <Box marginTop={1}>
+              <Text dimColor>Want personal projects kept apart from work? Sign in to a personal workspace.</Text>
             </Box>
           </Box>
         )}
@@ -651,24 +815,86 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
       </Box>
     );
 
+  if (step === "seed") {
+    const height = Math.max(4, rows - 12);
+    const start = scrollOffset(cursor, disk.length, height);
+    const nameW = Math.min(34, Math.max(16, ...disk.map((l) => nameOf(l).length + 2), (renaming?.text.length ?? 0) + 3));
+    const pathW = Math.min(44, Math.max(20, ...disk.map((l) => tildify(l.path).length + 2)));
+    const team = teams[seedTeam];
+    const anyProjects = !!data?.teams.some((t) => t.projects.length);
+    const names = disk.filter((l) => diskPicked.has(l.path)).map(nameOf);
+    return (
+      <Box flexDirection="column" paddingX={1} width={width}>
+        {title}
+        <Text bold>{anyProjects ? "Nothing assigned to you yet." : "No Linear projects yet."} Make some from what you work on?</Text>
+        <Text dimColor>Each folder you pick becomes a Linear project, with the folder already set. Most recently worked in first.</Text>
+        <Box flexDirection="column" marginTop={1}>
+          {disk.slice(start, start + height).map((l, i) => {
+            const on = start + i === cursor;
+            const picked = diskPicked.has(l.path);
+            return (
+              <Box key={l.path} backgroundColor={on ? selectedBg : undefined} width={width - 2}>
+                <Text color={on ? accent : undefined}>{on ? "› " : "  "}</Text>
+                <Text color={picked ? accent : "gray"}>{picked ? "[x] " : "[ ] "}</Text>
+                <Box width={nameW}>
+                  {on && renaming ? <Field d={renaming} on /> : <Text bold={on}>{truncate(nameOf(l), nameW - 1)}</Text>}
+                </Box>
+                <Box width={pathW}>
+                  <Text dimColor>{truncate(tildify(l.path), pathW - 1)}</Text>
+                </Box>
+                <Text dimColor>
+                  {l.folder ? "Claude session" : "commit"} {ago(l.used!)}
+                </Text>
+              </Box>
+            );
+          })}
+        </Box>
+        <Box marginTop={1}>
+          {seedConfirm ? (
+            <Text>
+              Create {names.length === 1 ? <Text bold>{names[0]}</Text> : <><Text bold>{plural(names.length, "project")}</Text> ({names.join(", ")})</>} in {workspace} / {team?.name}?
+            </Text>
+          ) : (
+            <Text>
+              <Text dimColor>In </Text>
+              {workspace} / {team?.name}
+              {teams.length > 1 && <Text dimColor> (tab to change)</Text>}
+            </Text>
+          )}
+        </Box>
+        {status}
+        <Hint>
+          {seedConfirm
+            ? "enter create · esc back"
+            : renaming
+              ? "type a name · enter done · esc cancel"
+              : `${diskPicked.size} picked · space toggle · r rename${teams.length > 1 ? " · tab team" : ""} · enter create · s skip to all teams and projects`}
+        </Hint>
+      </Box>
+    );
+  }
+
   if (step === "pick") {
-    const height = Math.max(5, rows - 9);
+    const height = Math.max(5, rows - (newProject ? 13 : 9));
     const start = scrollOffset(cursor, list.length, height);
     const labelW = Math.min(44, Math.max(20, ...list.map((p) => pickLabel(p, listTeams).length + 2)));
     const open = data?.issues.filter((i) => i.open) ?? [];
-    const teams = new Set(open.map((i) => i.team)).size;
+    const teamCount = new Set(open.map((i) => i.team)).size;
     const active = recs.filter(isActive).length;
     const found = existing.length
       ? "Your configured projects are picked."
-      : `Found ${plural(open.length, "open issue")} assigned to you in ${plural(teams, "team")}.` +
+      : `Found ${plural(open.length, "open issue")} assigned to you in ${plural(teamCount, "team")}.` +
         (active ? ` The ${active} with work in the last 30 days ${active === 1 ? "is" : "are"} picked.` : "");
     return (
       <Box flexDirection="column" paddingX={1} width={width}>
         {title}
-        <Text bold>{browse ? "All teams and projects" : "Which projects are you working on?"}</Text>
-        <Text dimColor>{browse ? "Includes ones with nothing assigned to you yet." : found}</Text>
+        <Text>
+          <Text bold>{browse ? "All teams and projects" : "Which projects are you working on?"}</Text>
+          <Text dimColor>  in {workspace}</Text>
+        </Text>
+        <Text dimColor>{browse ? "Includes ones with nothing assigned to you yet. A team row covers all its issues; n makes a project." : found}</Text>
         <Box flexDirection="column" marginTop={1}>
-          {list.length === 0 && <Text dimColor>  {filter ? "Nothing matches" : "No assigned issues in the last 30 days: tab to browse all"}</Text>}
+          {list.length === 0 && <Text dimColor>  {filter ? "Nothing matches" : "No assigned issues in the last 30 days: tab to browse all, or n to make a project"}</Text>}
           {list.slice(start, start + height).map((p, i) => {
             const on = start + i === cursor;
             const picked = selected.has(pickKey(p));
@@ -684,11 +910,38 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
             );
           })}
         </Box>
+        {newProject && (
+          <Box flexDirection="column" marginTop={1} borderStyle="round" borderColor={accent} paddingX={1} width={width - 2}>
+            {newProject.confirm ? (
+              <Text>
+                Create <Text bold>{newProject.name.text.trim()}</Text> in {workspace} / {teams[newProject.team]?.name}?
+              </Text>
+            ) : (
+              <>
+                <Text>
+                  <Text bold>New project </Text>
+                  <Field d={newProject.name} on placeholder="name" />
+                </Text>
+                <Text>
+                  <Text dimColor>in {workspace} / </Text>
+                  {teams[newProject.team]?.name}
+                  {teams.length > 1 && <Text dimColor> (tab to change)</Text>}
+                </Text>
+              </>
+            )}
+          </Box>
+        )}
         {status}
         <Box marginTop={1}>
           {filtering || filter ? <Text color={filtering ? accent : undefined}>/{filter}{filtering ? "▏" : ""}  </Text> : null}
           <Text dimColor>
-          {filtering ? "type to search · enter done · esc clear" : `${selected.size} picked · space toggle · tab ${browse ? "suggested" : "browse all"} · / search · enter next · esc quit`}
+          {newProject
+            ? newProject.confirm
+              ? "enter create · esc edit"
+              : `type a name${teams.length > 1 ? " · tab team" : ""} · enter next · esc cancel`
+            : filtering
+              ? "type to search · enter done · esc clear"
+              : `${selected.size} picked · space toggle · tab ${browse ? "suggested" : "browse all"} · / search · n new project · enter next · esc quit`}
           </Text>
         </Box>
       </Box>

@@ -382,6 +382,18 @@ export async function createIssue(d: IssueDraft): Promise<{ id: string; uuid: st
   return { id: issue.identifier, uuid: issue.id, title: issue.title, url: issue.url };
 }
 
+/** Creates a project in one team (`alto init`, SIDE-321); returns its name as Linear saved it. */
+export async function createProject(team: { key: string; name: string }, name: string): Promise<string> {
+  if (viaMcp()) return mcp.createProject(team, name);
+  const t = (await teamMeta()).teams.find((x) => x.key === team.key);
+  if (!t) throw new Error(`Couldn't create project: unknown team ${team.key}`);
+  const res = await linear().createProject({ name, teamIds: [t.id] });
+  const p = await res.project;
+  // teamMeta is cached for the run: a capture filed into the new project right after needs to see it.
+  if (p) t.projects.push({ id: p.id, name: p.name });
+  return p?.name ?? name;
+}
+
 /** Uploads a local file to Linear's storage; returns its asset URL for Markdown. */
 export async function uploadFile(name: string, contentType: string, body: Buffer): Promise<string> {
   if (viaMcp()) return mcp.uploadFile(name, contentType, body);
