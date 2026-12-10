@@ -13,8 +13,8 @@ What Rex (Superlogical's terminal) offers for automation, and which parts alto u
 
 - **IDs:** `session:<uuid>`, `window:…`, `block:…`. IDs never change and are never reused.
 - **Targets:** a target can be a full ID, a label (case-insensitive), a 1-based position, or an ID suffix of at least 4 characters. An ambiguous target exits with code 3.
-- **Env:** every Rex terminal has `REX_SESSION`, `REX_BLOCK` and `REX_SERVER`.
-- **Gotcha:** `-b <block>` resolves inside the caller's session (`REX_SESSION`), even for a full ID. Pass `-s <session>` with every block command.
+- **Env:** every Rex terminal has `REX_BLOCK` and `REX_SERVER`. Rex 1.0 stopped setting `REX_SESSION`; `rex whoami --json` gives the session.
+- **Gotcha:** `-b <block>` resolves inside the caller's session, even for a full ID. Pass `-s <session>` with every block command.
 
 ## Commands alto uses
 
