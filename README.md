@@ -24,6 +24,8 @@ alto init
 alto         # inside a Rex tab
 ```
 
+**Upgrading:** `npm i -g @milesquarecomputerco/alto@latest`. alto checks npm once a day and says when a new version is out, in its footer, `alto --version` and `alto doctor` (`NO_UPDATE_NOTIFIER=1` turns that off).
+
 `alto init` checks the requirements, connects Linear, picks your teams and projects, finds their repos, and launches an agent on one of your issues. Rerun it any time to add or remove projects.
 
 <details>
