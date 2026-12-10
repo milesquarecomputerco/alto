@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { execa } from "execa";
 import { type Config, expandHome, otherHome, projectFor, type ProjectConfig, STATE_DIR } from "./config.ts";
 import { fetchIssueDetail, type Issue, type IssueDetail, isFinished, markInProgress } from "./linear.ts";
-import { prompt, promptTemplate, workflow } from "./prompts.ts";
+import { prompt, promptTemplate, workflow, workflowStyle } from "./prompts.ts";
 import * as rex from "./rex.ts";
 import { readState, saveLaunch, type Launch } from "./state.ts";
 
@@ -118,7 +118,7 @@ function resolveProject(issue: Issue, config: Config, override?: ProjectConfig) 
   const project = override ?? projectForIssue(issue, config);
   if (!project) throw new Error(`No project in ~/.config/alto/config.json for ${issue.team}${issue.project ? ` / ${issue.project}` : ""}`);
   const repo = expandHome(project.repo);
-  if (!existsSync(repo)) throw new Error(`Repo not found: ${project.repo}`);
+  if (!existsSync(repo)) throw new Error(`Folder not found: ${project.repo}`);
   return { project, repo };
 }
 
@@ -143,8 +143,10 @@ const formatComments = (d: IssueDetail) =>
  * The launch prompt with the issue inlined, so the agent doesn't need Linear access. Fetches the description and
  * comments only when the template uses them; if that fails, the agent is pointed at the URL instead.
  */
-async function launchPrompt(issue: Issue, name: "launch" | "launch-checkout", cwd: string, config: Config): Promise<string> {
-  const vars: Record<string, string> = { id: issue.identifier, title: issue.title, url: issue.url, branch: issue.branchName, worktree: cwd, workflow: workflow(config.linearStyle) };
+async function launchPrompt(issue: Issue, name: "launch" | "launch-checkout" | "launch-folder", cwd: string, config: Config): Promise<string> {
+  // A plain folder has no branch to link: only the style rules, not the branch and PR linking rules.
+  const rules = name === "launch-folder" ? workflowStyle(config.linearStyle) : workflow(config.linearStyle);
+  const vars: Record<string, string> = { id: issue.identifier, title: issue.title, url: issue.url, branch: issue.branchName, worktree: cwd, workflow: rules };
   if (/\{\{(description|comments)\}\}/.test(promptTemplate(name))) {
     const unavailable = `(Couldn't load from Linear; see ${issue.url})`;
     const detail = await fetchIssueDetail(issue.identifier).catch(() => undefined);
@@ -160,14 +162,16 @@ async function launchPrompt(issue: Issue, name: "launch" | "launch-checkout", cw
  */
 export async function launch(issue: Issue, config: Config, mode: LaunchMode, focus = true, task?: string, override?: ProjectConfig): Promise<{ launch: Launch; warning?: string }> {
   const { project, repo } = resolveProject(issue, config, override);
-  const useWorktree = project.worktrees !== false;
+  // A plain folder (no git) is worked in directly, whatever `worktrees` says.
+  const isGit = existsSync(join(repo, ".git"));
+  const useWorktree = isGit && project.worktrees !== false;
   const cwd = useWorktree ? worktreePath(repo, issue) : repo;
   const fresh = useWorktree && !existsSync(cwd);
   // Best-effort: a failure here shouldn't block the launch.
   if (useWorktree) await excludeWorktreesDir(repo).catch(() => {});
   const [create, text] = await Promise.all([
     fresh ? worktreeAddCommand(repo, cwd, issue) : undefined,
-    task ?? launchPrompt(issue, useWorktree ? "launch" : "launch-checkout", cwd, config),
+    task ?? launchPrompt(issue, !isGit ? "launch-folder" : useWorktree ? "launch" : "launch-checkout", cwd, config),
   ]);
   let command = config.agentCommand.replace("{prompt}", () => promptArg(issue, text));
   // Pin the Claude session ID so the issue can be resumed after it's finished and its tab closed.
