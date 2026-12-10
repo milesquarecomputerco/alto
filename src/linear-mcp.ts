@@ -371,6 +371,12 @@ export async function createIssue(d: IssueDraft): Promise<{ id: string; uuid: st
   return { id: r.id, uuid: r.uuid, title: r.title, url: r.url };
 }
 
+/** save_project takes team names, not keys. */
+export async function createProject(team: { key: string; name: string }, name: string): Promise<string> {
+  const r = await call<{ name: string }>("save_project", { name, addTeams: [team.name] });
+  return r.name ?? name;
+}
+
 /** Uploads a local file to Linear's storage; returns its asset URL for Markdown. */
 export async function uploadFile(name: string, contentType: string, body: Buffer): Promise<string> {
   type Prepared = { assetUrl: string; uploadRequest: { url: string; headers: Record<string, string> } };
@@ -397,11 +403,12 @@ export async function fetchSetupData(): Promise<SetupData> {
     }
     return out;
   };
-  const [open, recent, teams, projects] = await Promise.all([
+  const [open, recent, teams, projects, workspace] = await Promise.all([
     Promise.all(["triage", "backlog", "unstarted", "started"].map((state) => listAll({ assignee: "me", state }))).then((g) => g.flat()),
     Promise.all(["completed", "canceled"].map((state) => listAll({ assignee: "me", state, updatedAt: since.toISOString() }, 1))).then((g) => g.flat()),
     pages<Team>("list_teams", "teams", { limit: 250 }),
     pages<Project>("list_projects", "projects", { limit: 50, fields: ["name", "status", "teams"] }),
+    call<{ name: string }>("get_workspace", {}).then((w) => w.name, () => "your workspace"),
   ]);
   const parents = await withParentProjects([...open, ...recent]);
   const teamName = new Map(teams.map((t) => [t.key, t.name]));
@@ -434,5 +441,6 @@ export async function fetchSetupData(): Promise<SetupData> {
   return {
     issues: issues.map((x) => x.i),
     teams: teams.map((t) => ({ key: t.key, name: t.name, projects: live.filter((p) => p.teams.some((pt) => pt.key === t.key)).map((p) => p.name) })),
+    workspace,
   };
 }
