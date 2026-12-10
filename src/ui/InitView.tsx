@@ -6,8 +6,8 @@ import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { type Check, runChecks } from "../checks.ts";
 import { AGENTS, CONFIG_PATH, configuredAgentCommand, EXPERIMENTAL_AGENT_NOTE, expandHome, findBin, type LinearStyle, loadConfig, type ProjectConfig, projectFor, saveConfig } from "../config.ts";
 import {
-  browseAll, cloneRepo, cloneTarget, completePath, detectAgents, fetchSetupData, findRepos, installRexKeys, isActive, linearConnected, type LocalRepo, type Pick,
-  isRepo, pickKey, pickLabel, preselectAgent, recommend, rexKeysInstalled, saveApiKey, type SetupData, spotlightRepos, suggestRepo, tildify, toProject,
+  browseAll, cloneRepo, cloneTarget, completePath, detectAgents, fetchSetupData, findPlaces, installRexKeys, isActive, linearConnected, type LocalRepo, type Pick,
+  isFolder, isRepo, KIND_NOTE, pathKind, pickKey, pickLabel, preselectAgent, recommend, rexKeysInstalled, saveApiKey, type SetupData, suggestRepo, tildify, toProject,
 } from "../init.ts";
 import { fetchIssues, type Issue } from "../linear.ts";
 import { login } from "../linear-mcp.ts";
@@ -231,14 +231,11 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
     setError(undefined);
     fetchSetupData()
       .then(async (d) => {
-        const found = findRepos();
-        const extra = await spotlightRepos(
-          d.issues.flatMap((i) => i.repos),
-          found,
-        ).catch(() => []);
         const recs = recommend(d);
+        // Picks' PR repos and names drive Spotlight; the recommended rows cover what's likely to be picked.
+        const places = await findPlaces(recs);
         setData(d);
-        setRepos([...found, ...extra]);
+        setRepos(places);
         setSelected(new Set(existing.length ? existing.map(pickKey) : recs.filter(isActive).map(pickKey)));
         setBrowse(recs.length === 0 && existing.length === 0);
         setStep("pick");
@@ -299,8 +296,8 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
 
   /** Repos step → agent, once every row has a repo and a session. */
   const reposDone = () => {
-    const bad = entries.findIndex((e) => !isRepo(e.repo.text));
-    if (bad >= 0) return (setCursor(bad), setField("repo"), setError(`${pickLabel(entries[bad]!.pick, entryTeams)}: no git repo at that path`));
+    const bad = entries.findIndex((e) => !isFolder(e.repo.text));
+    if (bad >= 0) return (setCursor(bad), setField("repo"), setError(`${pickLabel(entries[bad]!.pick, entryTeams)}: no folder at that path`));
     const blank = entries.findIndex((e) => !e.session.text.trim());
     if (blank >= 0) return (setCursor(blank), setField("session"), setError(`${pickLabel(entries[blank]!.pick, entryTeams)}: needs a session label`));
     setStep("agent");
@@ -431,7 +428,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
         if (field === "repo" && !isRepo(e.repo.text)) {
           const done = completePath(e.repo.text);
           if (done !== e.repo.text) return setEntry(cursor, { repo: draft(done) });
-          if (e.repo.text.trim()) return;
+          if (e.repo.text.trim() && !isFolder(e.repo.text)) return;
         }
         return setField((f) => (f === "repo" ? "session" : "repo"));
       }
@@ -711,16 +708,21 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
         {title}
         <Text>
           <Text bold>Where's the code?</Text>
-          <Text dimColor>  Agents work in this repo, one worktree per issue, in tabs of this Rex session.</Text>
+          <Text dimColor>  A git repo (a worktree per issue) or any folder (agents work in it directly). Agents run in tabs of the Rex session.</Text>
         </Text>
         <Box marginTop={1}>
-          <Text dimColor>{"  " + "".padEnd(labelW) + "Repo".padEnd(repoW + srcW + 2) + "Rex session"}</Text>
+          <Text dimColor>{"  " + "".padEnd(labelW) + "Folder".padEnd(repoW + srcW + 2) + "Rex session"}</Text>
         </Box>
         {entries.slice(start, start + height).map((x, i) => {
           const on = start + i === cursor;
-          const found = isRepo(x.repo.text);
+          const kind = pathKind(x.repo.text);
+          const found = !!kind;
           const source = x.suggested && x.repo.text === x.suggested.path ? x.suggested.source : "";
-          const help = !found && x.pick.repos[0] ? `type a path (tab completes)${canClone && !x.repo.text.trim() ? ` · c clone ${x.pick.repos[0]}` : ""}` : !found ? "type a path (tab completes)" : "";
+          const help = !kind
+            ? `type a path (tab completes)${x.pick.repos[0] && canClone && !x.repo.text.trim() ? ` · c clone ${x.pick.repos[0]}` : ""}`
+            : on
+              ? `✓ ${KIND_NOTE[kind]}`
+              : "";
           return (
             <Box key={pickKey(x.pick)} flexDirection="column">
               <Box backgroundColor={on ? selectedBg : undefined} width={width - 2}>
@@ -746,7 +748,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
           );
         })}
         {status}
-        <Hint>{`type to edit · tab ${field === "repo" ? "complete/session" : "repo"}${gh && field === "repo" ? " · c clone" : ""} · ↑↓ move · enter next · esc back`}</Hint>
+        <Hint>{`type to edit · tab ${field === "repo" ? "complete/session" : "folder"}${gh && field === "repo" ? " · c clone" : ""} · ↑↓ move · enter next · esc back`}</Hint>
       </Box>
     );
   }

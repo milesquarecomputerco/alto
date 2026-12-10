@@ -160,6 +160,8 @@ Issues and Backlog list your assigned issues in configured projects (`a` in Sett
    - If the checkout fails, Claude doesn't start
    - In a new worktree, the project's `setup` command runs first (e.g. `"setup": "./bootstrap-worktree.sh"`). Claude starts even if it fails, so the error stays on screen
 
+A project's `repo` can also be a plain folder (not a git repo), for work with no code. The agent works in the folder directly, with the `launch-folder` prompt: no worktree, branch or PR.
+
 The pane is labeled with the issue ID, and its status column follows Claude's own status reports.
 
 **Per-project options:**
@@ -476,7 +478,7 @@ Every prompt alto sends to Claude is a file in [`prompts/`](prompts). Copy one t
 
 **The prompts** in [`prompts/`](prompts):
 
-- **Agents:** `launch` (`launch-checkout` for `worktrees: false`), `workflow`, `workflow-style`
+- **Agents:** `launch` (`launch-checkout` for `worktrees: false`, `launch-folder` for a plain folder), `workflow`, `workflow-style`
 - **Today:** `brief`
 - **Quick capture and feedback:** `capture`, `feedback`
 - **Log:** `log-day`, `log-rollup`, `log-signoff`, plus the `log-rules` they share

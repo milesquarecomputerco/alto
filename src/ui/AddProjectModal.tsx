@@ -1,6 +1,6 @@
 // Add a project without leaving alto (SIDE-260): the palette picks the team/project, this confirms its repo and session.
 import { Box, Text } from "ink";
-import { isRepo, type Pick } from "../init.ts";
+import { KIND_NOTE, pathKind, type Pick } from "../init.ts";
 import { type Draft } from "./CaptureModal.tsx";
 import { Field } from "./InitView.tsx";
 import { accent } from "./theme.tsx";
@@ -18,11 +18,11 @@ export type AddProject = {
   canClone: boolean;
 };
 
-/** The GitHub repo `c` would clone: only while the repo field is empty. */
+/** The GitHub repo `c` would clone: only while the folder field is empty. */
 export const cloneableRepo = (a: AddProject) => (a.canClone && !a.repo.text.trim() ? a.pick.repos[0] : undefined);
 
 export function AddProjectModal({ add, width }: { add: AddProject; width: number }) {
-  const found = isRepo(add.repo.text);
+  const kind = pathKind(add.repo.text);
   const source = add.suggested && add.repo.text === add.suggested.path ? add.suggested.source : "";
   const gh = cloneableRepo(add);
   return (
@@ -35,9 +35,9 @@ export function AddProjectModal({ add, width }: { add: AddProject; width: number
       </Box>
       <Box marginTop={1}>
         <Box width={14}>
-          <Text dimColor>Repo</Text>
+          <Text dimColor>Folder</Text>
         </Box>
-        <Text color={found ? "green" : "red"}>{found ? "✓ " : "✗ "}</Text>
+        <Text color={kind ? "green" : "red"}>{kind ? "✓ " : "✗ "}</Text>
         <Field d={add.repo} on={add.field === "repo"} placeholder="not found: type a path" />
         {source && <Text dimColor>  {source}</Text>}
       </Box>
@@ -49,10 +49,11 @@ export function AddProjectModal({ add, width }: { add: AddProject; width: number
         <Field d={add.session} on={add.field === "session"} />
       </Box>
       <Box marginTop={1}>
-        <Text dimColor>Agents work in this repo, one worktree per issue, in tabs of this Rex session.</Text>
+        <Text dimColor>{kind ? `✓ ${KIND_NOTE[kind]}` : "A git repo (a worktree per issue) or any folder (agents work in it directly)."}</Text>
       </Box>
+      <Text dimColor>Agents run in tabs of this Rex session.</Text>
       <Text dimColor>
-        {`enter save · tab ${add.field === "repo" ? "complete/session" : "repo"}${gh && add.field === "repo" ? ` · c clone ${gh}` : ""} · esc cancel`}
+        {`enter save · tab ${add.field === "repo" ? "complete/session" : "folder"}${gh && add.field === "repo" ? ` · c clone ${gh}` : ""} · esc cancel`}
       </Text>
     </Box>
   );

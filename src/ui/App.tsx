@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { execa } from "execa";
 import { homedir } from "node:os";
 import { AGENTS, CONFIG_PATH, type Config, configuredProjects, findBin, projectFor, saveConfig } from "../config.ts";
-import { browseAll, cloneRepo, cloneTarget, completePath, fetchSetupData, findRepos, isRepo, type Pick, pickKey, pickLabel, recommend, spotlightRepos, suggestRepo, toProject } from "../init.ts";
+import { browseAll, cloneRepo, cloneTarget, completePath, fetchSetupData, findPlaces, isFolder, isRepo, type Pick, pickKey, pickLabel, recommend, suggestRepo, toProject } from "../init.ts";
 import { type AddProject, AddProjectModal, cloneableRepo } from "./AddProjectModal.tsx";
 import { fetchDoneSince, fetchIssueDetail, fetchIssues, fetchProjects, fetchTeamStates, isFinished, type Issue, type IssueState, linearReviewUrl, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
 import { closeAgentPane, closeFinishedAgents, closeFinishedNow } from "../autoclose.ts";
@@ -994,12 +994,10 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
       }));
     });
 
-  /** Step 2: find the pick's repo (its PRs' clone, else a folder named like it), then confirm it and the session. */
+  /** Step 2: find the pick's folder (its PRs' clone, else a repo or plain folder named like it), then confirm it and the session. */
   const confirmRepo = async (p: Pick, label: string) => {
-    say("Looking for its repo…", "cyan");
-    const local = findRepos();
-    const extra = p.repos.length ? await spotlightRepos(p.repos, local).catch(() => []) : [];
-    const suggested = suggestRepo(p, [...local, ...extra]);
+    say("Looking for its folder…", "cyan");
+    const suggested = suggestRepo(p, await findPlaces([p]));
     const path = suggested?.path ?? "";
     setFlash(null);
     setAdding({ pick: p, label, repo: draftOf(path), session: draftOf(p.project ?? p.teamName), field: "repo", suggested, canClone: !!findBin("gh") });
@@ -1011,7 +1009,7 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
     // Tab completion leaves a trailing slash.
     const repo = a.repo.text.trim().replace(/(.)\/+$/, "$1");
     const session = a.session.text.trim();
-    if (!isRepo(repo)) return (setAdding({ ...a, field: "repo" }), say("No git repo at that path", "red"));
+    if (!isFolder(repo)) return (setAdding({ ...a, field: "repo" }), say("No folder at that path", "red"));
     if (!session) return (setAdding({ ...a, field: "session" }), say("Needs a Rex session label", "red"));
     try {
       setConfig(saveConfig({ projects: [...configuredProjects(), toProject(a.pick, repo, session)] }));
@@ -1167,12 +1165,12 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
       const a = adding;
       if (key.escape) return (setAdding(null), setMode("normal"));
       if (key.return) return saveAdded(a);
-      // In the repo field tab completes; once it's a repo, tab moves on to the session.
+      // In the folder field tab completes; it moves on to the session only once there's nothing half-typed.
       if (key.tab) {
         if (a.field === "repo" && !isRepo(a.repo.text)) {
           const done = completePath(a.repo.text);
           if (done !== a.repo.text) return setAdding({ ...a, repo: draftOf(done) });
-          if (a.repo.text.trim()) return;
+          if (a.repo.text.trim() && !isFolder(a.repo.text)) return;
         }
         return setAdding({ ...a, field: a.field === "repo" ? "session" : "repo" });
       }
