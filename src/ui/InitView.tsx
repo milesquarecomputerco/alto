@@ -53,6 +53,8 @@ const readText = (p: string) => {
   }
 };
 const RECHECK_MS = 2000;
+/** The picker's subtitle when nothing is assigned to you yet (SIDE-325). */
+const EMPTY = "Nothing assigned to you yet. Pick a team to start, or press r after making a project in Linear.";
 /** Issues offered for a first agent */
 const FIRST_ISSUES = 5;
 
@@ -226,21 +228,36 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
   };
 
   // Setup data, plus repos Spotlight finds anywhere for the GitHub repos the issues' PRs came from.
+  const fetchAll = async () => {
+    const d = await fetchSetupData();
+    const recs = recommend(d);
+    // Picks' PR repos and names drive Spotlight; the recommended rows cover what's likely to be picked.
+    const places = await findPlaces(recs);
+    setData(d);
+    setRepos(places);
+    return { d, recs };
+  };
   const load = () => {
     setStep("load");
     setError(undefined);
-    fetchSetupData()
-      .then(async (d) => {
-        const recs = recommend(d);
-        // Picks' PR repos and names drive Spotlight; the recommended rows cover what's likely to be picked.
-        const places = await findPlaces(recs);
-        setData(d);
-        setRepos(places);
+    fetchAll()
+      .then(({ recs }) => {
         setSelected(new Set(existing.length ? existing.map(pickKey) : recs.filter(isActive).map(pickKey)));
         setBrowse(recs.length === 0 && existing.length === 0);
         setStep("pick");
       })
       .catch((e: Error) => setError(e.message));
+  };
+  // `r` in the picker: picks up teams and projects made in Linear since, keeping what's picked (SIDE-325).
+  const refresh = () => {
+    setBusy("Refreshing from Linear…");
+    fetchAll()
+      .then(({ d, recs }) => {
+        const keys = new Set([...browseAll(d, recs), ...recs, ...existing].map(pickKey));
+        setSelected((s) => new Set([...s].filter((k) => keys.has(k))));
+      })
+      .catch((e: Error) => setError(`Refresh: ${e.message}`))
+      .finally(() => setBusy(undefined));
   };
   useEffect(() => {
     if (step === "connect" && connected) load();
@@ -260,6 +277,8 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
   const listTeams = new Set((browse ? all : recRows).filter((p) => p.project).map((p) => p.team));
   const entryTeams = new Set(entries.filter((e) => e.pick.project).map((e) => e.pick.team));
   const list = (browse ? all : recRows).filter((p) => !q || `${pickLabel(p, listTeams)} ${p.teamName}`.toLowerCase().includes(q));
+  // A refresh can shorten the list under the cursor.
+  useEffect(() => setCursor((c) => Math.max(0, Math.min(c, list.length - 1))), [list.length]);
 
   const toEntries = () => {
     const byKey = new Map([...all, ...recRows].map((p) => [pickKey(p), p]));
@@ -394,6 +413,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
       if (k.downArrow || input === "j") return setCursor((c) => Math.min(list.length - 1, c + 1));
       if (k.upArrow || input === "k") return setCursor((c) => Math.max(0, c - 1));
       if (input === "/") return setFiltering(true);
+      if (input === "r") return refresh();
       if (k.tab) return (setBrowse((b) => !b), setCursor(0));
       if (input === " ") {
         const p = list[cursor];
@@ -666,9 +686,9 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
       <Box flexDirection="column" paddingX={1} width={width}>
         {title}
         <Text bold>{browse ? "All teams and projects" : "Which projects are you working on?"}</Text>
-        <Text dimColor>{browse ? "Includes ones with nothing assigned to you yet." : found}</Text>
+        <Text dimColor>{recRows.length === 0 ? EMPTY : browse ? "Includes ones with nothing assigned to you yet." : found}</Text>
         <Box flexDirection="column" marginTop={1}>
-          {list.length === 0 && <Text dimColor>  {filter ? "Nothing matches" : "No assigned issues in the last 30 days: tab to browse all"}</Text>}
+          {list.length === 0 && <Text dimColor>  {filter ? "Nothing matches" : "Nothing here yet: tab to browse all"}</Text>}
           {list.slice(start, start + height).map((p, i) => {
             const on = start + i === cursor;
             const picked = selected.has(pickKey(p));
@@ -688,7 +708,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
         <Box marginTop={1}>
           {filtering || filter ? <Text color={filtering ? accent : undefined}>/{filter}{filtering ? "▏" : ""}  </Text> : null}
           <Text dimColor>
-          {filtering ? "type to search · enter done · esc clear" : `${selected.size} picked · space toggle · tab ${browse ? "suggested" : "browse all"} · / search · enter next · esc quit`}
+          {filtering ? "type to search · enter done · esc clear" : `${selected.size} picked · space toggle · tab ${browse ? "suggested" : "browse all"} · / search · r refresh · enter next · esc quit`}
           </Text>
         </Box>
       </Box>
