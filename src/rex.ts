@@ -162,19 +162,28 @@ export async function closeBlock(sessionId: string, blockId: string) {
 
 /**
  * Brings a session (and optionally a tab and pane) to the front of the Rex app.
- * session.select is an app action, so Rex needs Remote Control turned on.
+ * session.select is an app action, so Rex needs Remote Control turned on. With more than one app connected (a laptop
+ * and a desktop), it goes to the app that owns alto's pane, as `rex open` picks its app, unless REX_CLIENT names one.
  */
 export async function jumpTo(sessionId: string, windowId?: string, blockId?: string) {
   const args: Record<string, string> = { session_id: sessionId };
   if (windowId) args.window_id = windowId;
+  const app = process.env.REX_CLIENT ? undefined : await ownerOf(currentBlock());
   try {
-    await rex(["do", "session.select", "--args", JSON.stringify(args)]);
+    await rex([...(app ? ["-C", app] : []), "do", "session.select", "--args", JSON.stringify(args)]);
   } catch (e) {
     const msg = (e as { stderr?: string }).stderr ?? String(e);
     if (msg.includes("Remote Control")) throw new Error("Turn on Remote Control in Rex → Settings → General to switch sessions");
     throw e;
   }
   if (blockId && !(await otherPaneZoomed(sessionId, windowId, blockId))) await rex(["block", "focus", blockId, "-s", sessionId]).catch(() => {});
+}
+
+/** The app a pane is showing in: Rex makes the app that displays a block its owner. */
+async function ownerOf(blockId: string | undefined) {
+  if (!blockId) return undefined;
+  const info = await rexJson<{ block: { owner?: string } }>(["block", "inspect", blockId, "--json"]).catch(() => undefined);
+  return info?.block.owner;
 }
 
 /** Whether another pane is maximized in the tab: focusing this one would un-maximize it (e.g. an open PR review). */
