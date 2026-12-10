@@ -179,6 +179,30 @@ export async function jumpTo(sessionId: string, windowId?: string, blockId?: str
   if (blockId && !(await otherPaneZoomed(sessionId, windowId, blockId))) await rex(["block", "focus", blockId, "-s", sessionId]).catch(() => {});
 }
 
+/**
+ * Whether Rex lets alto drive the app, as jumps need. `rex ls` answers with Remote Control off, so this runs a
+ * read-only app action on the app a jump would use. `no-app` when no Rex app is connected.
+ */
+export async function remoteControl(): Promise<"on" | "off" | "no-app"> {
+  let app: string | undefined;
+  if (!process.env.REX_CLIENT) {
+    app = await ownerOf(currentBlock());
+    if (!app) {
+      type Client = { client_id: string; info?: { kind?: string }; connection_state?: string };
+      const { clients = [] } = await rexJson<{ clients?: Client[] }>(["client", "ls", "--json"]);
+      app = clients.find((c) => c.info?.kind === "app" && c.connection_state === "connected")?.client_id;
+    }
+    if (!app) return "no-app";
+  }
+  try {
+    await rex([...(app ? ["-C", app] : []), "do", "client.update.status", "--json"]);
+    return "on";
+  } catch (e) {
+    if (((e as { stderr?: string }).stderr ?? String(e)).includes("Remote Control")) return "off";
+    throw e;
+  }
+}
+
 /** The app a pane is showing in: Rex makes the app that displays a block its owner. */
 async function ownerOf(blockId: string | undefined) {
   if (!blockId) return undefined;
