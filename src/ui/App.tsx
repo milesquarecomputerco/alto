@@ -46,6 +46,10 @@ const draftOf = (text: string): Draft => ({ text, caret: text.length });
 
 const REX_POLL_MS = 3_000;
 const REX_FAILS_BEFORE_WARN = 3;
+/** Network errors on the Linear and GitHub polls: the first one after the Mac wakes is usually Wi-Fi still reconnecting. */
+const NET_FAILS_BEFORE_WARN = 2;
+const NETWORK_ERROR = /fetch failed|error connecting|timed? ?out|ENOTFOUND|EAI_AGAIN|ECONN|ENETUNREACH|EHOSTUNREACH|socket hang up|network/i;
+const isNetworkError = (e: Error) => NETWORK_ERROR.test(`${e.message} ${(e.cause as { code?: string } | undefined)?.code ?? ""}`);
 const LINEAR_POLL_MS = 60_000;
 /** Between full polls, check just the open agents' issues so a merge closes its agent in seconds. MCP costs a call per agent. */
 const AGENT_CHECK_MS = 10_000;
@@ -167,6 +171,23 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
 
   const say = useCallback((text: string, color = "gray") => setFlash({ text, color }), []);
 
+  // Background polls fail transiently, e.g. right after the Mac wakes. Each source reports as "<source>: <error>"
+  // only after `minFails` straight failures (network errors) and clears its own report once a poll succeeds.
+  const pollFails = useRef(new Map<string, number>());
+  const pollFailed = useCallback(
+    (source: string, e: Error, minFails = isNetworkError(e) ? NET_FAILS_BEFORE_WARN : 1) => {
+      const n = (pollFails.current.get(source) ?? 0) + 1;
+      pollFails.current.set(source, n);
+      // MCP errors already read "Linear: …".
+      if (n >= minFails) say(`${source}: ${e.message.split("\n")[0]!.replace(`${source}: `, "")}`, "red");
+    },
+    [say],
+  );
+  const pollOk = useCallback((source: string) => {
+    if (!pollFails.current.delete(source)) return;
+    setFlash((f) => (f?.text.startsWith(`${source}: `) ? null : f));
+  }, []);
+
   // The Linear poll needs the latest Rex view to close finished agents; refs avoid re-creating the interval.
   const agentsRef = useRef<Map<string, AgentInfo>>(new Map());
   const treeRef = useRef<rex.RexSession[]>([]);
@@ -252,6 +273,7 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
       if (prs) lastPRs.current = prs;
       fresh = prs ? withPRs(issues, prs) : issues;
       setIssues(fresh);
+      pollOk("Linear");
       syncStatuses(new Map(fresh.flatMap((i) => [i, ...i.children]).map((i) => [i.identifier, { name: i.state.name, color: i.state.color }])));
       // A paused issue that left the open list (done, canceled) has nothing to come back to.
       const open = openIds(fresh);
@@ -282,51 +304,52 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
         else if (news.length) say(`Kept worktree ${news.join("; ")}`, "yellow");
       }
     } catch (e) {
-      say((e as Error).message, "red");
+      pollFailed("Linear", e as Error);
     } finally {
       setLoading(false);
     }
     return fresh;
-  }, [say, config, runCatchUp, autoClose, autoFixConflicts]);
+  }, [config, runCatchUp, autoClose, autoFixConflicts, pollOk, pollFailed, say]);
 
-  // Rex can stall for a poll or two (e.g. right after the Mac wakes): skip overlapping polls,
-  // only report after repeated failures, and clear the report once a poll succeeds.
+  // Rex can stall for a poll or two (e.g. right after the Mac wakes): skip overlapping polls.
   const treeInFlight = useRef(false);
-  const treeFailures = useRef(0);
   const refreshTree = useCallback(async () => {
     if (treeInFlight.current) return;
     treeInFlight.current = true;
     try {
       setTree(await rex.snapshot());
-      treeFailures.current = 0;
-      setFlash((f) => (f?.text.startsWith("Rex: ") ? null : f));
+      pollOk("Rex");
     } catch (e) {
-      if (++treeFailures.current >= REX_FAILS_BEFORE_WARN) say(`Rex: ${(e as Error).message}`, "red");
+      pollFailed("Rex", e as Error, REX_FAILS_BEFORE_WARN);
     } finally {
       treeInFlight.current = false;
     }
-  }, [say]);
+  }, [pollOk, pollFailed]);
 
   /** Linear and GitHub fail independently: a gh error still leaves the Linear half of the brief. */
   const refreshToday = useCallback(async () => {
     const since = briefCutoff();
     const [done, prs] = await Promise.allSettled([fetchDoneSince(since), fetchPRs(config, since)]);
-    if (done.status === "rejected") say(`Linear: ${(done.reason as Error).message}`, "red");
-    if (prs.status === "rejected") say(`GitHub: ${(prs.reason as Error).message.split("\n")[0]}`, "red");
+    if (done.status === "rejected") pollFailed("Linear", done.reason as Error);
+    else pollOk("Linear");
+    if (prs.status === "rejected") pollFailed("GitHub", prs.reason as Error);
+    else pollOk("GitHub");
     setToday((prev) => ({
       done: done.status === "fulfilled" ? done.value : (prev?.done ?? []),
       open: prs.status === "fulfilled" ? prs.value.open : (prev?.open ?? []),
       merged: prs.status === "fulfilled" ? prs.value.merged : (prev?.merged ?? []),
     }));
-  }, [config, say]);
+  }, [config, pollOk, pollFailed]);
 
   /** Each source fails on its own; a missing one counts as empty rather than hiding the rest. */
   const refreshStats = useCallback(async () => {
     const since = rangeStart(statsRange);
     const [usage, done, prs, repos] = await Promise.allSettled([scanUsage(since), fetchDoneSince(since), fetchPRs(config, since), repoProjects(config)]);
     if (usage.status === "rejected") say(`Transcripts: ${(usage.reason as Error).message}`, "red");
-    if (done.status === "rejected") say(`Linear: ${(done.reason as Error).message}`, "red");
-    if (prs.status === "rejected") say(`GitHub: ${(prs.reason as Error).message.split("\n")[0]}`, "red");
+    if (done.status === "rejected") pollFailed("Linear", done.reason as Error);
+    else pollOk("Linear");
+    if (prs.status === "rejected") pollFailed("GitHub", prs.reason as Error);
+    else pollOk("GitHub");
     setStatsData({
       range: statsRange,
       input: {
@@ -336,7 +359,7 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
         repoProjects: repos.status === "fulfilled" ? repos.value : new Map(),
       },
     });
-  }, [config, say, statsRange]);
+  }, [config, say, statsRange, pollOk, pollFailed]);
 
   useEffect(() => {
     if (tab !== "stats") return;
