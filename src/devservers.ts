@@ -1,3 +1,4 @@
+import { dirname } from "node:path";
 import { execa } from "execa";
 import { type Config, expandHome } from "./config.ts";
 
@@ -19,11 +20,15 @@ const repoOf = (path: string) => (path.includes(MARKER) ? path.slice(0, path.ind
 /**
  * Runs the project's `teardown` (e.g. `linctl dev stop`) in a worktree before it goes away, so its dev servers don't
  * keep holding a port slot. Only inside .claude/worktrees/: never in the main checkout, where the user's own servers run.
- * Best-effort: a failure never blocks closing a pane or removing a worktree.
+ * A folder of repos' teardown runs in each of its repos' worktrees, like its setup. Best-effort: a failure never blocks
+ * closing a pane or removing a worktree.
  */
 export async function teardownWorktree(config: Config, path: string | undefined) {
   if (!path?.includes(MARKER)) return;
-  const teardown = config.projects.find((p) => p.teardown && expandHome(p.repo) === repoOf(path))?.teardown;
+  const repo = repoOf(path);
+  const teardown =
+    config.projects.find((p) => p.teardown && expandHome(p.repo) === repo)?.teardown ??
+    config.projects.find((p) => p.teardown && expandHome(p.repo) === dirname(repo))?.teardown;
   if (!teardown) return;
   // linctl dev stop waits up to 30s for the slot to free.
   await runInRepo(path, "sh", ["-c", teardown], 60_000).catch(() => {});

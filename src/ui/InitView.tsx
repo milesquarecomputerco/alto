@@ -7,7 +7,7 @@ import { type Check, runChecks } from "../checks.ts";
 import { AGENTS, CONFIG_PATH, configuredAgentCommand, EXPERIMENTAL_AGENT_NOTE, expandHome, findBin, type LinearStyle, loadConfig, type ProjectConfig, projectFor, saveConfig } from "../config.ts";
 import {
   browseAll, cloneRepo, cloneTarget, completePath, detectAgents, fetchSetupData, findPlaces, installRexKeys, isActive, linearConnected, type LocalRepo, type Pick,
-  isFolder, isRepo, KIND_NOTE, pathKind, pickKey, pickLabel, preselectAgent, recommend, rexKeysInstalled, saveApiKey, type SetupData, suggestRepo, tildify, toProject,
+  isFolder, isRepo, kindNote, pathKind, pickKey, pickLabel, preselectAgent, recommend, rexKeysInstalled, saveApiKey, type SetupData, suggestRepo, tildify, toProject,
 } from "../init.ts";
 import { fetchIssues, type Issue } from "../linear.ts";
 import { login } from "../linear-mcp.ts";
@@ -708,7 +708,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
         {title}
         <Text>
           <Text bold>Where's the code?</Text>
-          <Text dimColor>  A git repo (a worktree per issue) or any folder (agents work in it directly). Agents run in tabs of the Rex session.</Text>
+          <Text dimColor>  A git repo (a worktree per issue), a folder of repos, or any folder (agents work in it directly). Agents run in tabs of the Rex session.</Text>
         </Text>
         <Box marginTop={1}>
           <Text dimColor>{"  " + "".padEnd(labelW) + "Folder".padEnd(repoW + srcW + 2) + "Rex session"}</Text>
@@ -721,7 +721,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
           const help = !kind
             ? `type a path (tab completes)${x.pick.repos[0] && canClone && !x.repo.text.trim() ? ` · c clone ${x.pick.repos[0]}` : ""}`
             : on
-              ? `✓ ${KIND_NOTE[kind]}`
+              ? `✓ ${kindNote(x.repo.text)}`
               : "";
           return (
             <Box key={pickKey(x.pick)} flexDirection="column">

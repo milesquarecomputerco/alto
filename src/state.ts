@@ -9,7 +9,12 @@ export type Launch = {
   sessionId: string;
   windowId: string;
   blockId: string;
+  /** The issue's worktree; for a plain folder or a folder of repos, the folder itself */
   worktree: string;
+  /** The issue's git branch, for `alto worktree` */
+  branch?: string;
+  /** Repos in a folder of repos that `alto worktree` made a worktree in, for PR tracking and cleanup */
+  repos?: string[];
   launchedAt: string;
   /** Claude Code session ID, passed as --session-id so a finished issue can be resumed later */
   claudeSession?: string;
@@ -53,6 +58,15 @@ export function writeState(state: State) {
 export function saveLaunch(launch: Launch) {
   const s = readState();
   s.launches[launch.issue] = launch;
+  writeState(s);
+}
+
+/** Adds a repo to the repos an issue's agent made worktrees in; no-op for issues alto didn't launch. */
+export function recordRepo(issue: string, repo: string) {
+  const s = readState();
+  const l = s.launches[issue];
+  if (!l || l.repos?.includes(repo)) return;
+  l.repos = [...(l.repos ?? []), repo];
   writeState(s);
 }
 

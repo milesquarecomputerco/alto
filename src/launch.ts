@@ -4,11 +4,12 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execa } from "execa";
-import { type Config, expandHome, otherHome, projectFor, type ProjectConfig, STATE_DIR } from "./config.ts";
+import { type Config, expandHome, findBin, otherHome, projectFor, type ProjectConfig, STATE_DIR } from "./config.ts";
 import { fetchIssueDetail, type Issue, type IssueDetail, isFinished, markInProgress } from "./linear.ts";
 import { prompt, promptTemplate, workflow, workflowStyle } from "./prompts.ts";
 import * as rex from "./rex.ts";
-import { readState, saveLaunch, type Launch } from "./state.ts";
+import { childRepos, originOf, projectKind } from "./repos.ts";
+import { readState, recordRepo, saveLaunch, type Launch } from "./state.ts";
 
 export type LaunchMode = "tab" | "split";
 
@@ -93,7 +94,8 @@ async function openAgentPane(issue: Issue, sessionLabel: string, repo: string, c
   await rex.renameBlock(target.sessionId, target.blockId, issue.identifier).catch(() => {});
   // cd first: a reused fresh-session shell starts in the repo root, not the worktree.
   // Rex starts panes with the account's HOME; under a throwaway one, the agent gets alto's.
-  const env = otherHome ? `export HOME=${shellQuote(otherHome)} && ` : "";
+  // ALTO_ISSUE tells `alto worktree` which issue the agent is on.
+  const env = `${otherHome ? `export HOME=${shellQuote(otherHome)} && ` : ""}export ALTO_ISSUE=${issue.identifier} && `;
   await rex.runInBlock(target.sessionId, target.blockId, `${env}${before ? `${before} && ` : ""}cd ${shellQuote(cwd)} && ${command}`);
 
   let warning: string | undefined;
@@ -136,6 +138,23 @@ function promptArg(issue: Issue, text: string): string {
   return `"$(cat ${shellQuote(file)})"`;
 }
 
+type LaunchPrompt = "launch" | "launch-checkout" | "launch-folder" | "launch-repos";
+
+/** How the agent runs alto: `alto` when it's on PATH, else this checkout's bin/alto. */
+const altoCommand = () => (findBin("alto") ? "alto" : shellQuote(fileURLToPath(new URL("../bin/alto", import.meta.url))));
+
+/** `{{repos}}`: each repo in a folder of repos, with its GitHub origin and default branch. Read at launch, so new clones show up. */
+async function reposList(folder: string): Promise<string> {
+  const lines = await Promise.all(
+    childRepos(folder).map(async (r) => {
+      const origin = originOf(r.path);
+      const base = branchOf(await defaultBranch(r.path));
+      return `- ${r.name}${origin ? ` (${origin}` : " (no GitHub origin"}, default branch ${base})`;
+    }),
+  );
+  return lines.join("\n") || "None found.";
+}
+
 const formatComments = (d: IssueDetail) =>
   d.comments.map((c) => `**${c.author}** (${c.createdAt.slice(0, 10)}):\n${c.body.trim()}`).join("\n\n") || "None.";
 
@@ -143,10 +162,11 @@ const formatComments = (d: IssueDetail) =>
  * The launch prompt with the issue inlined, so the agent doesn't need Linear access. Fetches the description and
  * comments only when the template uses them; if that fails, the agent is pointed at the URL instead.
  */
-async function launchPrompt(issue: Issue, name: "launch" | "launch-checkout" | "launch-folder", cwd: string, config: Config): Promise<string> {
+async function launchPrompt(issue: Issue, name: LaunchPrompt, cwd: string, config: Config): Promise<string> {
   // A plain folder has no branch to link: only the style rules, not the branch and PR linking rules.
   const rules = name === "launch-folder" ? workflowStyle(config.linearStyle) : workflow(config.linearStyle);
-  const vars: Record<string, string> = { id: issue.identifier, title: issue.title, url: issue.url, branch: issue.branchName, worktree: cwd, workflow: rules };
+  const vars: Record<string, string> = { id: issue.identifier, title: issue.title, url: issue.url, branch: issue.branchName, worktree: cwd, workflow: rules, alto: altoCommand() };
+  if (promptTemplate(name).includes("{{repos}}")) vars.repos = await reposList(cwd);
   if (/\{\{(description|comments)\}\}/.test(promptTemplate(name))) {
     const unavailable = `(Couldn't load from Linear; see ${issue.url})`;
     const detail = await fetchIssueDetail(issue.identifier).catch(() => undefined);
@@ -162,8 +182,10 @@ async function launchPrompt(issue: Issue, name: "launch" | "launch-checkout" | "
  */
 export async function launch(issue: Issue, config: Config, mode: LaunchMode, focus = true, task?: string, override?: ProjectConfig): Promise<{ launch: Launch; warning?: string }> {
   const { project, repo } = resolveProject(issue, config, override);
-  // A plain folder (no git) is worked in directly, whatever `worktrees` says.
-  const isGit = existsSync(join(repo, ".git"));
+  // A plain folder (no git) is worked in directly, whatever `worktrees` says. In a folder of repos the agent runs
+  // in the folder and makes worktrees with `alto worktree` in the repos it changes.
+  const kind = projectKind(repo);
+  const isGit = kind === "repo";
   const useWorktree = isGit && project.worktrees !== false;
   const cwd = useWorktree ? worktreePath(repo, issue) : repo;
   const fresh = useWorktree && !existsSync(cwd);
@@ -171,7 +193,7 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode, foc
   if (useWorktree) await excludeWorktreesDir(repo).catch(() => {});
   const [create, text] = await Promise.all([
     fresh ? worktreeAddCommand(repo, cwd, issue) : undefined,
-    task ?? launchPrompt(issue, !isGit ? "launch-folder" : useWorktree ? "launch" : "launch-checkout", cwd, config),
+    task ?? launchPrompt(issue, kind === "repos" ? "launch-repos" : !isGit ? "launch-folder" : useWorktree ? "launch" : "launch-checkout", cwd, config),
   ]);
   let command = config.agentCommand.replace("{prompt}", () => promptArg(issue, text));
   // Pin the Claude session ID so the issue can be resumed after it's finished and its tab closed.
@@ -179,9 +201,12 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode, foc
   if (claudeSession) command = command.replace(/^claude\b/, `claude --session-id ${claudeSession}`);
 
   const { target, warning } = await openAgentPane(issue, project.session, repo, cwd, mode, withSetup(project.setup, fresh, command), focus, create);
-  // Keeps the reviews already opened, so relaunching an issue with a PR doesn't open it again.
-  const { reviewsOpened } = readState().launches[issue.identifier] ?? {};
-  const record: Launch = { issue: issue.identifier, url: issue.url, ...target, worktree: cwd, launchedAt: new Date().toISOString(), claudeSession, reviewsOpened };
+  // Keeps the reviews already opened, so relaunching an issue with a PR doesn't open it again, and the repos it
+  // already has worktrees in, for PR tracking and cleanup.
+  const { reviewsOpened, repos } = readState().launches[issue.identifier] ?? {};
+  const record: Launch = {
+    issue: issue.identifier, url: issue.url, ...target, worktree: cwd, branch: issue.branchName, launchedAt: new Date().toISOString(), claudeSession, reviewsOpened, repos,
+  };
   saveLaunch(record);
   // After the tab is open: a Linear write is a network round trip, and the agent doesn't need it to start.
   const moved = await markInProgress(issue).then(
@@ -242,5 +267,45 @@ export async function resume(issue: Issue, config: Config, mode: LaunchMode, foc
 /** The prompt that has an issue's agent merge the default branch into its branch and resolve the conflicts. One line, so it can be typed into a running agent. */
 export async function fixConflictsPrompt(issue: Issue, config: Config): Promise<string> {
   const { repo } = resolveProject(issue, config);
-  return prompt("fix-conflicts", { id: issue.identifier, branch: issue.branchName, base: await defaultBranch(repo) }).replace(/\s*\n\s*/g, " ");
+  // In a folder of repos each worktree merges its own repo's default branch.
+  const base = projectKind(repo) === "repos" ? "each repo's default branch (in each worktree you made)" : await defaultBranch(repo);
+  return prompt("fix-conflicts", { id: issue.identifier, branch: issue.branchName, base }).replace(/\s*\n\s*/g, " ");
+}
+
+/** Shows a child process's output on stderr, keeping stdout for `alto worktree`'s one line: the path. */
+const toStderr = { stdin: "ignore", stdout: 2, stderr: "inherit", reject: false } as const;
+
+/**
+ * `alto worktree <repo>`: the agent in a folder of repos calls this for each repo it changes. Makes
+ * `<repo>/.claude/worktrees/<id>` on the issue's branch (bin/alto-worktree: fetch, branch pick, checkout), runs the
+ * project's setup in it, and records the repo for PR tracking and cleanup. Returns the worktree's path; an existing
+ * one is reused. Progress goes to stderr, so stdout is just the path.
+ */
+export async function addRepoWorktree(config: Config, id: string, repoArg: string): Promise<string> {
+  const launch = readState().launches[id];
+  if (!launch) throw new Error(`alto didn't launch ${id}; run this from its agent's pane`);
+  // Launches from before `alto worktree` didn't record the branch.
+  if (!launch.branch) throw new Error(`No branch recorded for ${id}; relaunch it from alto`);
+  const folder = launch.worktree;
+  // A name in the project's folder ("api"), else a path from here.
+  const named = join(folder, repoArg);
+  const repo = existsSync(join(named, ".git")) ? named : resolve(repoArg);
+  if (!statSync(join(repo, ".git"), { throwIfNoEntry: false })?.isDirectory()) {
+    const names = childRepos(folder).map((r) => r.name);
+    throw new Error(`${repoArg} isn't a git repo${names.length ? `. Repos in ${folder}: ${names.join(", ")}` : ""}`);
+  }
+  const path = join(repo, ".claude", "worktrees", id.toLowerCase());
+  if (!existsSync(path)) {
+    await excludeWorktreesDir(repo).catch(() => {});
+    const add = await execa(WORKTREE_SCRIPT, [repo, path, launch.branch, await defaultBranch(repo)], toStderr);
+    if (add.exitCode) throw new Error(`Couldn't create the worktree in ${repo}`);
+    // The project's setup runs in each worktree it makes, like a single-repo project's. A failure doesn't undo the worktree.
+    const setup = config.projects.find((p) => expandHome(p.repo) === folder)?.setup;
+    if (setup) {
+      const r = await execa("sh", ["-c", setup], { ...toStderr, cwd: path });
+      if (r.exitCode) process.stderr.write(`alto: setup exited ${r.exitCode}\n`);
+    }
+  }
+  recordRepo(id, repo);
+  return path;
 }

@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import type { Config } from "./config.ts";
 import { teardownWorktree } from "./devservers.ts";
 import { fetchStateTypes, isFinished, type Issue, openIds } from "./linear.ts";
@@ -43,7 +44,9 @@ async function closeIfFinished(config: Config, agents: Map<string, AgentInfo>, t
     await closeAgentPane(agent, tree);
     markClosed(id);
     // Stop the worktree's dev servers now rather than at cleanup, which waits for the work to merge. Not awaited: it can take 30s.
-    void teardownWorktree(config, readState().launches[id]?.worktree);
+    // In a folder of repos, that's each repo's worktree the agent made.
+    const l = readState().launches[id];
+    for (const path of [l?.worktree, ...(l?.repos ?? []).map((r) => join(r, ".claude", "worktrees", id.toLowerCase()))]) void teardownWorktree(config, path);
     closed.push(id);
   }
   return closed;

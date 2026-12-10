@@ -9,7 +9,7 @@ export type ProjectConfig = {
   team: string;
   /** Linear project name; omit to match any issue in the team */
   project?: string;
-  /** Folder path, a git repo or a plain folder; ~ is expanded */
+  /** Folder path: a git repo, a folder of git repos, or a plain folder; ~ is expanded */
   repo: string;
   /** Rex session label for this project */
   session: string;
