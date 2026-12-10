@@ -7,17 +7,20 @@ import { type Check, runChecks } from "../checks.ts";
 import { AGENTS, CONFIG_PATH, configuredAgentCommand, EXPERIMENTAL_AGENT_NOTE, expandHome, findBin, type LinearStyle, loadConfig, type ProjectConfig, projectFor, saveConfig } from "../config.ts";
 import {
   browseAll, cloneRepo, cloneTarget, completePath, detectAgents, fetchSetupData, findPlaces, installRexKeys, isActive, linearConnected, type LocalRepo, type Pick,
-  isFolder, isRepo, kindNote, pathKind, pickKey, pickLabel, preselectAgent, recommend, rexKeysInstalled, saveApiKey, type SetupData, suggestRepo, tildify, toProject,
+  isFolder, isRepo, kindNote, needsAgentsFile, pathKind, pickKey, pickLabel, preselectAgent, recommend, rexKeysInstalled, saveApiKey, type SetupData, suggestRepo, tildify, toProject,
 } from "../init.ts";
 import { fetchIssues, type Issue } from "../linear.ts";
 import { login } from "../linear-mcp.ts";
+import { draftAgentsFile } from "../launch.ts";
 import { promptTemplate } from "../prompts.ts";
 import { type Draft, editDraft, emptyDraft } from "./CaptureModal.tsx";
 import { accent, scrollOffset, selectedBg, truncate } from "./theme.tsx";
 
-type Step = "welcome" | "checks" | "connect" | "load" | "pick" | "repos" | "agent" | "style" | "keys" | "first" | "done";
+type Step = "welcome" | "checks" | "connect" | "load" | "pick" | "repos" | "agentsmd" | "agent" | "style" | "keys" | "first" | "done";
 /** `source`: how the suggested repo was found; shown while the path is still the suggestion. */
 type Entry = { pick: Pick; repo: Draft; session: Draft; suggested?: { path: string; source: string } };
+/** A folder of repos with no CLAUDE.md or AGENTS.md, and whether an agent should draft one (off by default, SIDE-324). */
+type AgentsOffer = { folder: string; session: string; on: boolean };
 
 /** The two ways to connect Linear, shown as an explicit choice (SIDE-255). API key first: it's the full-featured path. */
 const METHODS = [
@@ -195,6 +198,8 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
   const [field, setField] = useState<"repo" | "session">("repo");
   const offerRex = useMemo(() => !rexKeysInstalled(), []);
   const [wroteRex, setWroteRex] = useState(false);
+  const [agentsOffers, setAgentsOffers] = useState<AgentsOffer[]>([]);
+  const [drafting, setDrafting] = useState<string[]>([]);
   const canClone = useMemo(() => !!findBin("gh"), []);
   // The agent row (SIDE-248): presets marked installed or not; a custom command already in config.json is the last option.
   const agents = useMemo(detectAgents, []);
@@ -319,7 +324,17 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
     if (bad >= 0) return (setCursor(bad), setField("repo"), setError(`${pickLabel(entries[bad]!.pick, entryTeams)}: no folder at that path`));
     const blank = entries.findIndex((e) => !e.session.text.trim());
     if (blank >= 0) return (setCursor(blank), setField("session"), setError(`${pickLabel(entries[blank]!.pick, entryTeams)}: needs a session label`));
-    setStep("agent");
+    // Folders of repos with no agent instructions get an offer next; a choice made before (esc back) is kept.
+    const offers = entries
+      .filter((e) => needsAgentsFile(e.repo.text))
+      .map((e): AgentsOffer => {
+        const folder = tildify(expandHome(e.repo.text.trim().replace(/(.)\/+$/, "$1")));
+        return { folder, session: e.session.text.trim(), on: agentsOffers.find((o) => o.folder === folder)?.on ?? false };
+      })
+      .filter((o, i, all) => all.findIndex((x) => x.folder === o.folder) === i);
+    setAgentsOffers(offers);
+    setCursor(0);
+    setStep(offers.length ? "agentsmd" : "agent");
   };
 
   /** Writes config.json after the last settings step, then the first agent (first run) or done. */
@@ -335,6 +350,15 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
       } finally {
         setBusy(undefined);
       }
+    }
+    const picked = agentsOffers.filter((o) => o.on);
+    if (picked.length) {
+      setBusy("Starting the AGENTS.md drafts…");
+      const results = await Promise.allSettled(picked.map((o) => draftAgentsFile(o.folder, o.session, agentCommand)));
+      setDrafting(picked.filter((_, i) => results[i]!.status === "fulfilled").map((o) => o.folder));
+      const failed = results.flatMap((r, i) => (r.status === "rejected" ? [`${picked[i]!.folder}: ${(r.reason as Error).message}`] : []));
+      if (failed.length) setError(`AGENTS.md draft: ${failed.join("; ")}`);
+      setBusy(undefined);
     }
     setCursor(0);
     if (!firstRun) return setStep("done");
@@ -465,8 +489,17 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
       return;
     }
 
+    if (step === "agentsmd") {
+      if (k.escape) return (setCursor(0), setStep("repos"));
+      if (k.downArrow || input === "j") return setCursor((c) => Math.min(agentsOffers.length - 1, c + 1));
+      if (k.upArrow || input === "k") return setCursor((c) => Math.max(0, c - 1));
+      if (input === " ") return setAgentsOffers((os) => os.map((o, i) => (i === cursor ? { ...o, on: !o.on } : o)));
+      if (k.return) return setStep("agent");
+      return;
+    }
+
     if (step === "agent") {
-      if (k.escape) return setStep("repos");
+      if (k.escape) return agentsOffers.length ? setStep("agentsmd") : setStep("repos");
       if (k.downArrow || input === "j") return setAgent((a) => Math.min(agentChoices - 1, a + 1));
       if (k.upArrow || input === "k") return setAgent((a) => Math.max(0, a - 1));
       if (k.return) return setStep("style");
@@ -509,7 +542,9 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
     if (step === "done" && (k.return || k.escape || input === "q")) finish({ wrote: true });
   });
 
-  const current: Counted = step === "welcome" || step === "checks" || step === "load" ? "connect" : step === "done" ? counted.at(-1)! : step;
+  // The AGENTS.md offer is part of the repos step: it only shows for some folders, so it isn't counted on its own.
+  const current: Counted =
+    step === "welcome" || step === "checks" || step === "load" ? "connect" : step === "done" ? counted.at(-1)! : step === "agentsmd" ? "repos" : step;
   const at = counted.indexOf(current);
   const title = (
     <Box marginBottom={1}>
@@ -773,6 +808,38 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
     );
   }
 
+  if (step === "agentsmd") {
+    const n = agentsOffers.length;
+    return (
+      <Box flexDirection="column" paddingX={1} width={width}>
+        {title}
+        <Text bold>{n === 1 ? "This folder of repos has" : "These folders of repos have"} no AGENTS.md or CLAUDE.md.</Text>
+        <Text dimColor>
+          Agents start there not knowing which repo does what. {n === 1 ? "Check it" : "Check one"} and an agent drafts AGENTS.md from each README, plus a CLAUDE.md that
+          imports it, in a background tab for you to review.
+        </Text>
+        <Box flexDirection="column" marginTop={1}>
+          {agentsOffers.map((o, i) => {
+            const on = i === cursor;
+            return (
+              <Box key={o.folder} backgroundColor={on ? selectedBg : undefined} width={width - 2}>
+                <Text color={on ? accent : undefined}>{on ? "› " : "  "}</Text>
+                <Text color={o.on ? accent : "gray"}>{o.on ? "[x] " : "[ ] "}</Text>
+                <Text bold={on}>{truncate(o.folder, Math.max(20, width - 34 - o.session.length))}</Text>
+                <Text dimColor>{o.on ? `  drafts in a tab of ${o.session}` : ""}</Text>
+              </Box>
+            );
+          })}
+        </Box>
+        <Box marginTop={1}>
+          <Text dimColor>A folder of repos usually isn't a git repo itself, so these files aren't versioned or shared.</Text>
+        </Box>
+        {status}
+        <Hint>space toggle · ↑↓ move · enter next · esc back</Hint>
+      </Box>
+    );
+  }
+
   const saveNote = `Saves to ${tildify(CONFIG_PATH)}${existing.length ? "; other settings stay" : ""}`;
 
   if (step === "agent") {
@@ -917,6 +984,12 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
           <Text color="green">✓</Text> Rex keys installed
         </>
       )}
+      {drafting.length > 0 && (
+        <>
+          {"   "}
+          <Text color="green">✓</Text> Drafting AGENTS.md in {drafting.join(", ")}
+        </>
+      )}
     </Text>
   );
   const reminders = (checks ?? []).filter((c) => !c.ok).map((c) => (
@@ -990,6 +1063,11 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
           <Text color="green">✓</Text> Rex keys installed
         </Text>
       )}
+      {drafting.map((f) => (
+        <Text key={f}>
+          <Text color="green">✓</Text> Drafting AGENTS.md in {f}: review it in its AGENTS.md tab
+        </Text>
+      ))}
       <Box flexDirection="column" marginTop={1}>
         {reminders}
         <Text dimColor>· Run `alto init` any time to add or remove projects</Text>

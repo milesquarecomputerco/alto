@@ -166,7 +166,7 @@ A project's `repo` can also be a plain folder (not a git repo), for work with no
 **A folder of repos** (git repos directly inside it, like `~/code/acme/api` and `~/code/acme/web`) is a project too:
 
 - The agent runs in the folder with the `launch-repos` prompt. `{{repos}}` lists each repo with its GitHub origin and default branch, read at each launch, so a new clone needs no config change
-- Which repo does what goes in the folder's own `CLAUDE.md` or `AGENTS.md`
+- Which repo does what goes in the folder's own `CLAUDE.md` or `AGENTS.md`. When it has neither, setup offers (off by default) to start an agent in a background tab that drafts `AGENTS.md` from each repo's README, plus a `CLAUDE.md` holding `@AGENTS.md`, for you to review. The folder usually isn't a git repo, so these files aren't versioned or shared
 - Before changing a repo, the agent runs `alto worktree <repo>`. It makes `<repo>/.claude/worktrees/<id>` on the issue's branch, runs the project's `setup` there, and prints the path. `ALTO_ISSUE` in the pane says which issue
 - alto records the repos each issue touched. PRs, Stats and cleanup cover every repo in the folder; `teardown` runs in each worktree; `M` merges all of the issue's PRs; `X` removes all its worktrees
 
@@ -487,6 +487,7 @@ Every prompt alto sends to Claude is a file in [`prompts/`](prompts). Copy one t
 **The prompts** in [`prompts/`](prompts):
 
 - **Agents:** `launch` (`launch-checkout` for `worktrees: false`, `launch-folder` for a plain folder, `launch-repos` for a folder of repos), `workflow`, `workflow-style`
+- **Setup:** `draft-agents` (drafts a folder of repos' `AGENTS.md`)
 - **Today:** `brief`
 - **Quick capture and feedback:** `capture`, `feedback`
 - **Log:** `log-day`, `log-rollup`, `log-signoff`, plus the `log-rules` they share
