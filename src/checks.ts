@@ -3,6 +3,7 @@ import { AuthenticationLinearError, LinearClient } from "@linear/sdk";
 import { execa } from "execa";
 import { findBin } from "./config.ts";
 import { hasLogin } from "./linear-mcp.ts";
+import { remoteControl } from "./rex.ts";
 
 export type Check = {
   name: string;
@@ -25,7 +26,12 @@ async function rex(): Promise<Check> {
   const name = "Rex";
   const r = await run("rex", ["ls", "--json"]);
   if (missing(r)) return { name, ok: false, required: true, detail: "not installed. Download it free from Superlogical", fix: `open ${REX_DOWNLOAD}` };
-  if (r.exitCode !== 0) return { name, ok: false, required: true, detail: "not answering: in Rex, turn on Settings → Rex Server → Remote Control" };
+  if (r.exitCode !== 0) return { name, ok: false, required: true, detail: "not answering: open the Rex app" };
+  // `rex ls` works with Remote Control off; jumps don't.
+  const rc = await remoteControl().catch((e: Error) => e);
+  if (rc === "no-app") return { name, ok: false, required: true, detail: "the Rex app isn't open" };
+  if (rc === "off") return { name, ok: false, required: true, detail: "Remote Control is off: in Rex, turn on Settings → General → Remote Control" };
+  if (rc instanceof Error) return { name, ok: false, required: true, detail: `can't reach the Rex app: ${rc.message.split("\n")[0]}` };
   return { name, ok: true, required: true, detail: "answering" };
 }
 
