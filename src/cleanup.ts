@@ -5,6 +5,7 @@ import { type Config, expandHome } from "./config.ts";
 import { teardownWorktree } from "./devservers.ts";
 import { defaultBranch, git } from "./launch.ts";
 import { fetchStateTypes, isFinished } from "./linear.ts";
+import { childRepos, projectKind } from "./repos.ts";
 import { closeBlock, closeWindow, currentBlock, PR_PANE, type RexBlock, type RexSession } from "./rex.ts";
 import { type Launch, markClosed, readState, writeState } from "./state.ts";
 
@@ -40,16 +41,29 @@ export type CleanupResult = {
 type Worktree = { path: string; repo: string; branch: string; project: string; launch?: Launch };
 
 const repoOf = (worktree: string) => worktree.slice(0, worktree.indexOf(MARKER));
+/** Where `alto worktree` puts an issue's worktree in a repo of a folder project. */
+const childWorktree = (repo: string, issue: string) => join(repo, ".claude", "worktrees", issue.toLowerCase());
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 /** commitsAhead is Infinity when git can't compare (e.g. no origin). */
 const unmerged = (ahead: number) => (Number.isFinite(ahead) ? plural(ahead, "unmerged commit") : "unmerged commits");
 
-/** Worktrees under .claude/worktrees/ of every configured repo (and any repo alto launched into), however they were made. */
+/**
+ * Worktrees under .claude/worktrees/ of every configured repo, every repo in a configured folder of repos, and any repo
+ * alto launched into or an agent made a worktree in (`alto worktree`), however they were made.
+ */
 async function listWorktrees(config: Config, launches: Launch[]): Promise<Worktree[]> {
   const projectOf = new Map<string, string>();
-  for (const p of config.projects) if (!projectOf.has(expandHome(p.repo))) projectOf.set(expandHome(p.repo), p.session);
-  for (const l of launches) if (l.worktree.includes(MARKER) && !projectOf.has(repoOf(l.worktree))) projectOf.set(repoOf(l.worktree), "");
-  const byPath = new Map(launches.map((l) => [l.worktree, l]));
+  const add = (repo: string, project: string) => void (projectOf.has(repo) || projectOf.set(repo, project));
+  for (const p of config.projects) {
+    const path = expandHome(p.repo);
+    if (projectKind(path) === "repos") for (const c of childRepos(path)) add(c.path, p.session);
+    else add(path, p.session);
+  }
+  for (const l of launches) {
+    if (l.worktree.includes(MARKER)) add(repoOf(l.worktree), "");
+    for (const r of l.repos ?? []) add(r, "");
+  }
+  const byPath = new Map(launches.flatMap((l) => [[l.worktree, l] as const, ...(l.repos ?? []).map((r) => [childWorktree(r, l.issue), l] as const)]));
 
   const lists = await Promise.all(
     [...projectOf].map(async ([repo, project]) => {
@@ -240,27 +254,36 @@ export async function removeWorktrees(config: Config, list: StaleWorktree[], tre
 /** An issue's worktree, with what removing it would lose. */
 export type IssueWorktree = { path: string; repo: string; branch: string; ahead: number; dirty: number };
 
-/** The worktree under .claude/worktrees/ that belongs to `issue` (by launch record, folder or branch name), if any. */
-export async function issueWorktree(config: Config, issue: string): Promise<IssueWorktree | undefined> {
+/**
+ * The worktrees under .claude/worktrees/ that belong to `issue` (by launch record, folder or branch name): one for a
+ * repo, one per repo the agent changed in a folder of repos.
+ */
+export async function issueWorktrees(config: Config, issue: string): Promise<IssueWorktree[]> {
   const launches = Object.values(readState().launches).filter((l) => !l.worktreeRemovedAt);
   const teams = [...new Set(config.projects.map((p) => p.team))];
-  const w = (await listWorktrees(config, launches)).find((w) => issueOf(w, teams) === issue);
-  if (!w) return;
-  const dirty = (await dirtyFiles(w.path).catch(() => ["(git status failed)"])).length;
-  const ahead = await commitsAhead(w.path);
-  // Infinity (unknown) counts as unmerged, so the branch is kept.
-  return { path: w.path, repo: w.repo, branch: w.branch, ahead: Number.isFinite(ahead) ? ahead : 1, dirty };
+  const mine = (await listWorktrees(config, launches)).filter((w) => issueOf(w, teams) === issue);
+  return Promise.all(
+    mine.map(async (w) => {
+      const dirty = (await dirtyFiles(w.path).catch(() => ["(git status failed)"])).length;
+      const ahead = await commitsAhead(w.path);
+      // Infinity (unknown) counts as unmerged, so the branch is kept.
+      return { path: w.path, repo: w.repo, branch: w.branch, ahead: Number.isFinite(ahead) ? ahead : 1, dirty };
+    }),
+  );
 }
 
 /** The y/n question before a manual close, naming what's lost. */
-export function closePrompt(issue: string, agentState: string | undefined, w: IssueWorktree | undefined) {
+export function closePrompt(issue: string, agentState: string | undefined, ws: IssueWorktree[]) {
+  const dirty = ws.reduce((n, w) => n + w.dirty, 0);
+  const kept = [...new Set(ws.filter((w) => w.ahead && w.branch).map((w) => w.branch))];
   const notes = [
     agentState === "working" && "its agent is working",
     agentState === "blocked" && "its agent is waiting on you",
-    w?.dirty && `${plural(w.dirty, "uncommitted file")} will be lost`,
-    w?.ahead && w.branch && `branch ${w.branch} is kept`,
+    dirty && `${plural(dirty, "uncommitted file")} will be lost`,
+    kept.length && `branch ${kept.join(", ")} is kept${ws.length > 1 ? ` where it has unmerged commits` : ""}`,
   ].filter(Boolean);
-  return `${w ? `Close ${issue} and remove its worktree` : `Close ${issue}'s agent`}?${notes.length ? ` ${notes.join("; ")}.` : ""}`;
+  const what = ws.length > 1 ? `its ${ws.length} worktrees` : "its worktree";
+  return `${ws.length ? `Close ${issue} and remove ${what}` : `Close ${issue}'s agent`}?${notes.length ? ` ${notes.join("; ")}.` : ""}`;
 }
 
 /**
@@ -268,9 +291,9 @@ export function closePrompt(issue: string, agentState: string | undefined, w: Is
  * then removes the worktree, keeping the branch when it has unmerged commits. A tab whose panes all close goes with them.
  * Never touches alto's own pane. The conversation stays resumable: resume rebuilds the worktree.
  */
-export async function closeIssue(config: Config, tree: RexSession[], issue: string, agentBlock: string | undefined, w: IssueWorktree | undefined): Promise<string> {
+export async function closeIssue(config: Config, tree: RexSession[], issue: string, agentBlock: string | undefined, ws: IssueWorktree[]): Promise<string> {
   const self = currentBlock();
-  const closing = (b: RexBlock) => b.blockId === agentBlock || (!!w && paneIn([b.process?.cwd ?? ""], w.path));
+  const closing = (b: RexBlock) => b.blockId === agentBlock || ws.some((w) => paneIn([b.process?.cwd ?? ""], w.path));
   let panes = 0;
   for (const s of tree)
     for (const win of s.windows) {
@@ -284,8 +307,10 @@ export async function closeIssue(config: Config, tree: RexSession[], issue: stri
       panes += blocks.length;
     }
   if (panes) markClosed(issue);
-  if (!w) return panes ? `Closed ${issue} (no worktree to remove)` : `${issue} has no open panes or worktree`;
-  await removeWorktree(config, w, w.ahead > 0);
-  const what = panes ? `Closed ${issue} and removed its worktree` : `Removed ${issue}'s worktree`;
-  return w.ahead > 0 && w.branch ? `${what}; kept branch ${w.branch}` : what;
+  if (!ws.length) return panes ? `Closed ${issue} (no worktree to remove)` : `${issue} has no open panes or worktree`;
+  for (const w of ws) await removeWorktree(config, w, w.ahead > 0);
+  const its = ws.length > 1 ? `its ${ws.length} worktrees` : "its worktree";
+  const what = panes ? `Closed ${issue} and removed ${its}` : `Removed ${issue}'s ${ws.length > 1 ? `${ws.length} worktrees` : "worktree"}`;
+  const kept = [...new Set(ws.filter((w) => w.ahead > 0 && w.branch).map((w) => w.branch))];
+  return kept.length ? `${what}; kept branch ${kept.join(", ")}` : what;
 }

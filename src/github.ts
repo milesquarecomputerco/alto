@@ -1,6 +1,7 @@
 import { execa } from "execa";
 import { type Config, expandHome } from "./config.ts";
 import type { Issue } from "./linear.ts";
+import { childRepos, originOf, projectKind } from "./repos.ts";
 
 export type PR = {
   number: number;
@@ -24,15 +25,25 @@ export type PR = {
 
 let reposPromise: Promise<Map<string, string>> | undefined;
 
-/** owner/name of each configured repo's origin → its Rex session label. Scopes searches so work PRs from the same gh account stay out. */
+/**
+ * owner/name of each configured repo's origin → its Rex session label. Scopes searches so work PRs from the same gh account stay out.
+ * A folder of repos counts each repo inside it (one level deep).
+ */
 export function repoProjects(config: Config): Promise<Map<string, string>> {
   return (reposPromise ??= Promise.all(
     config.projects.map(async (p) => {
-      const { stdout } = await execa("git", ["-C", expandHome(p.repo), "remote", "get-url", "origin"], { reject: false });
+      const path = expandHome(p.repo);
+      if (projectKind(path) === "repos") return { folder: true, repos: childRepos(path).flatMap((c) => originOf(c.path) ?? []), session: p.session };
+      const { stdout } = await execa("git", ["-C", path, "remote", "get-url", "origin"], { reject: false });
       const repo = stdout.match(/github\.com[:/](.+?)(?:\.git)?$/)?.[1];
-      return repo ? ([repo, p.session] as const) : undefined;
+      return { folder: false, repos: repo ? [repo] : [], session: p.session };
     }),
-  ).then((r) => new Map(r.filter((x) => !!x))));
+  ).then((r) => {
+    // A repo that's also a project of its own belongs to that project, not the folder it sits in.
+    const map = new Map<string, string>();
+    for (const { repos, session } of [...r.filter((x) => x.folder), ...r.filter((x) => !x.folder)]) for (const repo of repos) map.set(repo, session);
+    return map;
+  }));
 }
 
 const configuredRepos = async (config: Config) => [...(await repoProjects(config)).keys()];
@@ -135,6 +146,26 @@ export function withPRs(issues: Issue[], prs: PR[]): Issue[] {
     return { ...i, prs: mine.length, prUrls: mine.map((p) => p.url), children: i.children.map(fill) };
   };
   return issues.map(fill);
+}
+
+/** "owner/name#12" for a PR URL. */
+export const prLabel = (url: string) => url.match(/github\.com\/[^/]+\/([^/]+)\/pull\/(\d+)/)?.slice(1).join("#") ?? url;
+
+/**
+ * Merges each of an issue's PRs (one per repo in a folder of repos) in turn, like mergePR. With several, one that's
+ * already merged or closed is skipped without a warning, unless none of them was open.
+ */
+export async function mergePRs(urls: string[]): Promise<string | void> {
+  if (urls.length === 1) return mergePR(urls[0]!);
+  const warnings: string[] = [];
+  let notOpen = 0;
+  for (const url of urls) {
+    const w = await mergePR(url).catch((e: Error) => e.message.split("\n")[0]!);
+    if (w && / is (merged|closed)$/.test(w)) notOpen++;
+    else if (w) warnings.push(`${prLabel(url)}: ${w}`);
+  }
+  if (notOpen === urls.length) return "No open PRs to merge";
+  return warnings.join("; ") || undefined;
 }
 
 /**

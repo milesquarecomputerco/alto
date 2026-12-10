@@ -8,6 +8,7 @@ import { execa } from "execa";
 import { AGENTS, CONFIG_PATH, expandHome, findBin, type ProjectConfig } from "./config.ts";
 import * as mcp from "./linear-mcp.ts";
 import { viaMcp } from "./linear.ts";
+import { childRepos, originOf, projectKind } from "./repos.ts";
 
 /** A team, or one project in a team: one row in the picker and one entry in `projects`. */
 export type Pick = {
@@ -153,8 +154,12 @@ export type LocalRepo = {
   origin?: string;
   /** The first `# ` heading of its README.md, CLAUDE.md or AGENTS.md: often the product's name when the folder isn't */
   title?: string;
-  /** Not a git repo: a folder the agent works in directly. "claude" when found in Claude's history */
-  folder?: "claude" | "spotlight";
+  /** Not a git repo: a folder the agent works in directly, or one holding repos. "claude" when found in Claude's history */
+  folder?: "claude" | "spotlight" | "scan";
+  /** A folder of repos: the repos directly inside it */
+  repos?: string[];
+  /** Has a CLAUDE.md or AGENTS.md: a folder someone set up for agents */
+  instructions?: boolean;
   /** Last worked in (ms): its newest commit or checkout for a repo, its newest Claude session for a folder */
   used?: number;
 };
@@ -168,17 +173,6 @@ function titleOf(dir: string): string | undefined {
     } catch {}
   }
   return undefined;
-}
-
-/** origin's GitHub owner/name, read from .git/config (no git process per repo). Worktrees' .git is a file; they're skipped. */
-function originOf(dir: string): string | undefined {
-  try {
-    const cfg = readFileSync(join(dir, ".git", "config"), "utf8");
-    const url = cfg.match(/\[remote "origin"\][^[]*?url\s*=\s*(\S+)/)?.[1];
-    return url?.match(/github\.com[:/](.+?)(?:\.git)?\/?$/)?.[1];
-  } catch {
-    return undefined;
-  }
 }
 
 const isDir = (p: string) => {
@@ -195,12 +189,21 @@ const repoUsed = (p: string) => mtime(join(p, ".git", "logs", "HEAD")) ?? mtime(
 
 const toRepo = (p: string): LocalRepo => ({ path: p, name: basename(p), origin: originOf(p), title: titleOf(p), used: repoUsed(p) });
 
+const hasInstructions = (p: string) => existsSync(join(p, "CLAUDE.md")) || existsSync(join(p, "AGENTS.md"));
+
+/** A folder holding `repos` (names), found by `folder`. */
+const toFolder = (p: string, folder: NonNullable<LocalRepo["folder"]>, repos?: string[]): LocalRepo => ({
+  path: p, name: basename(p), title: titleOf(p), folder, ...(repos?.length && { repos }), ...(hasInstructions(p) && { instructions: true }),
+});
+
 /**
  * Git repos up to two levels under the usual roots (`~/Projects/x`, `~/Projects/personal/x`), plus `cwd` when it's
- * a repo: someone who runs `alto init` from inside a project keeps their code there.
+ * a repo: someone who runs `alto init` from inside a project keeps their code there. The folders passed through on
+ * the way that hold repos (`~/Projects/clerk`) come after, as folders of repos; so does `cwd` when it is one.
  */
 export function findRepos(roots = REPO_ROOTS, cwd = process.cwd()): LocalRepo[] {
   const out: LocalRepo[] = isDir(join(cwd, ".git")) ? [toRepo(cwd)] : [];
+  const folders: LocalRepo[] = [];
   const visit = (dir: string, depth: number) => {
     let entries: string[];
     try {
@@ -208,16 +211,22 @@ export function findRepos(roots = REPO_ROOTS, cwd = process.cwd()): LocalRepo[] 
     } catch {
       return;
     }
+    const inside: string[] = [];
     for (const e of entries) {
       if (e.startsWith(".") || e === "node_modules") continue;
       const p = join(dir, e);
       if (!isDir(p)) continue;
-      if (isDir(join(p, ".git"))) out.push(toRepo(p));
+      if (isDir(join(p, ".git"))) (out.push(toRepo(p)), inside.push(e));
       else if (depth < 2) visit(p, depth + 1);
     }
+    if (inside.length && !tooBroad(dir)) folders.push(toFolder(dir, "scan", inside.sort((a, b) => a.localeCompare(b))));
   };
   for (const r of roots) visit(r, 1);
-  return out.filter((r, i) => out.findIndex((o) => o.path === r.path) === i);
+  if (!isDir(join(cwd, ".git")) && !tooBroad(cwd) && !folders.some((f) => f.path === cwd)) {
+    const inside = childRepos(cwd).map((c) => c.name);
+    if (inside.length) folders.push(toFolder(cwd, "scan", inside));
+  }
+  return [...out, ...folders].filter((r, i, all) => all.findIndex((o) => o.path === r.path) === i);
 }
 
 /**
@@ -246,21 +255,54 @@ export const tildify = (p: string) => (p.startsWith(home + "/") ? "~" + p.slice(
 
 export type RepoSuggestion = {
   path: string;
-  /** How it was found, shown beside the path */
-  source: "PR links" | "folder name" | "repo title" | "similar name" | "you run Claude here";
+  /** How it was found, shown beside the path: "PR links", "PRs from 3 repos", "folder name", "repo title", "similar name", "you run Claude here"… */
+  source: string;
 };
 
-/** A plain folder from Claude's history says so; anything else says how its name matched. */
-const sourceOf = (l: LocalRepo, byName: RepoSuggestion["source"]): RepoSuggestion["source"] => (l.folder === "claude" ? "you run Claude here" : byName);
+/** A folder from Claude's history says so; anything else says how its name matched. */
+const sourceOf = (l: LocalRepo, byName: string) => (l.folder === "claude" ? "you run Claude here" : byName);
 
-/** A clone whose origin a recent PR came from; else a repo, then a plain folder, named like the project (or team). */
+/**
+ * A folder of repos with this many or more is a code root (`~/Projects/personal`), not one project's repos: suggested
+ * only on strong evidence (PR links, Claude history), never by name alone.
+ */
+const BROAD_REPOS = 10;
+
+/** The deepest folder containing every path. */
+function commonFolder(paths: string[]): string {
+  let common = dirname(paths[0]!);
+  while (!paths.every((p) => p.startsWith(common + "/"))) common = dirname(common);
+  return common;
+}
+
+/**
+ * PRs from 2+ local repos: the closest folder holding them all, when it's a folder of repos (they may sit deeper) and
+ * not home or above a code root. Strong evidence, so it can be a broad folder.
+ */
+function prFolder(pick: Pick, repos: LocalRepo[]): RepoSuggestion | undefined {
+  const linked = [...new Set(pick.repos.flatMap((r) => repos.filter((l) => !l.folder && l.origin?.toLowerCase() === r.toLowerCase()).map((l) => l.path)))];
+  if (linked.length < 2) return undefined;
+  const folder = commonFolder(linked);
+  if (folder === home || !folder.startsWith(home + "/") || REPO_ROOTS.some((r) => r.startsWith(folder + "/")) || projectKind(folder) !== "repos") return undefined;
+  return { path: tildify(folder), source: `PRs from ${linked.length} repos` };
+}
+
+/**
+ * Strongest evidence first: the folder holding the clones of 2+ repos its recent PRs came from; the one clone they
+ * came from; then a repo, a folder from Claude's history, then any other folder, named like the project (or team).
+ * Folders with a CLAUDE.md or AGENTS.md rank first among folders. A broad folder of repos never matches by name.
+ */
 export function suggestRepo(pick: Pick, repos: LocalRepo[]): RepoSuggestion | undefined {
+  const multi = prFolder(pick, repos);
+  if (multi) return multi;
   for (const r of pick.repos) {
-    const hit = repos.find((l) => l.origin?.toLowerCase() === r.toLowerCase());
+    const hit = repos.find((l) => !l.folder && l.origin?.toLowerCase() === r.toLowerCase());
     if (hit) return { path: tildify(hit.path), source: "PR links" };
   }
   // Repos before folders: a repo named like the project is the stronger match.
-  const ranked = [...repos.filter((l) => !l.folder), ...repos.filter((l) => l.folder)];
+  const folders = repos.filter((l) => l.folder && (l.repos?.length ?? 0) < BROAD_REPOS);
+  const rank = (l: LocalRepo) => (l.folder === "claude" ? 0 : 2) + (l.instructions ? 0 : 1);
+  const ranked = [...repos.filter((l) => !l.folder), ...folders.toSorted((a, b) => rank(a) - rank(b))];
   // The project's own name first, then the team's; each by folder name, then by the repo's title ("# Kettle & Comet").
   for (const name of [pick.project, pick.teamName, pick.team].filter((n): n is string => !!n).map(norm)) {
     const hit = ranked.find((l) => norm(l.name) === name) ?? ranked.find((l) => norm(l.name).includes(name) || name.includes(norm(l.name)));
@@ -275,43 +317,36 @@ export function suggestRepo(pick: Pick, repos: LocalRepo[]): RepoSuggestion | un
   return hit && { path: tildify(hit.path), source: sourceOf(hit, "similar name") };
 }
 
-/** What a project path is: a git repo (or worktree, whose .git is a file), a plain folder, or nothing usable. */
-export type PathKind = "repo" | "folder" | undefined;
+/** What a project path is: a git repo (or worktree, whose .git is a file), a folder of repos, a plain folder, or nothing usable. */
+export type PathKind = "repo" | "repos" | "folder" | undefined;
 
-export function pathKind(p: string): PathKind {
-  const full = expandHome(p.trim().replace(/(.)\/+$/, "$1"));
-  if (!p.trim() || !isDirFollow(full)) return undefined;
-  return existsSync(join(full, ".git")) ? "repo" : "folder";
-}
+const fullPath = (p: string) => expandHome(p.trim().replace(/(.)\/+$/, "$1"));
+
+export const pathKind = (p: string): PathKind => (p.trim() ? projectKind(fullPath(p)) : undefined);
 
 /** A git repo: agents get a worktree per issue. */
 export const isRepo = (p: string) => pathKind(p) === "repo";
-/** Any folder a project can point at: a repo or a plain folder. */
+/** Any folder a project can point at: a repo, a folder of repos or a plain folder. */
 export const isFolder = (p: string) => !!pathKind(p);
 
-/** Shown beside a valid path. */
-export const KIND_NOTE: Record<"repo" | "folder", string> = {
-  repo: "git repo · agents get a worktree per issue",
-  folder: "folder · agents work here directly, without branches or PRs",
-};
+/** Shown beside a valid path, e.g. "5 repos: api, web, … · agents make worktrees in the repos they change". */
+export function kindNote(p: string): string | undefined {
+  const kind = pathKind(p);
+  if (kind === "repo") return "git repo · agents get a worktree per issue";
+  if (kind === "folder") return "folder · agents work here directly, without branches or PRs";
+  if (kind !== "repos") return undefined;
+  const names = childRepos(fullPath(p)).map((r) => r.name);
+  const shown = names.length > 3 ? `${names.slice(0, 2).join(", ")}, …` : names.join(", ");
+  return `${names.length === 1 ? "1 repo" : `${names.length} repos`}: ${shown} · agents make worktrees in the repos they change`;
+}
 
 const isDirFollow = (p: string) => !!statSync(p, { throwIfNoEntry: false })?.isDirectory();
 
 /** Folders too broad to be one project: home, the code roots and their parents. */
 const tooBroad = (p: string) => p === home || p === "/" || REPO_ROOTS.some((r) => r === p || r.startsWith(p + "/"));
 
-/** Has a git repo directly inside: a folder of repos, which plain-folder support doesn't cover (SIDE-323). */
-const holdsRepos = (p: string) => {
-  try {
-    return readdirSync(p).some((e) => !e.startsWith(".") && isDir(join(p, e, ".git")));
-  } catch {
-    return false;
-  }
-};
-
-/** A plain folder worth suggesting: exists, isn't a repo, a repo's subfolder, a worktree, hidden, or too broad. */
-const plainFolder = (p: string) =>
-  isDirFollow(p) && !tooBroad(p) && !p.includes("/.") && !p.includes("/Library/") && !insideRepo(p) && !holdsRepos(p);
+/** A folder worth suggesting (plain or holding repos): exists, isn't a repo, a repo's subfolder, a worktree, hidden, or too broad. */
+const plainFolder = (p: string) => isDirFollow(p) && !tooBroad(p) && !p.includes("/.") && !p.includes("/Library/") && !insideRepo(p);
 
 /** In a git repo, or is one: walks up to home looking for `.git`. */
 function insideRepo(p: string): boolean {
@@ -336,7 +371,7 @@ function sessionCwd(file: string): string | undefined {
 }
 
 /**
- * Plain folders (not git repos) you've run Claude in, from the `cwd` of each project's newest session file in
+ * Folders (not git repos, but maybe holding some) you've run Claude in, from the `cwd` of each project's newest session file in
  * ~/.claude/projects. Folder names there are lossy (every non-alphanumeric becomes "-"), so the cwd is read from the file.
  */
 export function claudeFolders(dir = join(home, ".claude", "projects")): LocalRepo[] {
@@ -359,7 +394,7 @@ export function claudeFolders(dir = join(home, ".claude", "projects")): LocalRep
         .sort((a, b) => b.t - a.t)[0];
     } catch {}
     const cwd = newest && sessionCwd(join(pdir, newest.f));
-    if (cwd && !out.has(cwd) && plainFolder(cwd)) out.set(cwd, { path: cwd, name: basename(cwd), title: titleOf(cwd), folder: "claude", used: newest!.t });
+    if (cwd && !out.has(cwd) && plainFolder(cwd)) out.set(cwd, { ...toFolder(cwd, "claude", childRepos(cwd).map((c) => c.name)), used: newest!.t });
   }
   return [...out.values()];
 }
@@ -375,13 +410,13 @@ export async function spotlightFolders(names: string[], known: LocalRepo[]): Pro
         .filter((p) => p && !have.has(p) && plainFolder(p))
         .sort((a, b) => a.length - b.length)
         .slice(0, 3)
-        .map((p): LocalRepo => ({ path: p, name: basename(p), title: titleOf(p), folder: "spotlight" }));
+        .map((p) => toFolder(p, "spotlight", childRepos(p).map((c) => c.name)));
     }),
   );
   return hits.flat().filter((r, i, a) => a.findIndex((o) => o.path === r.path) === i);
 }
 
-/** Every place a pick's work could live: git repos first, then plain folders from Claude's history and Spotlight. */
+/** Every place a pick's work could live: git repos first, then folders (of repos or plain) from the scan, Claude's history and Spotlight. */
 export async function findPlaces(picks: Pick[], cwd = process.cwd()): Promise<LocalRepo[]> {
   const repos = findRepos(undefined, cwd);
   const [extra, claude] = await Promise.all([spotlightRepos(picks.flatMap((p) => p.repos), repos).catch(() => []), Promise.resolve(claudeFolders())]);

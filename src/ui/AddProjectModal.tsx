@@ -1,6 +1,6 @@
 // Add a project without leaving alto (SIDE-260): the palette picks the team/project, this confirms its repo and session.
 import { Box, Text } from "ink";
-import { KIND_NOTE, pathKind, type Pick } from "../init.ts";
+import { kindNote, pathKind, type Pick } from "../init.ts";
 import { type Draft } from "./CaptureModal.tsx";
 import { Field } from "./InitView.tsx";
 import { accent } from "./theme.tsx";
@@ -49,7 +49,7 @@ export function AddProjectModal({ add, width }: { add: AddProject; width: number
         <Field d={add.session} on={add.field === "session"} />
       </Box>
       <Box marginTop={1}>
-        <Text dimColor>{kind ? `✓ ${KIND_NOTE[kind]}` : "A git repo (a worktree per issue) or any folder (agents work in it directly)."}</Text>
+        <Text dimColor>{kind ? `✓ ${kindNote(add.repo.text)}` : "A git repo (a worktree per issue), a folder of repos, or any folder (agents work in it directly)."}</Text>
       </Box>
       <Text dimColor>Agents run in tabs of this Rex session.</Text>
       <Text dimColor>

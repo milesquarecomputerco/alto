@@ -11,8 +11,8 @@ import { closeAgentPane, closeFinishedAgents, closeFinishedNow } from "../autocl
 import { pendingConflicts, runConflictFixes, sendConflictFix } from "../autofix.ts";
 import { openNewReviews, seedOpenedReviews } from "../autoreview.ts";
 import { type DevServer, devServerFor, fetchDevServers } from "../devservers.ts";
-import { cleanupWorktrees, closeIssue, closePrompt, issueWorktree, removeStaleWorktree, removeWorktrees, type StaleWorktree } from "../cleanup.ts";
-import { fetchPRs, mergePR, type PR, repoProjects, withPRs } from "../github.ts";
+import { cleanupWorktrees, closeIssue, closePrompt, issueWorktrees, removeStaleWorktree, removeWorktrees, type StaleWorktree } from "../cleanup.ts";
+import { fetchPRs, mergePRs, type PR, prLabel, repoProjects, withPRs } from "../github.ts";
 import { scanUsage } from "../usage.ts";
 import { buildStats, type Metric, RANGES, rangeStart, type StatsInput, type StatsRange } from "../stats.ts";
 import { METRICS, type StatsGroup, StatsFooter, statsRows, StatsView } from "./StatsView.tsx";
@@ -685,14 +685,14 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
   const closeAndClean = (id: string) =>
     void (async () => {
       const agent = agents.get(id);
-      const w = await issueWorktree(config, id).catch(() => undefined);
-      if (!agent?.block && !w) return say(`${id} has no agent or worktree to close`, "yellow");
+      const ws = await issueWorktrees(config, id).catch(() => []);
+      if (!agent?.block && !ws.length) return say(`${id} has no agent or worktree to close`, "yellow");
       setConfirm({
-        message: closePrompt(id, agent?.block?.status?.state, w),
+        message: closePrompt(id, agent?.block?.status?.state, ws),
         label: `Closing ${id}`,
         run: async () => {
-          const msg = await closeIssue(config, treeRef.current, id, agent?.block?.blockId, w);
-          setStale((prev) => prev.filter((x) => x.path !== w?.path));
+          const msg = await closeIssue(config, treeRef.current, id, agent?.block?.blockId, ws);
+          setStale((prev) => prev.filter((x) => !ws.some((w) => w.path === x.path)));
           return msg;
         },
       });
@@ -1381,14 +1381,15 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
       }
       if (input === "C") return fixConflicts(selectedIssue);
       if (input === "M") {
-        const pr = selectedIssue.prUrls[0];
-        if (!pr) return say(`${selectedIssue.identifier} has no linked PR`, "yellow");
+        // An issue in a folder of repos can have a PR in each repo: merge them all.
+        const prs = selectedIssue.prUrls;
+        if (!prs.length) return say(`${selectedIssue.identifier} has no linked PR`, "yellow");
         const id = selectedIssue.identifier;
         setConfirm({
-          message: `Merge ${id}'s PR #${pr.split("/").pop()}?`,
-          label: `Merging ${id}'s PR`,
+          message: prs.length > 1 ? `Merge ${id}'s ${prs.length} PRs (${prs.map(prLabel).join(", ")})?` : `Merge ${id}'s PR #${prs[0]!.split("/").pop()}?`,
+          label: `Merging ${id}'s PR${prs.length > 1 ? "s" : ""}`,
           run: async () => {
-            const warning = await mergePR(pr);
+            const warning = await mergePRs(prs);
             void refreshIssues();
             return warning;
           },

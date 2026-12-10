@@ -33,8 +33,9 @@ alto         # inside a Rex tab
 2. **Connects Linear** with an API key or a browser sign-in. No Linear yet? It opens the sign-up, then signs in
 3. **Picks teams and projects**, recommended from your assigned issues. `tab` browses all, `/` searches, `n` creates a project. With nothing to recommend, it offers a project per repo or folder you've worked in lately, its folder already set
 4. **Finds each project's repo**, trying in order:
+   - the folder holding the clones its PRs came from, when they're 2+ repos (`~/code/acme` for `api` and `web`)
    - the clone its PRs came from, under `~/Projects`, `~/code`, `~/src`, `~/dev`, `~/Developer`, `~/Documents/GitHub`, `~/GitHub`, `~/repos`, `~/workspace`, the folder you run it from, or anywhere Spotlight finds it
-   - a folder or repo title (first heading of its README.md, CLAUDE.md or AGENTS.md) named like the project
+   - a folder or repo title (first heading of its README.md, CLAUDE.md or AGENTS.md) named like the project. Folders you've run Claude in, or with a CLAUDE.md or AGENTS.md, rank first. A folder of 10+ repos is never matched by name
    - a path you type (`tab` completes), or `c` to clone it into `~/Projects`
 5. **Picks the agent** (Claude Code; the others are marked experimental) and whether to install the Rex shortcuts
 6. **Saves the config.** On a first run, it ends by launching an agent on one of your issues
@@ -162,6 +163,13 @@ Issues and Backlog list your assigned issues in configured projects (`a` in Sett
 
 A project's `repo` can also be a plain folder (not a git repo), for work with no code. The agent works in the folder directly, with the `launch-folder` prompt: no worktree, branch or PR.
 
+**A folder of repos** (git repos directly inside it, like `~/code/acme/api` and `~/code/acme/web`) is a project too:
+
+- The agent runs in the folder with the `launch-repos` prompt. `{{repos}}` lists each repo with its GitHub origin and default branch, read at each launch, so a new clone needs no config change
+- Which repo does what goes in the folder's own `CLAUDE.md` or `AGENTS.md`
+- Before changing a repo, the agent runs `alto worktree <repo>`. It makes `<repo>/.claude/worktrees/<id>` on the issue's branch, runs the project's `setup` there, and prints the path. `ALTO_ISSUE` in the pane says which issue
+- alto records the repos each issue touched. PRs, Stats and cleanup cover every repo in the folder; `teardown` runs in each worktree; `M` merges all of the issue's PRs; `X` removes all its worktrees
+
 The pane is labeled with the issue ID, and its status column follows Claude's own status reports.
 
 **Per-project options:**
@@ -218,7 +226,7 @@ When an issue goes Done, alto closes its agent and cleans up the worktree, keepi
 
 **Which worktrees count**
 
-- Every worktree under `.claude/worktrees/` in a project's repo, including ones alto didn't make (`claude -w`, agents, by hand)
+- Every worktree under `.claude/worktrees/` in a project's repo (or in each repo of a folder of repos), including ones alto didn't make (`claude -w`, agents, by hand)
 - The issue comes from alto's launch record, else the folder or branch name (`eng-12`, `user/eng-12-…`)
 - One with no issue is removed once its PR merges, or once it has no commits ahead of `main` and has sat idle for `staleWorktreeDays` (default 7)
 
@@ -253,7 +261,7 @@ Tab 4 is a morning brief:
 
 **Keys:** `enter` launches or focuses an issue, or opens a PR; `o` opens either.
 
-**PRs** come from `gh` (must be logged in), limited to the GitHub remotes of the repos in your config.
+**PRs** come from `gh` (must be logged in), limited to the GitHub remotes of the repos in your config, and of the repos inside a configured folder of repos.
 
 **Brief view** (`←` `→`)
 
@@ -478,7 +486,7 @@ Every prompt alto sends to Claude is a file in [`prompts/`](prompts). Copy one t
 
 **The prompts** in [`prompts/`](prompts):
 
-- **Agents:** `launch` (`launch-checkout` for `worktrees: false`, `launch-folder` for a plain folder), `workflow`, `workflow-style`
+- **Agents:** `launch` (`launch-checkout` for `worktrees: false`, `launch-folder` for a plain folder, `launch-repos` for a folder of repos), `workflow`, `workflow-style`
 - **Today:** `brief`
 - **Quick capture and feedback:** `capture`, `feedback`
 - **Log:** `log-day`, `log-rollup`, `log-signoff`, plus the `log-rules` they share

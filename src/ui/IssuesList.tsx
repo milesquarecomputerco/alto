@@ -192,7 +192,7 @@ export function IssueFooter({ issue, agent, project, compact }: { issue?: Issue;
         {agent?.block
           ? `agent: ${status?.state ?? "open"}${status?.msg ? ` — ${status.msg}` : ""}`
           : issue.prUrls[0]
-            ? `PR ${issue.prUrls[0]}  (O to open)`
+            ? `PR ${issue.prUrls[0]}${issue.prUrls.length > 1 ? ` +${issue.prUrls.length - 1} more` : ""}  (O to open)`
             : issue.url}
       </Text>
     </Box>

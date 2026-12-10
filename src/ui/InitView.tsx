@@ -8,7 +8,7 @@ import { type Check, runChecks } from "../checks.ts";
 import { AGENTS, CONFIG_PATH, configuredAgentCommand, EXPERIMENTAL_AGENT_NOTE, expandHome, findBin, type LinearStyle, loadConfig, type ProjectConfig, projectFor, saveConfig } from "../config.ts";
 import {
   ago, browseAll, cloneRepo, cloneTarget, completePath, detectAgents, diskProjectName, diskProjects, fetchSetupData, findPlaces, installRexKeys, isActive, linearConnected, type LocalRepo, type Pick,
-  isFolder, isRepo, KIND_NOTE, pathKind, pickKey, pickLabel, preselectAgent, recommend, rexKeysInstalled, saveApiKey, type SetupData, suggestRepo, tildify, toProject,
+  isFolder, isRepo, kindNote, pathKind, pickKey, pickLabel, preselectAgent, recommend, rexKeysInstalled, saveApiKey, type SetupData, suggestRepo, tildify, toProject,
 } from "../init.ts";
 import { createProject, fetchIssues, type Issue } from "../linear.ts";
 import { login } from "../linear-mcp.ts";
@@ -56,6 +56,8 @@ const readText = (p: string) => {
   }
 };
 const RECHECK_MS = 2000;
+/** The picker's subtitle when nothing is assigned to you yet (SIDE-325). */
+const EMPTY = "Nothing assigned to you yet. Pick a team to start, n to make a project, or r after making one in Linear.";
 /** Issues offered for a first agent */
 const FIRST_ISSUES = 5;
 
@@ -246,16 +248,20 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
   };
 
   // Setup data, plus repos Spotlight finds anywhere for the GitHub repos the issues' PRs came from.
+  const fetchAll = async () => {
+    const d = await fetchSetupData();
+    const recs = recommend(d);
+    // Picks' PR repos and names drive Spotlight; the recommended rows cover what's likely to be picked.
+    const places = await findPlaces(recs);
+    setData(d);
+    setRepos(places);
+    return { d, recs, places };
+  };
   const load = () => {
     setStep("load");
     setError(undefined);
-    fetchSetupData()
-      .then(async (d) => {
-        const recs = recommend(d);
-        // Picks' PR repos and names drive Spotlight; the recommended rows cover what's likely to be picked.
-        const places = await findPlaces(recs);
-        setData(d);
-        setRepos(places);
+    fetchAll()
+      .then(({ d, recs, places }) => {
         setSelected(new Set(existing.length ? existing.map(pickKey) : recs.filter(isActive).map(pickKey)));
         setBrowse(recs.length === 0 && existing.length === 0);
         // Nothing to suggest: offer projects made from what's on disk first.
@@ -267,6 +273,18 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
         setStep(fromDisk.length ? "seed" : "pick");
       })
       .catch((e: Error) => setError(e.message));
+  };
+  // `r` in the picker: picks up teams and projects made in Linear since, keeping what's picked (SIDE-325).
+  const refresh = () => {
+    setBusy("Refreshing from Linear…");
+    fetchAll()
+      .then(({ d, recs }) => {
+        // Projects made here stay picked even if Linear's list hasn't caught up.
+        const keys = new Set([...browseAll(d, recs), ...recs, ...existing, ...created].map(pickKey));
+        setSelected((s) => new Set([...s].filter((k) => keys.has(k))));
+      })
+      .catch((e: Error) => setError(`Refresh: ${e.message}`))
+      .finally(() => setBusy(undefined));
   };
   useEffect(() => {
     if (step === "connect" && connected) load();
@@ -289,6 +307,8 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
   const listTeams = new Set((browse ? all : recRows).filter((p) => p.project).map((p) => p.team));
   const entryTeams = new Set(entries.filter((e) => e.pick.project).map((e) => e.pick.team));
   const list = (browse ? all : recRows).filter((p) => !q || `${pickLabel(p, listTeams)} ${p.teamName}`.toLowerCase().includes(q));
+  // A refresh can shorten the list under the cursor.
+  useEffect(() => setCursor((c) => Math.max(0, Math.min(c, list.length - 1))), [list.length]);
   useEffect(() => {
     if (!jumpTo.current) return;
     const i = list.findIndex((p) => pickKey(p) === jumpTo.current);
@@ -543,6 +563,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
       if (k.downArrow || input === "j") return setCursor((c) => Math.min(list.length - 1, c + 1));
       if (k.upArrow || input === "k") return setCursor((c) => Math.max(0, c - 1));
       if (input === "/") return setFiltering(true);
+      if (input === "r") return refresh();
       if (k.tab) return (setBrowse((b) => !b), setCursor(0));
       if (input === "n" && teams.length) {
         const at = teams.findIndex((t) => t.key === list[cursor]?.team);
@@ -892,9 +913,9 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
           <Text bold>{browse ? "All teams and projects" : "Which projects are you working on?"}</Text>
           <Text dimColor>  in {workspace}</Text>
         </Text>
-        <Text dimColor>{browse ? "Includes ones with nothing assigned to you yet. A team row covers all its issues; n makes a project." : found}</Text>
+        <Text dimColor>{recRows.length === 0 ? EMPTY : browse ? "Includes ones with nothing assigned to you yet. A team row covers all its issues; n makes a project." : found}</Text>
         <Box flexDirection="column" marginTop={1}>
-          {list.length === 0 && <Text dimColor>  {filter ? "Nothing matches" : "No assigned issues in the last 30 days: tab to browse all, or n to make a project"}</Text>}
+          {list.length === 0 && <Text dimColor>  {filter ? "Nothing matches" : "Nothing here yet: tab to browse all, or n to make a project"}</Text>}
           {list.slice(start, start + height).map((p, i) => {
             const on = start + i === cursor;
             const picked = selected.has(pickKey(p));
@@ -941,7 +962,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
               : `type a name${teams.length > 1 ? " · tab team" : ""} · enter next · esc cancel`
             : filtering
               ? "type to search · enter done · esc clear"
-              : `${selected.size} picked · space toggle · tab ${browse ? "suggested" : "browse all"} · / search · n new project · enter next · esc quit`}
+              : `${selected.size} picked · space toggle · tab ${browse ? "suggested" : "browse all"} · / search · n new project · r refresh · enter next · esc quit`}
           </Text>
         </Box>
       </Box>
@@ -961,7 +982,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
         {title}
         <Text>
           <Text bold>Where's the code?</Text>
-          <Text dimColor>  A git repo (a worktree per issue) or any folder (agents work in it directly). Agents run in tabs of the Rex session.</Text>
+          <Text dimColor>  A git repo (a worktree per issue), a folder of repos, or any folder (agents work in it directly). Agents run in tabs of the Rex session.</Text>
         </Text>
         <Box marginTop={1}>
           <Text dimColor>{"  " + "".padEnd(labelW) + "Folder".padEnd(repoW + srcW + 2) + "Rex session"}</Text>
@@ -974,7 +995,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
           const help = !kind
             ? `type a path (tab completes)${x.pick.repos[0] && canClone && !x.repo.text.trim() ? ` · c clone ${x.pick.repos[0]}` : ""}`
             : on
-              ? `✓ ${KIND_NOTE[kind]}`
+              ? `✓ ${kindNote(x.repo.text)}`
               : "";
           return (
             <Box key={pickKey(x.pick)} flexDirection="column">

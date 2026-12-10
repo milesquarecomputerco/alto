@@ -196,7 +196,7 @@
           "type": "string"
         },
         "repo": {
-          "description": "Folder path, a git repo or a plain folder; ~ is expanded",
+          "description": "Folder path: a git repo, a folder of git repos, or a plain folder; ~ is expanded",
           "type": "string"
         },
         "session": {
