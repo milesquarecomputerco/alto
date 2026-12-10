@@ -67,23 +67,32 @@ async function logCommand(args: string[]) {
  * in a popup over the agent's tab; the popup isn't in the worktree, so it outlives the panes it closes.
  */
 async function closeCommand(args: string[]) {
-  const { closeIssue, closePrompt, issueWorktree } = await import("./cleanup.ts");
+  const { closeIssue, closePrompt, issueWorktrees } = await import("./cleanup.ts");
   const { createInterface } = await import("node:readline/promises");
   const id = args[0]?.toUpperCase();
   if (!id) return console.error("Usage: alto close <ISSUE-ID> [agent block ID]");
   const config = loadConfig();
-  const [tree, w] = await Promise.all([rex.snapshot(), issueWorktree(config, id).catch(() => undefined)]);
+  const [tree, ws] = await Promise.all([rex.snapshot(), issueWorktrees(config, id).catch(() => [])]);
   const agentBlock = args[1] ?? readState().launches[id]?.blockId;
   const agent = tree.flatMap((s) => s.windows.flatMap((win) => win.blocks)).find((b) => b.blockId === agentBlock);
-  if (!agent && !w) {
+  if (!agent && !ws.length) {
     process.exitCode = 1;
     return console.log(`${id} has no agent or worktree to close`);
   }
   const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const answer = await rl.question(`${closePrompt(id, agent?.status?.state, w)} [y/N] `);
+  const answer = await rl.question(`${closePrompt(id, agent?.status?.state, ws)} [y/N] `);
   rl.close();
   if (!/^y/i.test(answer.trim())) return console.log("Not closed.");
-  console.log(await closeIssue(config, tree, id, agent?.blockId, w));
+  console.log(await closeIssue(config, tree, id, agent?.blockId, ws));
+}
+
+/** `alto worktree <repo>`: in a folder-of-repos project, make the issue's worktree in one repo and print its path. Run by the agent. */
+async function worktreeCommand(args: string[]) {
+  const { addRepoWorktree } = await import("./launch.ts");
+  const id = process.env.ALTO_ISSUE?.toUpperCase();
+  if (!args[0]) throw new Error("Usage: alto worktree <repo name or path>");
+  if (!id) throw new Error("ALTO_ISSUE isn't set: run this from an agent pane alto launched");
+  console.log(await addRepoWorktree(loadConfig(), id, args[0]));
 }
 
 /** `alto preview <worktree>`: print the worktree's running preview URL. Rex's cmd+shift+b opens it beside the agent. */
@@ -162,6 +171,8 @@ Commands:
                          Print a work log
   close <ISSUE-ID> [agent block ID]
                          Close an issue's agent and clean up its worktree
+  worktree <repo>        Make the issue's worktree in a repo of a folder project
+                         and print its path (agents run this; needs ALTO_ISSUE)
   preview <worktree>     Print the worktree's running preview URL
   review-url <PR URL>    Print the PR's Linear review page
   login                  Sign in to Linear through its MCP server
@@ -185,6 +196,10 @@ else if (arg === "-v" || arg === "-V" || arg === "--version") {
 else if (process.argv[2] === "doctor") await doctorCommand();
 else if (process.argv[2] === "log") await logCommand(process.argv.slice(3));
 else if (process.argv[2] === "close") await closeCommand(process.argv.slice(3)).catch((e: Error) => {
+    process.exitCode = 1;
+    console.error(e.message);
+  });
+else if (process.argv[2] === "worktree") await worktreeCommand(process.argv.slice(3)).catch((e: Error) => {
     process.exitCode = 1;
     console.error(e.message);
   });
