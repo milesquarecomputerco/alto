@@ -22,6 +22,7 @@ export const KEY_SECTIONS: Section[] = [
       ["⌥←→ ^w ^u (in n)", "word jump, delete"],
       ["f", "feedback about alto, to its maintainer"],
       ["r", "refresh"],
+      ["U", "update alto, when a new version is out"],
       ["?", "this list (/ search)"],
       ["q", "quit"],
     ],

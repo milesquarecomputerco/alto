@@ -152,14 +152,47 @@ async function appCommand(launch?: string) {
   if (!(await claimInstance())) return;
   const config = loadConfig();
   const stopWatching = (await import("./init.ts")).watchRexKeys();
-  const { waitUntilExit } = render(<App config={config} launch={launch} />, { alternateScreen: true, exitOnCtrlC: false });
-  await waitUntilExit();
+  let upgraded = false;
+  // `U` closes the screen so npm's output shows here. A failed install reopens this version.
+  for (;;) {
+    let upgrade = false;
+    const app = <App config={config} launch={launch} onUpgrade={() => (upgrade = true)} />;
+    const { waitUntilExit } = render(app, { alternateScreen: true, exitOnCtrlC: false });
+    await waitUntilExit();
+    launch = undefined;
+    if (!upgrade) break;
+    upgraded = await runUpgrade();
+    if (upgraded) break;
+  }
   stopWatching();
   const state = readState();
   if (state.instance?.pid === process.pid) {
     delete state.instance;
     writeState(state);
   }
+  if (upgraded) await relaunch();
+}
+
+/** `npm i -g …@latest` in the terminal; true when it succeeded. */
+async function runUpgrade(): Promise<boolean> {
+  const { execa } = await import("execa");
+  const { UPGRADE_CMD } = await import("./update.ts");
+  console.log(`$ ${UPGRADE_CMD}`);
+  const r = await execa("sh", ["-c", UPGRADE_CMD], { stdio: "inherit", reject: false });
+  if (r.exitCode === 0) return true;
+  console.log(`\nUpdate failed (exit ${r.exitCode}). Back to alto…`);
+  await new Promise((res) => setTimeout(res, 2500));
+  return false;
+}
+
+/** Start the freshly installed alto in this terminal. Node can't exec, so it runs as a child that this process waits on. */
+async function relaunch() {
+  const { execa } = await import("execa");
+  // The new bundle is at the same path. Its raw-mode input means ctrl+c reaches it as a key, not a signal to us.
+  // Ink left our stdin reading the terminal: stop, or this process swallows the child's keys.
+  process.stdin.pause();
+  const r = await execa(process.execPath, [process.argv[1]!], { stdio: "inherit", reject: false });
+  process.exitCode = r.exitCode ?? 0;
 }
 
 const HELP = `alto: Linear-driven command center for Rex and Claude Code

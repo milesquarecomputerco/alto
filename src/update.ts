@@ -8,6 +8,9 @@ import { STATE_DIR } from "./config.ts";
  */
 
 const PKG = "@milesquarecomputerco/alto";
+export const UPGRADE_CMD = `npm i -g ${PKG}@latest`;
+/** A clone runs src/*.ts through tsx; npm can't upgrade it, so there's no `U` there (git pull instead). */
+export const fromSource = /\.tsx?$/.test(new URL(import.meta.url).pathname);
 const CACHE = join(STATE_DIR, "update-check.json");
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -55,5 +58,5 @@ const newer = (a: string, b: string) => {
 /** The one-line notice when `latest` (default: the cached one) is newer than the running version, else undefined. */
 export function updateNotice(latest = disabled() ? undefined : readCache()?.latest): string | undefined {
   if (!latest || !newer(latest, currentVersion())) return undefined;
-  return `alto ${latest} is out: npm i -g ${PKG}@latest`;
+  return `alto ${latest} is out: ${UPGRADE_CMD}`;
 }

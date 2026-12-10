@@ -14,7 +14,7 @@ import { type DevServer, devServerFor, fetchDevServers } from "../devservers.ts"
 import { cleanupWorktrees, closeIssue, closePrompt, issueWorktrees, removeStaleWorktree, removeWorktrees, type StaleWorktree } from "../cleanup.ts";
 import { fetchPRs, mergePRs, type PR, prLabel, repoProjects, withPRs } from "../github.ts";
 import { scanUsage } from "../usage.ts";
-import { refreshLatest, updateNotice } from "../update.ts";
+import { fromSource, refreshLatest, updateNotice } from "../update.ts";
 import { buildStats, type Metric, RANGES, rangeStart, type StatsInput, type StatsRange } from "../stats.ts";
 import { METRICS, type StatsGroup, StatsFooter, statsRows, StatsView } from "./StatsView.tsx";
 import { captureIssues, feedbackContext } from "../capture.ts";
@@ -73,7 +73,8 @@ function agentsByIssue(tree: rex.RexSession[]): Map<string, AgentInfo> {
 }
 
 /** `launch`: an issue to launch once issues first load (setup's "Start your first agent"). */
-export function App({ config: initialConfig, launch: firstLaunch }: { config: Config; launch?: string }) {
+/** `onUpgrade`: `U` on the new-version notice; the caller runs npm once alto has closed. */
+export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: { config: Config; launch?: string; onUpgrade?: () => void }) {
   /** State so the Settings tab applies changes without a restart. */
   const [config, setConfig] = useState(initialConfig);
   const [settingsCursor, setSettingsCursor] = useState(0);
@@ -1224,6 +1225,7 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
 
     // normal mode
     if (input === "q") return exit();
+    if (input === "U" && update && onUpgrade && !fromSource) return (onUpgrade(), exit());
     if (input === "?") return (setKeysScroll(0), setKeysQuery(""), setKeysTyping(false), setMode("keys"));
     if (input === "n") {
       setFeedback(null);
@@ -1690,6 +1692,7 @@ export function App({ config: initialConfig, launch: firstLaunch }: { config: Co
       {update && (
         <Text color="yellow" wrap="truncate-end">
           {update}
+          {onUpgrade && !fromSource && <Text dimColor> · U update</Text>}
         </Text>
       )}
     </Box>
