@@ -130,10 +130,10 @@ const PROMPT_DIR = join(STATE_DIR, "prompts");
  * The prompt as a shell argument. Multi-line prompts go through a file: `rex send` types the command into the
  * shell, and newlines inside quotes would show as continuation prompts. `"$(cat …)"` passes the file verbatim.
  */
-function promptArg(issue: Issue, text: string): string {
+function promptArg(name: string, text: string): string {
   if (!text.includes("\n")) return shellQuote(text);
   mkdirSync(PROMPT_DIR, { recursive: true });
-  const file = join(PROMPT_DIR, `${issue.identifier}.md`);
+  const file = join(PROMPT_DIR, `${name}.md`);
   writeFileSync(file, text + "\n");
   return `"$(cat ${shellQuote(file)})"`;
 }
@@ -195,7 +195,7 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode, foc
     fresh ? worktreeAddCommand(repo, cwd, issue) : undefined,
     task ?? launchPrompt(issue, kind === "repos" ? "launch-repos" : !isGit ? "launch-folder" : useWorktree ? "launch" : "launch-checkout", cwd, config),
   ]);
-  let command = config.agentCommand.replace("{prompt}", () => promptArg(issue, text));
+  let command = config.agentCommand.replace("{prompt}", () => promptArg(issue.identifier, text));
   // Pin the Claude session ID so the issue can be resumed after it's finished and its tab closed.
   const claudeSession = /^claude\b/.test(command) ? randomUUID() : undefined;
   if (claudeSession) command = command.replace(/^claude\b/, `claude --session-id ${claudeSession}`);
@@ -214,6 +214,22 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode, foc
     (e: Error) => `Couldn't move ${issue.identifier} to In Progress: ${e.message}`,
   );
   return { launch: record, warning: [warning, moved].filter(Boolean).join("; ") || undefined };
+}
+
+/**
+ * Setup's offer for a folder of repos with no CLAUDE.md or AGENTS.md (SIDE-324): opens a background tab in the
+ * project's Rex session and starts the agent with the draft-agents prompt. It writes AGENTS.md and a CLAUDE.md
+ * that imports it, then waits for review in that tab.
+ */
+export async function draftAgentsFile(folder: string, session: string, agentCommand: string): Promise<void> {
+  const repo = expandHome(folder);
+  const text = prompt("draft-agents", { folder: repo, repos: await reposList(repo) });
+  const command = agentCommand.replace("{prompt}", () => promptArg(`agents-md-${session.replace(/[^\w-]/g, "_")}`, text));
+  const { sessionId, created } = await rex.ensureSession(session, repo);
+  const target = created ? await rex.firstPane(sessionId) : await rex.newTab(sessionId, "AGENTS.md", repo, false);
+  if (created) await rex.renameWindow(sessionId, target.windowId, "AGENTS.md").catch(() => {});
+  const env = otherHome ? `export HOME=${shellQuote(otherHome)} && ` : "";
+  await rex.runInBlock(sessionId, target.blockId, `${env}cd ${shellQuote(repo)} && ${command}`);
 }
 
 /** Claude names a project folder after its cwd with every non-alphanumeric character replaced by "-". */

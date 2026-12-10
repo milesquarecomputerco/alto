@@ -329,6 +329,9 @@ export const isRepo = (p: string) => pathKind(p) === "repo";
 /** Any folder a project can point at: a repo, a folder of repos or a plain folder. */
 export const isFolder = (p: string) => !!pathKind(p);
 
+/** A folder of repos with no CLAUDE.md or AGENTS.md: setup offers to have an agent draft one (SIDE-324). */
+export const needsAgentsFile = (p: string) => pathKind(p) === "repos" && !hasInstructions(fullPath(p));
+
 /** Shown beside a valid path, e.g. "5 repos: api, web, … · agents make worktrees in the repos they change". */
 export function kindNote(p: string): string | undefined {
   const kind = pathKind(p);
