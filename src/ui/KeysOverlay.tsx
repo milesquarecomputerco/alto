@@ -34,6 +34,7 @@ export const KEY_SECTIONS: Section[] = [
       ["enter", "launch or focus agent"],
       ["S", "launch in a split"],
       ["b", "launch in background"],
+      ["A", "pick agent, then launch"],
       ["x", "mark (enter/S/b launch all)"],
       ["esc", "clear marks or filter"],
       ["space / e", "show or hide sub-issues"],
