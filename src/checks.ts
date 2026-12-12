@@ -1,7 +1,7 @@
 // Prerequisite checks, shown by `alto init` and `alto doctor`.
 import { AuthenticationLinearError, LinearClient } from "@linear/sdk";
 import { execa } from "execa";
-import { findBin } from "./config.ts";
+import { configuredClaude, findBin } from "./config.ts";
 import { hasLogin } from "./linear-mcp.ts";
 import { remoteControl } from "./rex.ts";
 
@@ -16,6 +16,8 @@ export type Check = {
   fix?: string;
   /** Optional checks: what's off without it */
   off?: string;
+  /** Another way out, printed by `alto doctor` (setup offers its own) */
+  or?: string;
 };
 
 const run = (cmd: string, args: string[]) => execa(cmd, args, { reject: false, timeout: 10_000 });
@@ -40,7 +42,7 @@ async function version(name: string, cmd: string, args: string[], fix: string, w
   const r = await run(cmd, args);
   return r.exitCode === 0
     ? { name, ok: true, required: true, detail: r.stdout.split("\n")[0]!.trim() }
-    : { name, ok: false, required: true, detail: `${cmd} isn't on your PATH${why ? `: ${why}` : ""}`, fix };
+    : { name, ok: false, required: true, detail: `${!missing(r) ? `${cmd} ${args.join(" ")} failed` : cmd.includes("/") ? `${cmd} not found` : `${cmd} isn't on your PATH`}${why ? `: ${why}` : ""}`, fix };
 }
 
 async function gh(): Promise<Check> {
@@ -60,7 +62,9 @@ function node(): Check {
 export async function runChecks(): Promise<Check[]> {
   return Promise.all([
     rex(),
-    version("Claude Code", "claude", ["--version"], "curl -fsSL https://claude.ai/install.sh | bash", "needed for agents, capture, the brief and logs"),
+    version("Claude Code", configuredClaude(), ["--version"], "curl -fsSL https://claude.ai/install.sh | bash", "needed for agents, capture, the brief and logs").then((c) =>
+      c.ok ? c : { ...c, or: "installed elsewhere or through a wrapper? Set its path in alto's Settings → Claude CLI, or claudePath in config.json" },
+    ),
     version("git", "git", ["--version"], "xcode-select --install"),
     gh(),
     Promise.resolve(node()),

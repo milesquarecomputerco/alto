@@ -141,6 +141,7 @@ async function doctorCommand() {
     const pad = " ".repeat(15);
     if (!c.ok && c.off) console.log(`${pad}${styleText("dim", `Off without it: ${c.off}`)}`);
     if (!c.ok && c.fix) console.log(`${pad}${styleText("dim", "Fix:")} ${c.fix}`);
+    if (!c.ok && c.or) console.log(`${pad}${styleText("dim", "Or:")} ${c.or}`);
   }
   const notice = updateNotice(latest);
   if (notice) console.log(`\n${styleText("yellow", notice)}`);

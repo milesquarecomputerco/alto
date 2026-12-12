@@ -108,7 +108,7 @@ export const KEY_SECTIONS: Section[] = [
     tab: "settings",
     keys: [
       ["← → / h l", "change value"],
-      ["enter / space", "next value"],
+      ["enter / space", "next value (Claude CLI: edit the path)"],
       ["a", "add a project"],
     ],
   },

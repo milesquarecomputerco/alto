@@ -3,7 +3,7 @@ import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { execa } from "execa";
 import { homedir } from "node:os";
-import { AGENTS, CONFIG_PATH, type Config, configuredProjects, findBin, projectFor, saveConfig } from "../config.ts";
+import { AGENTS, claudeBin, CONFIG_PATH, type Config, configuredProjects, findBin, projectFor, resolveClaude, saveConfig } from "../config.ts";
 import { browseAll, cloneRepo, cloneTarget, completePath, fetchSetupData, findPlaces, isFolder, isRepo, type Pick, pickKey, pickLabel, recommend, suggestRepo, toProject } from "../init.ts";
 import { type AddProject, AddProjectModal, cloneableRepo } from "./AddProjectModal.tsx";
 import { fetchDoneSince, fetchIssueDetail, fetchIssues, fetchProjects, fetchTeamStates, isFinished, type Issue, type IssueState, linearReviewUrl, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
@@ -41,7 +41,7 @@ import { briefCutoff, type TodayData, type TodayRow, todayRows, todaySummary, To
 type Tab = "issues" | "backlog" | "sessions" | "today" | "log" | "stats" | "settings";
 const TABS: Tab[] = ["issues", "backlog", "sessions", "today", "log", "stats", "settings"];
 const LOG_KINDS: PeriodKind[] = ["day", "week", "month"];
-type Mode = "normal" | "palette" | "filter" | "capture" | "jump" | "confirm" | "keys" | "detail" | "add";
+type Mode = "normal" | "palette" | "filter" | "capture" | "jump" | "confirm" | "keys" | "detail" | "add" | "setting";
 type Flash = { text: string; color: string };
 const draftOf = (text: string): Draft => ({ text, caret: text.length });
 
@@ -82,6 +82,8 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
   /** State so the Settings tab applies changes without a restart. */
   const [config, setConfig] = useState(initialConfig);
   const [settingsCursor, setSettingsCursor] = useState(0);
+  /** A Settings text row being edited (mode "setting"). */
+  const [settingEdit, setSettingEdit] = useState<Draft | null>(null);
   const { exit } = useApp();
   const { columns, rows: termRows } = useWindowSize();
   const [tab, setTab] = useState<Tab>("issues");
@@ -803,7 +805,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
   /** Moves the selected setting to its next/previous option and saves it to config.json. */
   const cycleSetting = (delta: number) => {
     const row = settingRows[settingsCursor];
-    if (!row) return;
+    if (!row || row.text !== undefined) return;
     const n = row.options.length;
     const i = row.selected < 0 ? 0 : (row.selected + delta + n) % n;
     const patch =
@@ -823,6 +825,18 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
     try {
       setConfig(saveConfig(patch));
       say(`${row.label}: ${row.options[i]}${row.selected < 0 ? " (replaced custom command)" : ""}`, "green");
+    } catch (e) {
+      say(`Couldn't save config: ${(e as Error).message}`, "red");
+    }
+  };
+
+  /** Saves the edited Claude CLI path; empty goes back to `claude` on PATH. */
+  const saveClaudePath = (typed: string) => {
+    try {
+      const next = saveConfig({ claudePath: typed.trim() || "claude" });
+      setConfig(next);
+      const found = resolveClaude(claudeBin(next));
+      say(found ? `Claude CLI: ${found}` : `Claude CLI: ${next.claudePath} not found`, found ? "green" : "yellow");
     } catch (e) {
       say(`Couldn't save config: ${(e as Error).message}`, "red");
     }
@@ -1221,6 +1235,17 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
       return;
     }
 
+    if (mode === "setting") {
+      if (key.escape) return (setSettingEdit(null), setMode("normal"));
+      if (key.return) {
+        if (settingEdit) saveClaudePath(settingEdit.text);
+        return (setSettingEdit(null), setMode("normal"));
+      }
+      const next = settingEdit && editDraft(settingEdit, input, key);
+      if (next) setSettingEdit(next);
+      return;
+    }
+
     if (mode === "palette" || mode === "filter") {
       const setText = mode === "palette" ? setQuery : setFilter;
       if (key.escape) {
@@ -1309,6 +1334,11 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
     if (tab === "settings") {
       if (down) return setSettingsCursor((c) => Math.min(settingRows.length - 1, c + 1));
       if (up) return setSettingsCursor((c) => Math.max(0, c - 1));
+      const row = settingRows[settingsCursor];
+      if (row?.id === "claude" && (key.return || input === "e")) {
+        setSettingEdit(draftOf(config.claudePath === "claude" ? "" : config.claudePath));
+        return setMode("setting");
+      }
       if (key.leftArrow || input === "h") return cycleSetting(-1);
       if (key.rightArrow || input === "l" || key.return || input === " ") return cycleSetting(1);
       if (input === "a") return void addProject();
@@ -1612,7 +1642,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
         ) : mode === "palette" ? (
           <Palette prompt={pick?.prompt} query={query} items={paletteMatches} cursor={paletteCursor} width={Math.min(width, 100)} />
         ) : tab === "settings" ? (
-          <SettingsView rows={settingRows} cursor={settingsCursor} width={width} projects={config.projects} />
+          <SettingsView rows={settingRows} cursor={settingsCursor} width={width} projects={config.projects} editing={mode === "setting" ? settingEdit : null} />
         ) : tab === "stats" ? (
           <StatsView
             stats={stats}
@@ -1702,6 +1732,8 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
             {filter}
             <Text inverse> </Text>
           </Text>
+        ) : mode === "setting" ? (
+          <Text dimColor wrap="truncate-end">enter save · esc cancel · empty uses claude on your PATH</Text>
         ) : mode === "confirm" && confirm ? (
           <Text color="yellow">{confirm.message} y/n</Text>
         ) : mode === "detail" ? (

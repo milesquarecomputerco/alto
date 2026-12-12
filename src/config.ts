@@ -70,6 +70,8 @@ export type Config = {
   homeKeys?: string[];
   /** Command run in new agent tabs; {prompt} is replaced. The Settings tab sets it from AGENTS */
   agentCommand: string;
+  /** The Claude Code CLI: a full path (~ is expanded) or a command on PATH, for a CLI installed elsewhere or behind a wrapper. Shell aliases don't work here; use the path they point to. Replaces the leading `claude` of `agentCommand` too */
+  claudePath: string;
   /** Where PRs open: "github", "linear" (its review page) or "terminal" (like "linear", in a terminal-browser split beside the agent) */
   prTarget: PrTarget;
   /** When a launched issue's PR syncs to Linear, open its review page in a terminal-browser split beside the agent, once per PR */
@@ -120,6 +122,7 @@ export const STATE_DIR = join(process.env.XDG_STATE_HOME ?? join(home, ".local",
 
 const DEFAULT_CONFIG: Config = {
   agentCommand: "claude {prompt}",
+  claudePath: "claude",
   prTarget: "github",
   autoOpenReview: false,
   autoFixConflicts: false,
@@ -214,6 +217,22 @@ export function saveConfig(patch: Partial<Config>): Config {
   const { $schema: _, ...rest } = next;
   return { ...DEFAULT_CONFIG, ...rest };
 }
+
+/** The Claude Code CLI to run, ~ expanded. */
+export const claudeBin = (config: Pick<Config, "claudePath">) => expandHome(config.claudePath);
+
+/** `claudePath` from config.json, ~ expanded; "claude" when unset or the file can't be read (doctor and setup run with a broken or missing config). */
+export function configuredClaude(): string {
+  try {
+    const path = readConfigFile().claudePath;
+    return typeof path === "string" && path ? expandHome(path) : "claude";
+  } catch {
+    return "claude";
+  }
+}
+
+/** Where a Claude CLI (a path or a command name, ~ expanded) is, or undefined when it isn't there. */
+export const resolveClaude = (bin: string) => (bin.includes("/") ? (existsSync(bin) ? bin : undefined) : findBin(bin));
 
 /** `agentCommand` as written in config.json; undefined when it's unset (the default). */
 export const configuredAgentCommand = (): string | undefined => readConfigFile().agentCommand;
