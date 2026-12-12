@@ -357,7 +357,7 @@ Tab 7 changes a few options in place, saved to `config.json` right away.
 **Keys:** `j`/`k` picks a setting · `←` `→` or `enter` changes it · `a` adds a project (your projects are listed below)
 
 - **Default agent:** Claude Code (`claude`). Sets `agentCommand`; any other command shows as Custom
-  - Codex (`codex`), Pi (`pi`) and OpenCode (`opencode --prompt`) are experimental: no pane status, resume, `C`/auto-fix conflicts or Stats
+  - Codex (`codex`), Pi (`pi`), OpenCode (`opencode --prompt`) and Antigravity (`agy -i`) are experimental: no pane status, resume, `C`/auto-fix conflicts or Stats
 - **Claude CLI:** `claude` on your PATH by default. `enter` edits it: the full path of a Claude Code installed somewhere else or behind a wrapper (`claudePath`). Empty goes back to `claude`. An alias won't work; use the file it runs (`type claude` shows it)
 - **Open PRs in:** applies to `O` and PR rows in Today
   - GitHub (default)

@@ -45,6 +45,8 @@ export const AGENTS = [
   { label: "Codex", bin: "codex", command: "codex {prompt}", experimental: true },
   { label: "Pi", bin: "pi", command: "pi {prompt}", experimental: true },
   { label: "OpenCode", bin: "opencode", command: "opencode --prompt {prompt}", experimental: true },
+  // `-i` starts an interactive session with the prompt; agy's `--prompt` is print mode
+  { label: "Antigravity", bin: "agy", command: "agy -i {prompt}", experimental: true },
 ] as const;
 
 /** Shown when an experimental agent is picked. */
