@@ -144,6 +144,8 @@ The only Rex default these replace is `cmd+t` (New Tab), which still opens a nor
 
 ## How it works
 
+How the pieces fit, where prompts and automation live, and what to change to adapt or replace them: [Architecture](docs/architecture.md).
+
 ### Launching
 
 `enter` checks out the issue in its own worktree, opens a Rex tab, and starts Claude with the issue as the prompt.
@@ -408,6 +410,8 @@ Three layers, each optional:
 2. **`config.json`** (`~/.config/alto/config.json`) holds the keys you change. The Settings tab and `alto init` write it for you; edit it by hand for the rest.
 3. **Prompt files** in `~/.config/alto/prompts/` replace the built-in prompts one at a time.
 
+To go further (another tracker, terminal or agent), see [Architecture](docs/architecture.md#customizing).
+
 ### config.json
 
 The first run writes `~/.config/alto/config.json` with an empty `projects` list, which maps Linear team/project → repo → Rex session label. Other settings stay defaults in code, so only the keys you change are written. State is kept in `~/.local/state/alto/`.
@@ -633,6 +637,7 @@ scripts/autozoom demo.mov           # → demo.zoomed.mp4
 
 ## Docs
 
+- [Architecture](docs/architecture.md): how Linear, Rex and Claude Code fit together, the task lifecycle, and where to customize or fork
 - [Rex features](docs/rex-features.md): what Rex can automate and what alto uses
 - [Decisions](docs/decisions.md): what was built and why
 - [Issue sessions](docs/issue-sessions.md): shortcuts from an agent pane, plus worktree previews (portless) and env files
