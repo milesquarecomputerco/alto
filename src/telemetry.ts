@@ -10,7 +10,7 @@ import { currentVersion } from "./update.ts";
  * The endpoint (adam-portfolio, `app/api/alto/telemetry/`) stores no IP addresses.
  */
 
-export const TELEMETRY_URL = process.env.ALTO_TELEMETRY_URL || "https://usealto.dev/api/telemetry";
+export const TELEMETRY_URL = process.env.ALTO_TELEMETRY_URL || "https://www.usealto.dev/api/telemetry";
 export const TELEMETRY_DOCS = "https://github.com/milesquarecomputerco/alto#telemetry";
 
 /** The choice and the ID: beside config.json, not in it, since config.json is often a symlink into a dotfiles repo. */
