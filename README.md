@@ -534,7 +534,7 @@ hint=$(alto-statusline "$(echo "$input" | jq -r .session_id)")   # empty outside
 
 ## What alto reads and sends
 
-Everything runs on your Mac. alto sends text to Claude only through `claude -p` under your own Claude Code account, and every prompt is a file in [`prompts/`](prompts). The one exception is `f`: feedback goes to a hosted endpoint unless you turn it off (see [`"feedbackUrl"`](#customizing)).
+Everything runs on your Mac. alto sends text to Claude only through `claude -p` under your own Claude Code account, and every prompt is a file in [`prompts/`](prompts). Two exceptions: `f` sends feedback to a hosted endpoint unless you turn it off (see [`"feedbackUrl"`](#customizing)), and anonymous [telemetry](#telemetry) counts launches.
 
 <details>
 <summary>What it reads, and what each prompt sends</summary>
@@ -557,6 +557,26 @@ Everything runs on your Mac. alto sends text to Claude only through `claude -p` 
 Agents get the launch prompt (the issue's title, URL, description and comments) like any Claude Code session. Every prompt is a file in [`prompts/`](prompts), so you can read exactly what's sent.
 
 </details>
+
+### Telemetry
+
+alto sends one anonymous event a day, the first time you open it that day, so we know how many people use it and whether they come back. It's on by default; alto says so the first time it opens. This is every field:
+
+| Field | Example | What it is |
+|---|---|---|
+| `installId` | `3f2c…-…` | A random UUID made on first run. Not tied to you, your machine or your accounts |
+| `event` | `launched` | Always `launched`, at most once a day |
+| `version` | `0.2.1` | alto's version |
+| `os` | `darwin` | Node's `process.platform` |
+
+Nothing else: no issues, repos, paths, prompts or Linear data. It goes to `usealto.dev` in the background with a 3-second timeout, failures are ignored, and the endpoint doesn't store IP addresses.
+
+```sh
+alto telemetry status    # on or off, and your install ID
+alto telemetry disable   # or enable
+```
+
+The choice and the ID are kept in `~/.config/alto/telemetry.json`. Nothing is sent when `DO_NOT_TRACK=1`, `ALTO_TELEMETRY_DISABLED=1` or `CI` is set.
 
 ## From your phone
 
@@ -624,8 +644,6 @@ scripts/autozoom demo.mov           # → demo.zoomed.mp4
 ## Contributing
 
 alto is a personal tool, shared as is. Forks, personal adaptations and experiments are welcome; you don't need to send anything back. The supported stack is macOS, Rex, Claude Code, Linear, git and `gh`. Other agents and integrations are experimental, with no promise to keep each one working. Issues are welcome; discuss a PR in an issue first. See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-alto has no telemetry.
 
 ## License
 
