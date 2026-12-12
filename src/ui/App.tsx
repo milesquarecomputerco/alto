@@ -858,7 +858,8 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
     );
   };
 
-  const openIssue = (issue: Issue, mode: LaunchMode, focus = true) => {
+  /** `agentCommand` launches with that agent instead of the default; ignored when focusing or resuming. */
+  const openIssue = (issue: Issue, mode: LaunchMode, focus = true, agentCommand?: string) => {
     const agent = agents.get(issue.identifier);
     const resuming = resumable(issue);
     // Unpaused only once the launch actually runs (run skips it while another is in flight).
@@ -870,10 +871,10 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
     }
     // Resuming doesn't move the issue back to In Progress.
     if (resuming) return run(`Resuming ${issue.identifier}`, async () => (unpause(), (await resume(issue, config, mode, focus)).warning));
-    if (!projectForIssue(issue, config)) return pickRepo(issue, mode, focus);
+    if (!projectForIssue(issue, config)) return pickRepo(issue, mode, focus, agentCommand);
     return run(`Launching ${issue.identifier}`, async () => {
       unpause();
-      const { warning } = await launch(issue, config, mode, focus);
+      const { warning } = await launch(issue, agentCommand ? { ...config, agentCommand } : config, mode, focus);
       // Launch moved it to In Progress; refetch now rather than on the next 60s poll.
       void refreshIssues();
       return warning;
@@ -894,7 +895,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
    * No config project matches the issue's team/project: pick one of the configured repos to launch it in, once.
    * Resume and conflict fixes find it again from the launch's worktree.
    */
-  const pickRepo = (issue: Issue, mode: LaunchMode, focus: boolean) => {
+  const pickRepo = (issue: Issue, mode: LaunchMode, focus: boolean, agentCommand?: string) => {
     const scope = `${issue.team}${issue.project ? ` / ${issue.project}` : ""}`;
     const repos = [...new Map(config.projects.map((p) => [`${p.repo}\0${p.session}`, p])).values()];
     if (!repos.length) return say(`No projects configured; run \`alto init\` to add one for ${scope}`, "yellow");
@@ -906,12 +907,33 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
         run: () =>
           void run(`Launching ${issue.identifier} in ${p.session}`, async () => {
             if (paused.has(issue.identifier)) updatePaused([issue.identifier], false);
-            const { warning } = await launch(issue, config, mode, focus, undefined, p);
+            const { warning } = await launch(issue, agentCommand ? { ...config, agentCommand } : config, mode, focus, undefined, p);
             void refreshIssues();
             return warning;
           }),
       })),
     );
+  };
+
+  /**
+   * `A`: pick the agent before launching, instead of the default. Only for a fresh launch: a running agent is
+   * focused and a finished one resumed, as with enter.
+   */
+  const pickAgent = (issue: Issue) => {
+    if (agents.get(issue.identifier)?.sessionId || resumable(issue)) return openIssue(issue, "tab");
+    const installed = (bin: string) => (bin === "claude" ? resolveClaude(claudeBin(config)) : findBin(bin));
+    const custom = AGENTS.some((a) => a.command === config.agentCommand)
+      ? []
+      : [{ key: "custom", label: config.agentCommand, detail: "default", run: () => openIssue(issue, "tab") }];
+    void openPicker("agents", `launch ${issue.identifier} with`, async () => [
+      ...custom,
+      ...AGENTS.map((a) => ({
+        key: a.bin,
+        label: a.label,
+        detail: [a.command === config.agentCommand && "default", a.experimental && "experimental", !installed(a.bin) && "not installed"].filter(Boolean).join(" · "),
+        run: () => (installed(a.bin) ? openIssue(issue, "tab", true, a.command) : say(`${a.bin} isn't on your PATH`, "yellow")),
+      })),
+    ]);
   };
 
   /** `C`: has the issue's agent fix merge conflicts now, resuming its old conversation where openIssue would. */
@@ -1436,6 +1458,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
       if (key.return) return void openIssue(selectedIssue, "tab");
       if (input === "S") return void openIssue(selectedIssue, "split");
       if (input === "b") return void openIssue(selectedIssue, "tab", false);
+      if (input === "A") return void pickAgent(selectedIssue);
       if (input === " " || input === "e") return toggleExpanded();
       if (input === "o") return void execa("open", [selectedIssue.url]);
       if (input === "i") return showDetail(selectedIssue);

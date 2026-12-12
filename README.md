@@ -85,6 +85,7 @@ The ones you'll use most. `?` in alto lists them all.
 | `enter` | Launch Claude in a new tab in the project's session, or focus its agent | Jump to session, tab or pane |
 | `S` | Launch in a split in the first tab of the project's session, or focus its agent | |
 | `b` | Launch in a new tab in the background, staying on alto | |
+| `A` | Pick the agent (Claude Code, Codex, …), then launch in a new tab | |
 | `i` | Issue details without leaving alto | Same, for the pane's issue |
 | `o` | Open in Linear | |
 | `z` | Pause: close its agent and move it to Paused (again to unpause) | Pause the pane's issue; on a paused issue, unpause |
