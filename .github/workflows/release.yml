@@ -24,10 +24,8 @@ jobs:
           [ "$GITHUB_REF_NAME" = "v$v" ] || { echo "Tag $GITHUB_REF_NAME doesn't match package.json version $v"; exit 1; }
       - run: npm ci
       - run: npm run typecheck
-      # prepack runs the build. NPM_TOKEN is only needed until trusted publishing is set up on npmjs.com.
+      # prepack runs the build. Auth is OIDC trusted publishing (configured on npmjs.com), no token.
       - run: npm publish --access public --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - name: Create GitHub release
         run: gh release create "$GITHUB_REF_NAME" --generate-notes --verify-tag
         env:
