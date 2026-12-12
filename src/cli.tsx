@@ -152,6 +152,7 @@ async function doctorCommand() {
 async function appCommand(launch?: string) {
   if (!(await claimInstance())) return;
   const config = loadConfig();
+  (await import("./telemetry.ts")).sendLaunched();
   const stopWatching = (await import("./init.ts")).watchRexKeys();
   let upgraded = false;
   // `U` closes the screen so npm's output shows here. A failed install reopens this version.
@@ -214,6 +215,8 @@ Commands:
   review-url <PR URL>    Print the PR's Linear review page
   login                  Sign in to Linear through its MCP server
   logout                 Sign out of Linear
+  telemetry [status|enable|disable]
+                         Show or change anonymous usage telemetry
 
 Options:
   -h, --help             Show this help
@@ -233,6 +236,7 @@ else if (arg === "-v" || arg === "-V" || arg === "--version") {
   if (r.open) await appCommand(r.open.launch);
 }
 else if (process.argv[2] === "doctor") await doctorCommand();
+else if (process.argv[2] === "telemetry") (await import("./telemetry.ts")).telemetryCommand(process.argv[3]);
 else if (process.argv[2] === "log") await logCommand(process.argv.slice(3));
 else if (process.argv[2] === "close") await closeCommand(process.argv.slice(3)).catch((e: Error) => {
     process.exitCode = 1;

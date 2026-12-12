@@ -14,6 +14,7 @@ import { type DevServer, devServerFor, fetchDevServers } from "../devservers.ts"
 import { cleanupWorktrees, closeIssue, closePrompt, issueWorktrees, removeStaleWorktree, removeWorktrees, type StaleWorktree } from "../cleanup.ts";
 import { fetchPRs, mergePRs, type PR, prLabel, repoProjects, withPRs } from "../github.ts";
 import { scanUsage } from "../usage.ts";
+import { takeNotice } from "../telemetry.ts";
 import { fromSource, refreshLatest, updateNotice } from "../update.ts";
 import { buildStats, type Metric, RANGES, rangeStart, type StatsInput, type StatsRange } from "../stats.ts";
 import { METRICS, type StatsGroup, StatsFooter, statsRows, StatsView } from "./StatsView.tsx";
@@ -90,6 +91,8 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
   const [mode, setMode] = useState<Mode>("normal");
   // From the cache, so launch never waits on npm; the hourly tick refetches at most once a day.
   const [update, setUpdate] = useState(() => updateNotice());
+  // Telemetry's one-time notice, for this session only.
+  const [telemetryNotice] = useState(takeNotice);
   const [keysScroll, setKeysScroll] = useState(0);
   const [keysQuery, setKeysQuery] = useState("");
   const [keysTyping, setKeysTyping] = useState(false);
@@ -1556,7 +1559,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
   const width = Math.max(60, columns - 2);
   const listWidth = compact ? Math.max(20, columns - 2) : width;
   // The full header is 4 lines (tabs, rule, chips, hint); compact is 1.
-  const listHeight = Math.max(5, termRows - 12 + (compact ? 3 : 0) - (update ? 1 : 0));
+  const listHeight = Math.max(5, termRows - 12 + (compact ? 3 : 0) - (update ? 1 : 0) - (telemetryNotice?.length ?? 0));
   const working = shownAgents.filter((a) => a.block?.status?.state === "working").length;
   const blocked = shownAgents.filter((a) => a.block?.status?.state === "blocked").length;
   const treeRow = tRows[treeCursor];
@@ -1744,6 +1747,11 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
           <Text dimColor wrap="truncate-end">? keys · g go to · p+1-9 session · 1-7 / tab switch view · n new issue · r refresh · q quit · ctrl+0 back to alto</Text>
         )}
       </Box>
+      {telemetryNotice?.map((line) => (
+        <Text key={line} dimColor wrap="truncate-end">
+          {line}
+        </Text>
+      ))}
       {update && (
         <Text color="yellow" wrap="truncate-end">
           {update}
