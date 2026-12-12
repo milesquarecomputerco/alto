@@ -465,6 +465,7 @@ Adds Rex keys that jump back to alto, on top of `ctrl+0`. None are bound by defa
 | Key | Default | |
 |---|---|---|
 | `agentCommand` | `"claude {prompt}"` | Command run in new agent tabs (Settings → Default agent) |
+| `claudePath` | `"claude"` | Claude Code CLI, for one installed elsewhere or behind a wrapper: a full path or a command on PATH. Used for agents, capture, the brief and logs. Not an alias: use the path it points to |
 | `prTarget` | `"github"` | Where PRs open: `github`, `linear` or `terminal` |
 | `autoCloseDone` | `true` | Close a finished issue's agent |
 | `cleanWorktrees` | `true` | Remove finished issues' worktrees |

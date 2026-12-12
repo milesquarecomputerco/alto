@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execa, execaSync } from "execa";
-import { AGENTS, type Config, expandHome, type FeedbackConfig } from "./config.ts";
+import { AGENTS, claudeBin, type Config, expandHome, type FeedbackConfig } from "./config.ts";
 import { createIssue, type IssueDraft, issueUuid, searchOpenIssues, uploadFile } from "./linear.ts";
 import { prompt, workflow } from "./prompts.ts";
 
@@ -28,11 +28,11 @@ const PROMPT = (note: string, guidelines: string, config: Config, project: strin
   });
 
 /** One model call with no tools; alto does the Linear search and create itself. Feedback (`feedback.ts`) uses it too. */
-export async function draft<T = Item>(prompt: string, model: string): Promise<T[]> {
+export async function draft<T = Item>(prompt: string, config: Config): Promise<T[]> {
   const { stdout } = await execa(
-    "claude",
+    claudeBin(config),
     // No tools, MCP servers, skills or user settings (plugins, output styles): a single fast turn.
-    ["-p", prompt, "--model", model, "--output-format", "json", "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "project"],
+    ["-p", prompt, "--model", config.captureModel, "--output-format", "json", "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "project"],
     // A neutral cwd so no project settings load; stdin closed or claude waits 3s for piped input.
     { cwd: tmpdir(), stdin: "ignore", timeout: 60_000 },
   );
@@ -150,7 +150,7 @@ export async function captureIssues(text: string, config: Config, projectSession
   ]);
   const list = candidates.map((c) => `- ${c.identifier} ${c.title} (${c.team}${c.project ? ` / ${c.project}` : ""})`).join("\n");
   const focus = feedback ? `${feedback.team}${feedback.project ? ` / ${feedback.project}` : ""}` : projectSession;
-  const items = await draft(PROMPT(note, guidelines, config, focus, list), config.captureModel);
+  const items = await draft(PROMPT(note, guidelines, config, focus, list), config);
   if (!items.length) throw new Error("Couldn't create issue: empty reply");
   // Validate everything first so a bad item doesn't leave earlier ones half-filed.
   for (const item of items) {

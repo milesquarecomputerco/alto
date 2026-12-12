@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { execa } from "execa";
-import { type Config, expandHome, projectFor, STATE_DIR } from "./config.ts";
+import { claudeBin, type Config, expandHome, projectFor, STATE_DIR } from "./config.ts";
 import { fetchPRActivity, repoProjects } from "./github.ts";
 import { fetchIssueActivity } from "./linear.ts";
 import { prompt } from "./prompts.ts";
@@ -277,7 +277,7 @@ export async function writeLog(config: Config, period: Period, days: DayFacts[],
     text = `# Nothing recorded\nNo commits, PRs, issue changes or Claude sessions this ${period.kind}.`;
   } else {
     const prompt = style === "editorial" ? SIGNOFF_PROMPT(facts, editorial!.pace) : period.kind === "day" ? DAY_PROMPT(facts) : ROLLUP_PROMPT(period.kind, facts);
-    const { stdout } = await execa("claude", ["-p", prompt, "--model", config.logModel, "--output-format", "json"], { cwd: homedir(), stdin: "ignore", timeout: 300_000 });
+    const { stdout } = await execa(claudeBin(config), ["-p", prompt, "--model", config.logModel, "--output-format", "json"], { cwd: homedir(), stdin: "ignore", timeout: 300_000 });
     text = String((JSON.parse(stdout) as { result?: string }).result ?? "").trim();
     if (!text.startsWith("#")) throw new Error(`Log came back malformed: ${text.split("\n")[0]?.slice(0, 100)}`);
   }

@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execa } from "execa";
-import { type Config, expandHome, findBin, otherHome, projectFor, type ProjectConfig, STATE_DIR } from "./config.ts";
+import { claudeBin, type Config, configuredClaude, expandHome, findBin, otherHome, projectFor, type ProjectConfig, STATE_DIR } from "./config.ts";
 import { fetchIssueDetail, type Issue, type IssueDetail, isFinished, markInProgress } from "./linear.ts";
 import { prompt, promptTemplate, workflow, workflowStyle } from "./prompts.ts";
 import * as rex from "./rex.ts";
@@ -15,6 +15,18 @@ export type LaunchMode = "tab" | "split";
 
 export const git = (cwd: string, args: string[]) => execa("git", ["-C", cwd, ...args]);
 const shellQuote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
+
+/**
+ * `command` with its leading Claude CLI (`claude`, or `bin` itself) swapped for `bin` (claudePath), plus
+ * `--session-id` when `session` is given; undefined when the command runs another agent.
+ */
+export function claudeCommand(command: string, bin: string, session?: string): string | undefined {
+  const cmd = expandHome(command);
+  const head = ["claude", bin, shellQuote(bin)].find((h) => cmd === h || cmd.startsWith(`${h} `));
+  if (head === undefined) return undefined;
+  const word = /^[\w./-]+$/.test(bin) ? bin : shellQuote(bin);
+  return `${word}${session ? ` --session-id ${session}` : ""}${cmd.slice(head.length)}`;
+}
 
 export async function defaultBranch(repo: string) {
   const r = await git(repo, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).catch(() => null);
@@ -195,10 +207,12 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode, foc
     fresh ? worktreeAddCommand(repo, cwd, issue) : undefined,
     task ?? launchPrompt(issue, kind === "repos" ? "launch-repos" : !isGit ? "launch-folder" : useWorktree ? "launch" : "launch-checkout", cwd, config),
   ]);
-  let command = config.agentCommand.replace("{prompt}", () => promptArg(issue.identifier, text));
+  const agent = config.agentCommand.replace("{prompt}", () => promptArg(issue.identifier, text));
   // Pin the Claude session ID so the issue can be resumed after it's finished and its tab closed.
-  const claudeSession = /^claude\b/.test(command) ? randomUUID() : undefined;
-  if (claudeSession) command = command.replace(/^claude\b/, `claude --session-id ${claudeSession}`);
+  const session = randomUUID();
+  const pinned = claudeCommand(agent, claudeBin(config), session);
+  const claudeSession = pinned ? session : undefined;
+  const command = pinned ?? agent;
 
   const { target, warning } = await openAgentPane(issue, project.session, repo, cwd, mode, withSetup(project.setup, fresh, command), focus, create);
   // Keeps the reviews already opened, so relaunching an issue with a PR doesn't open it again, and the repos it
@@ -224,7 +238,8 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode, foc
 export async function draftAgentsFile(folder: string, session: string, agentCommand: string): Promise<void> {
   const repo = expandHome(folder);
   const text = prompt("draft-agents", { folder: repo, repos: await reposList(repo) });
-  const command = agentCommand.replace("{prompt}", () => promptArg(`agents-md-${session.replace(/[^\w-]/g, "_")}`, text));
+  const agent = agentCommand.replace("{prompt}", () => promptArg(`agents-md-${session.replace(/[^\w-]/g, "_")}`, text));
+  const command = claudeCommand(agent, configuredClaude()) ?? agent;
   const { sessionId, created } = await rex.ensureSession(session, repo);
   const target = created ? await rex.firstPane(sessionId) : await rex.newTab(sessionId, "AGENTS.md", repo, false);
   if (created) await rex.renameWindow(sessionId, target.windowId, "AGENTS.md").catch(() => {});
@@ -271,7 +286,7 @@ export async function resume(issue: Issue, config: Config, mode: LaunchMode, foc
   const rebuilt = !existsSync(prev.worktree);
   if (rebuilt) await restoreWorktree(repo, prev.worktree);
 
-  const command = withSetup(project.setup, rebuilt, `claude --resume ${claudeSession}${task ? ` ${shellQuote(task)}` : ""}`);
+  const command = withSetup(project.setup, rebuilt, claudeCommand(`claude --resume ${claudeSession}${task ? ` ${shellQuote(task)}` : ""}`, claudeBin(config))!);
   const { target, warning } = await openAgentPane(issue, project.session, repo, prev.worktree, mode, command, focus);
   // Opened on a done issue: autoclose would shut it on the next poll.
   const keepOpen = isFinished(issue.state.type) || undefined;

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { execa } from "execa";
-import { type Config, expandHome, STATE_DIR } from "./config.ts";
+import { claudeBin, type Config, expandHome, STATE_DIR } from "./config.ts";
 import type { PR } from "./github.ts";
 import { prompt } from "./prompts.ts";
 import type { Issue } from "./linear.ts";
@@ -91,7 +91,7 @@ export function briefFacts(issues: Issue[], today: TodayData, agents: Map<string
 
 /** Writes today's brief with Claude Code in print mode and caches it for the day. */
 export async function writeBrief(facts: string, config: Config): Promise<Brief> {
-  const { stdout } = await execa("claude", ["-p", prompt("brief", { facts }), "--model", config.briefModel, "--output-format", "json"], {
+  const { stdout } = await execa(claudeBin(config), ["-p", prompt("brief", { facts }), "--model", config.briefModel, "--output-format", "json"], {
     cwd: homedir(),
     stdin: "ignore",
     timeout: 180_000,

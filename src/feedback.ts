@@ -65,7 +65,7 @@ export async function sendFeedback(text: string, config: Config, context: [strin
 
   let note = text;
   for (const [i, f] of [...files.entries()].reverse()) note = `${note.slice(0, f.start)}[file ${i + 1}: ${images[i]!.name}]${note.slice(f.end)}`;
-  const [item] = await draft<{ title?: string; description?: string }>(prompt("feedback", { note }), config.captureModel).catch((e: Error) => {
+  const [item] = await draft<{ title?: string; description?: string }>(prompt("feedback", { note }), config).catch((e: Error) => {
     throw new Error(e.message.replace(/^Couldn't create issue/, "Couldn't send feedback"));
   });
   if (!item?.title) throw new Error("Couldn't send feedback: reply had no title");

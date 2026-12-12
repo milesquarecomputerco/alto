@@ -42,6 +42,10 @@
           "description": "Model for quick capture (`n`); a small one keeps it fast",
           "type": "string"
         },
+        "claudePath": {
+          "description": "The Claude Code CLI: a full path (~ is expanded) or a command on PATH, for a CLI installed elsewhere or behind a wrapper. Shell aliases don't work here; use the path they point to. Replaces the leading `claude` of `agentCommand` too",
+          "type": "string"
+        },
         "cleanWorktrees": {
           "description": "Remove a finished issue's worktree and local branch once its work is merged and nothing is open in it",
           "type": "boolean"
