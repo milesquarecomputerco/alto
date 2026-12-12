@@ -31,7 +31,7 @@ alto         # inside a Rex tab
 <details>
 <summary>More on <code>alto init</code></summary>
 
-1. **Checks the requirements.** Stops on a missing one and offers its fix command; `s` skips `gh` for now
+1. **Checks the requirements.** Stops on a missing one and offers its fix command; `s` skips `gh` for now. Claude Code installed somewhere else or behind a wrapper: `p` sets its path
 2. **Connects Linear** with an API key or a browser sign-in. No Linear yet? It opens the sign-up, then signs in
 3. **Picks teams and projects**, recommended from your assigned issues. `tab` browses all, `/` searches, `n` creates a project. With nothing to recommend, it offers a project per repo or folder you've worked in lately, its folder already set
 4. **Finds each project's repo**, trying in order:
@@ -358,6 +358,7 @@ Tab 7 changes a few options in place, saved to `config.json` right away.
 
 - **Default agent:** Claude Code (`claude`). Sets `agentCommand`; any other command shows as Custom
   - Codex (`codex`), Pi (`pi`) and OpenCode (`opencode --prompt`) are experimental: no pane status, resume, `C`/auto-fix conflicts or Stats
+- **Claude CLI:** `claude` on your PATH by default. `enter` edits it: the full path of a Claude Code installed somewhere else or behind a wrapper (`claudePath`). Empty goes back to `claude`. An alias won't work; use the file it runs (`type claude` shows it)
 - **Open PRs in:** applies to `O` and PR rows in Today
   - GitHub (default)
   - Linear's review page (`"prTarget": "linear"`)
@@ -465,7 +466,7 @@ Adds Rex keys that jump back to alto, on top of `ctrl+0`. None are bound by defa
 | Key | Default | |
 |---|---|---|
 | `agentCommand` | `"claude {prompt}"` | Command run in new agent tabs (Settings → Default agent) |
-| `claudePath` | `"claude"` | Claude Code CLI, for one installed elsewhere or behind a wrapper: a full path or a command on PATH. Used for agents, capture, the brief and logs. Not an alias: use the path it points to |
+| `claudePath` | `"claude"` | Claude Code CLI, for one installed elsewhere or behind a wrapper: a full path or a command on PATH (Settings → Claude CLI, or `p` in `alto init`). Not an alias: use the path it points to |
 | `prTarget` | `"github"` | Where PRs open: `github`, `linear` or `terminal` |
 | `autoCloseDone` | `true` | Close a finished issue's agent |
 | `cleanWorktrees` | `true` | Remove finished issues' worktrees |

@@ -231,6 +231,9 @@ export function configuredClaude(): string {
   }
 }
 
+/** Where a Claude CLI (a path or a command name, ~ expanded) is, or undefined when it isn't there. */
+export const resolveClaude = (bin: string) => (bin.includes("/") ? (existsSync(bin) ? bin : undefined) : findBin(bin));
+
 /** `agentCommand` as written in config.json; undefined when it's unset (the default). */
 export const configuredAgentCommand = (): string | undefined => readConfigFile().agentCommand;
 

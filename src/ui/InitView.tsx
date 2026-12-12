@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { execa } from "execa";
 import { type Check, runChecks } from "../checks.ts";
-import { AGENTS, CONFIG_PATH, configuredAgentCommand, EXPERIMENTAL_AGENT_NOTE, expandHome, findBin, type LinearStyle, loadConfig, type ProjectConfig, projectFor, saveConfig } from "../config.ts";
+import { AGENTS, CONFIG_PATH, configuredAgentCommand, configuredClaude, EXPERIMENTAL_AGENT_NOTE, expandHome, findBin, type LinearStyle, loadConfig, type ProjectConfig, projectFor, resolveClaude, saveConfig } from "../config.ts";
 import {
   ago, browseAll, cloneRepo, cloneTarget, completePath, detectAgents, diskProjectName, diskProjects, fetchSetupData, findPlaces, installRexKeys, isActive, linearConnected, type LocalRepo, type Pick,
   isFolder, isRepo, kindNote, needsAgentsFile, pathKind, pickKey, pickLabel, preselectAgent, recommend, rexKeysInstalled, saveApiKey, type SetupData, suggestRepo, tildify, toProject,
@@ -152,6 +152,10 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
   const [checks, setChecks] = useState<Check[]>();
   const [checkCursor, setCheckCursor] = useState(0);
   const [skipped, setSkipped] = useState(false);
+  /** The Claude CLI path being typed (`p` on a failing Claude Code check); null when not editing. */
+  const [claudeEdit, setClaudeEdit] = useState<Draft | null>(null);
+  /** Bumped when a Claude path is saved, so the agent row re-detects Claude. */
+  const [claudeSaved, setClaudeSaved] = useState(0);
   const failing = (checks ?? []).filter((c) => !c.ok && (c.required || !skipped));
   const blocked = failing.some((c) => c.required);
   const checking = step === "welcome" || step === "checks";
@@ -222,7 +226,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
   const [drafting, setDrafting] = useState<string[]>([]);
   const canClone = useMemo(() => !!findBin("gh"), []);
   // The agent row (SIDE-248): presets marked installed or not; a custom command already in config.json is the last option.
-  const agents = useMemo(detectAgents, []);
+  const agents = useMemo(detectAgents, [claudeSaved]);
   const customAgent = useMemo(() => {
     const cmd = configuredAgentCommand();
     return cmd && !AGENTS.some((a) => a.command === cmd) ? cmd : undefined;
@@ -474,8 +478,26 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
       if (k.escape) return finish({ wrote: false });
       if (k.downArrow || input === "j") return setCheckCursor((c) => Math.min(failing.length - 1, c + 1));
       if (k.upArrow || input === "k") return setCheckCursor((c) => Math.max(0, c - 1));
-      const fix = failing[Math.min(checkCursor, failing.length - 1)]?.fix;
-      if (k.return && fix) return (onFix(fix), finish({ wrote: false }));
+      if (claudeEdit) {
+        if (k.escape) return setClaudeEdit(null);
+        if (k.return) {
+          const typed = claudeEdit.text.trim();
+          if (!typed) return setError("Type the path to the Claude CLI, or esc to cancel");
+          if (!resolveClaude(expandHome(typed))) return setError(`${typed} not found`);
+          saveConfig({ claudePath: typed });
+          setClaudeEdit(null);
+          setClaudeSaved((n) => n + 1);
+          // Claude (the first preset) is the agent to pick now that it's found, unless config.json has a custom command.
+          if (!customAgent) setAgent(0);
+          return;
+        }
+        const next = editDraft(claudeEdit, input, k);
+        if (next) setClaudeEdit(next);
+        return;
+      }
+      const at = failing[Math.min(checkCursor, failing.length - 1)];
+      if (k.return && at?.fix) return (onFix(at.fix), finish({ wrote: false }));
+      if (input === "p" && at?.name === "Claude Code") return setClaudeEdit(draft(configuredClaude() === "claude" ? "" : configuredClaude()));
       if (input === "s" && !blocked) return setSkipped(true);
       return;
     }
@@ -762,6 +784,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
   if (step === "checks") {
     const cursorAt = Math.min(checkCursor, failing.length - 1);
     const fix = failing[cursorAt]?.fix;
+    const onClaude = failing[cursorAt]?.name === "Claude Code";
     const optional = failing.filter((c) => !c.required).map((c) => c.name);
     return (
       <Box flexDirection="column" paddingX={1} width={width}>
@@ -777,8 +800,21 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
                 <CheckRow key={c.name} c={c} width={width - 2} />
               ))}
               {failing.map((c, i) => (
-                <Box key={c.name} marginTop={1}>
+                <Box key={c.name} marginTop={1} flexDirection="column">
                   <CheckRow c={c} on={i === cursorAt} width={width - 2} />
+                  {c.name === "Claude Code" && (
+                    <Box>
+                      <Box width={17} flexShrink={0} />
+                      {claudeEdit ? (
+                        <Text>
+                          <Text color={accent}>Path: </Text>
+                          <Field d={claudeEdit} on placeholder="/path/to/claude" />
+                        </Text>
+                      ) : (
+                        <Text color={i === cursorAt ? accent : "gray"}>Installed elsewhere or through a wrapper? p sets its path</Text>
+                      )}
+                    </Box>
+                  )}
                 </Box>
               ))}
             </Box>
@@ -786,7 +822,9 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
         )}
         {status}
         <Hint>
-          {[failing.length > 1 && "↑↓ choose", fix && "enter run fix", !blocked && optional.length && `s skip ${optional.join(", ")} for now`, "esc quit"].filter(Boolean).join(" · ")}
+          {claudeEdit
+            ? "enter save · esc cancel · an alias won't work: use the file it runs (`type claude` shows it)"
+            : [failing.length > 1 && "↑↓ choose", fix && "enter run fix", onClaude && "p set path", !blocked && optional.length && `s skip ${optional.join(", ")} for now`, "esc quit"].filter(Boolean).join(" · ")}
         </Hint>
       </Box>
     );

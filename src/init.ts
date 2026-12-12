@@ -5,7 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LinearClient } from "@linear/sdk";
 import { execa } from "execa";
-import { AGENTS, CONFIG_PATH, expandHome, findBin, type ProjectConfig } from "./config.ts";
+import { AGENTS, CONFIG_PATH, configuredClaude, expandHome, findBin, type ProjectConfig, resolveClaude } from "./config.ts";
 import * as mcp from "./linear-mcp.ts";
 import { viaMcp } from "./linear.ts";
 import { childRepos, originOf, projectKind } from "./repos.ts";
@@ -503,7 +503,8 @@ export function toProject(pick: Pick, repo: string, session: string, existing?: 
 export type DetectedAgent = (typeof AGENTS)[number] & { /** Full path when it's on PATH */ path?: string };
 
 /** Every agent preset, with where its CLI is installed. */
-export const detectAgents = (): DetectedAgent[] => AGENTS.map((a) => ({ ...a, path: findBin(a.bin) }));
+/** Claude counts as installed at `claudePath` when it's set. */
+export const detectAgents = (): DetectedAgent[] => AGENTS.map((a) => ({ ...a, path: a.bin === "claude" ? resolveClaude(configuredClaude()) : findBin(a.bin) }));
 
 /** The preset to preselect: the configured one, else Claude Code (the others are experimental). -1 for a custom command. */
 export function preselectAgent(agents: DetectedAgent[], current?: string): number {

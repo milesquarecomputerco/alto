@@ -16,6 +16,8 @@ export type Check = {
   fix?: string;
   /** Optional checks: what's off without it */
   off?: string;
+  /** Another way out, printed by `alto doctor` (setup offers its own) */
+  or?: string;
 };
 
 const run = (cmd: string, args: string[]) => execa(cmd, args, { reject: false, timeout: 10_000 });
@@ -60,7 +62,9 @@ function node(): Check {
 export async function runChecks(): Promise<Check[]> {
   return Promise.all([
     rex(),
-    version("Claude Code", configuredClaude(), ["--version"], "curl -fsSL https://claude.ai/install.sh | bash", "needed for agents, capture, the brief and logs (installed elsewhere? set claudePath)"),
+    version("Claude Code", configuredClaude(), ["--version"], "curl -fsSL https://claude.ai/install.sh | bash", "needed for agents, capture, the brief and logs").then((c) =>
+      c.ok ? c : { ...c, or: "installed elsewhere or through a wrapper? Set its path in alto's Settings → Claude CLI, or claudePath in config.json" },
+    ),
     version("git", "git", ["--version"], "xcode-select --install"),
     gh(),
     Promise.resolve(node()),

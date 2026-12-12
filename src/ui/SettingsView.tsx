@@ -1,5 +1,7 @@
 import { Box, Text } from "ink";
-import { AGENTS, type Config, EXPERIMENTAL_AGENT_NOTE, findBin, type PrTarget, type ProjectConfig } from "../config.ts";
+import { AGENTS, claudeBin, type Config, EXPERIMENTAL_AGENT_NOTE, findBin, type PrTarget, type ProjectConfig, resolveClaude } from "../config.ts";
+import { type Draft } from "./CaptureModal.tsx";
+import { Field } from "./InitView.tsx";
 import { accent, selectedBg } from "./theme.tsx";
 
 export const PR_TARGETS: { id: PrTarget; label: string }[] = [
@@ -20,11 +22,13 @@ const PR_HELP: Record<PrTarget, string> = {
 };
 
 export type SettingRow = {
-  id: "agent" | "pr" | "review" | "conflicts" | "zoom" | "demo";
+  id: "agent" | "claude" | "pr" | "review" | "conflicts" | "zoom" | "demo";
   label: string;
   options: string[];
   /** Index into options; -1 when the config holds a value no option matches (a custom agentCommand). */
   selected: number;
+  /** A text row (enter edits it) shows this value instead of options. */
+  text?: string;
   /** Footer lines for the selected row. */
   help: { text: string; color?: string }[];
 };
@@ -33,8 +37,14 @@ export function settingsRows(config: Config): SettingRow[] {
   const agent = AGENTS.findIndex((a) => a.command === config.agentCommand);
   const preset = AGENTS[agent];
   const agentHelp: SettingRow["help"] = [{ text: `Runs: ${config.agentCommand}` }];
-  if (preset && !findBin(preset.bin)) agentHelp.push({ text: `${preset.bin} isn't on your PATH`, color: "yellow" });
+  if (preset && !(preset.bin === "claude" ? resolveClaude(claudeBin(config)) : findBin(preset.bin))) agentHelp.push({ text: `${preset.bin} isn't on your PATH`, color: "yellow" });
   if (preset?.bin !== "claude") agentHelp.push({ text: EXPERIMENTAL_AGENT_NOTE, color: "gray" });
+  const claude = resolveClaude(claudeBin(config));
+  const claudeHelp: SettingRow["help"] = [
+    { text: "The Claude Code CLI that agents, capture, the brief and logs run. Enter to edit; empty means claude on your PATH" },
+    claude ? { text: `Found: ${claude}` } : { text: `${config.claudePath} not found`, color: "yellow" },
+    { text: "An alias won't work: use the file it runs (`type claude` shows it)", color: "gray" },
+  ];
   const pr = PR_TARGETS.findIndex((t) => t.id === config.prTarget);
   const prHelp: SettingRow["help"] = [{ text: PR_HELP[config.prTarget] ?? PR_HELP.github }];
   const missing = { text: "terminal-browser isn't installed (brew install terminal-browser)", color: "yellow" };
@@ -49,6 +59,7 @@ export function settingsRows(config: Config): SettingRow[] {
   demoHelp.push(demos.length ? { text: `Demo projects: ${demos.join(", ")}` } : { text: "No project is marked \"demo\": true", color: "yellow" });
   return [
     { id: "agent", label: "Default agent", options: AGENTS.map((a) => a.label), selected: agent, help: agentHelp },
+    { id: "claude", label: "Claude CLI", options: [], selected: 0, text: config.claudePath, help: claudeHelp },
     {
       id: "pr",
       label: "Open PRs in",
@@ -81,7 +92,8 @@ export function settingsRows(config: Config): SettingRow[] {
 const LABEL_WIDTH = 18;
 
 /** `projects`: listed under the settings, with `a` to add one. */
-export function SettingsView({ rows, cursor, width, projects }: { rows: SettingRow[]; cursor: number; width: number; projects: ProjectConfig[] }) {
+/** `editing`: the text row under the cursor being edited. */
+export function SettingsView({ rows, cursor, width, projects, editing }: { rows: SettingRow[]; cursor: number; width: number; projects: ProjectConfig[]; editing?: Draft | null }) {
   return (
     <Box flexDirection="column">
       {rows.map((r, i) => {
@@ -92,6 +104,7 @@ export function SettingsView({ rows, cursor, width, projects }: { rows: SettingR
             <Box width={LABEL_WIDTH}>
               <Text bold={on}>{r.label}</Text>
             </Box>
+            {r.text !== undefined && (on && editing ? <Field d={editing} on placeholder="claude" /> : <Text color={accent}>{r.text}</Text>)}
             {r.options.map((o, j) => (
               <Box key={o} marginRight={3}>
                 <Text color={j === r.selected ? accent : "gray"} bold={j === r.selected}>
