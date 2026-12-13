@@ -27,7 +27,7 @@ Details keeps every instruction from the note, tightened but not summarized away
 
 Files I attached appear in the note as `[file N: name]`. Put `{{file N}}` on its own line in the issue it belongs to, after the summary and before Details. Don't mention the file otherwise.
 
-Don't ask questions; make your best guess. Reply with a JSON array only, no prose or code fences, one element per issue. Each element is one of:
+Don't ask questions; make your best guess. Reply with a JSON array only, no prose or code fences, one element per issue. Never reply with an empty array: if no open issue above covers the note, file it, even if it's vague or sounds like it's already done. Each element is one of:
 {"duplicate": "<ID of an open issue above that already covers that item>"}
 {"team": "<team key>", "project": "<Linear project name or null>", "title": "…", "description": "…", "label": "Bug" | "Feature" | "Improvement" | null, "backlog": <true only if I said someday/later>, "parent": <index of an earlier element in this array if this is its sub-issue; or "<ID>" of an existing issue (named in the note or listed above) if I asked for a sub-issue of it; else null>}
 
