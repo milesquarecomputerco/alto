@@ -248,7 +248,7 @@ export async function draftAgentsFile(folder: string, session: string, agentComm
 }
 
 /** Claude names a project folder after its cwd with every non-alphanumeric character replaced by "-". */
-const claudeProjectDir = (cwd: string) => join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"));
+export const claudeProjectDir = (cwd: string) => join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"));
 
 /**
  * The Claude session to resume for a launch. Launches from before session IDs were pinned fall back to the

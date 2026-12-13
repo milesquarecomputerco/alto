@@ -7,6 +7,7 @@ import { AGENTS, claudeBin, CONFIG_PATH, type Config, configuredProjects, findBi
 import { browseAll, cloneRepo, cloneTarget, completePath, fetchSetupData, findPlaces, isFolder, isRepo, type Pick, pickKey, pickLabel, recommend, suggestRepo, toProject } from "../init.ts";
 import { type AddProject, AddProjectModal, cloneableRepo } from "./AddProjectModal.tsx";
 import { fetchDoneSince, fetchIssueDetail, fetchIssues, fetchProjects, fetchTeamStates, isFinished, type Issue, type IssueState, linearReviewUrl, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
+import { agentsByIssue } from "../agents.ts";
 import { closeAgentPane, closeFinishedAgents, closeFinishedNow } from "../autoclose.ts";
 import { pendingConflicts, runConflictFixes, sendConflictFix } from "../autofix.ts";
 import { openNewReviews, seedOpenedReviews } from "../autoreview.ts";
@@ -62,20 +63,6 @@ const CLEANUP_MS = 5 * 60_000;
 const PR_LOOKBACK_MS = 90 * 86_400_000;
 /** linctl probes every stack's health per call, so poll less often than Rex. */
 const DEV_POLL_MS = 15_000;
-
-/** Finds the pane running an issue's agent: by the launch record, or by a block labeled with the issue ID. */
-function agentsByIssue(tree: rex.RexSession[]): Map<string, AgentInfo> {
-  const launches = readState().launches;
-  const byBlock = new Map(Object.values(launches).map((l) => [l.blockId, l.issue]));
-  const map = new Map<string, AgentInfo>();
-  for (const s of tree)
-    for (const w of s.windows)
-      for (const b of w.blocks) {
-        const issue = byBlock.get(b.blockId) ?? (/^[A-Z]+-\d+$/.test(b.label) ? b.label : undefined);
-        if (issue) map.set(issue, { block: b, sessionId: s.sessionId, windowId: w.windowId });
-      }
-  return map;
-}
 
 /** `launch`: an issue to launch once issues first load (setup's "Start your first agent"). */
 /** `onUpgrade`: `U` on the new-version notice; the caller runs npm once alto has closed. */
@@ -327,6 +314,9 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
     treeInFlight.current = true;
     try {
       setTree(await rex.snapshot());
+      // `alto pause`/`resume` from the CLI change state.json behind this screen's back.
+      const fresh = pausedIssues();
+      setPausedIds((prev) => (prev.size === fresh.size && [...fresh].every((id) => prev.has(id)) ? prev : fresh));
       pollOk("Rex");
     } catch (e) {
       pollFailed("Rex", e as Error, REX_FAILS_BEFORE_WARN);

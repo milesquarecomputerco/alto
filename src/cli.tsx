@@ -7,7 +7,8 @@ import { CONFIG_PATH, configuredProjects, loadConfig } from "./config.ts";
 const envFile = join(dirname(CONFIG_PATH), ".env");
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 import * as rex from "./rex.ts";
-import { readState, writeState } from "./state.ts";
+import { readState, updateState } from "./state.ts";
+import { isHeadless, runHeadless } from "./headless.ts";
 import { App } from "./ui/App.tsx";
 import type { InitResult } from "./ui/InitView.tsx";
 
@@ -32,8 +33,9 @@ async function claimInstance(): Promise<boolean> {
   const blockId = rex.currentBlock();
   const sessionId = rex.currentSession();
   if (blockId && sessionId) {
-    state.instance = { blockId, sessionId, pid: process.pid };
-    writeState(state);
+    updateState((s) => {
+      s.instance = { blockId, sessionId, pid: process.pid };
+    });
     // The ctrl+0 "back to alto" binding finds this pane by its label.
     await rex.renameBlock(sessionId, blockId, "alto").catch(() => {});
     // Rex's sidebar shows the tab label, else the terminal title, else "<process> <cwd>" ("tsx ~").
@@ -60,30 +62,6 @@ async function logCommand(args: string[]) {
   const fresh = cached && cached.hash === factsHash(facts) && !args.includes("--rewrite") && (!editorial || cached.style === "editorial");
   const log = fresh ? cached : await writeLog(config, period, days, editorial ? { pace } : undefined);
   console.log(log.text);
-}
-
-/**
- * `alto close <ID> [agent block]`: close and clean up one issue after a y/N, like X in alto. Rex's cmd+shift+x runs it
- * in a popup over the agent's tab; the popup isn't in the worktree, so it outlives the panes it closes.
- */
-async function closeCommand(args: string[]) {
-  const { closeIssue, closePrompt, issueWorktrees } = await import("./cleanup.ts");
-  const { createInterface } = await import("node:readline/promises");
-  const id = args[0]?.toUpperCase();
-  if (!id) return console.error("Usage: alto close <ISSUE-ID> [agent block ID]");
-  const config = loadConfig();
-  const [tree, ws] = await Promise.all([rex.snapshot(), issueWorktrees(config, id).catch(() => [])]);
-  const agentBlock = args[1] ?? readState().launches[id]?.blockId;
-  const agent = tree.flatMap((s) => s.windows.flatMap((win) => win.blocks)).find((b) => b.blockId === agentBlock);
-  if (!agent && !ws.length) {
-    process.exitCode = 1;
-    return console.log(`${id} has no agent or worktree to close`);
-  }
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const answer = await rl.question(`${closePrompt(id, agent?.status?.state, ws)} [y/N] `);
-  rl.close();
-  if (!/^y/i.test(answer.trim())) return console.log("Not closed.");
-  console.log(await closeIssue(config, tree, id, agent?.blockId, ws));
 }
 
 /** `alto worktree <repo>`: in a folder-of-repos project, make the issue's worktree in one repo and print its path. Run by the agent. */
@@ -167,11 +145,10 @@ async function appCommand(launch?: string) {
     if (upgraded) break;
   }
   stopWatching();
-  const state = readState();
-  if (state.instance?.pid === process.pid) {
-    delete state.instance;
-    writeState(state);
-  }
+  updateState((s) => {
+    if (s.instance?.pid !== process.pid) return false;
+    delete s.instance;
+  });
   if (upgraded) await relaunch();
 }
 
@@ -207,8 +184,25 @@ Commands:
   doctor                 Check requirements; exits 1 when a required one fails
   log [day|week|month] [YYYY-MM-DD] [--facts] [--rewrite] [--signoff]
                          Print a work log
+
+Agent commands (for scripts and agents; --json prints one JSON object):
+  agents                 List open issue agents and their state
+  ls                     List my open issues with agent state and pauses
+  send <ISSUE-ID> "<text>"
+                         Type a message into the issue's Claude pane (or pipe it in)
+  launch <ISSUE-ID> [--bg] [--split] [--task "<text>"]
+                         Start the issue's agent, resuming a paused or finished
+                         one; focuses it when open. --task replaces the prompt
+  resume <ISSUE-ID> [--bg] [--split] [--task "<text>"]
+                         Reopen the issue's last Claude conversation
+  pause <ISSUE-ID>       Close the agent's pane and move the issue to Paused
   close <ISSUE-ID> [agent block ID]
                          Close an issue's agent and clean up its worktree
+  merge <ISSUE-ID>       Merge the issue's PRs
+  tail <ISSUE-ID> [-n N] Print the last N turns of the agent's conversation
+  pause, close and merge ask y/N like alto; without a terminal they need --yes.
+
+Other commands:
   worktree <repo>        Make the issue's worktree in a repo of a folder project
                          and print its path (agents run this; needs ALTO_ISSUE)
   preview <worktree>     Print the worktree's running preview URL
@@ -238,10 +232,7 @@ else if (arg === "-v" || arg === "-V" || arg === "--version") {
 else if (process.argv[2] === "doctor") await doctorCommand();
 else if (process.argv[2] === "telemetry") (await import("./telemetry.ts")).telemetryCommand(process.argv[3]);
 else if (process.argv[2] === "log") await logCommand(process.argv.slice(3));
-else if (process.argv[2] === "close") await closeCommand(process.argv.slice(3)).catch((e: Error) => {
-    process.exitCode = 1;
-    console.error(e.message);
-  });
+else if (isHeadless(arg)) await runHeadless(arg, process.argv.slice(3));
 else if (process.argv[2] === "worktree") await worktreeCommand(process.argv.slice(3)).catch((e: Error) => {
     process.exitCode = 1;
     console.error(e.message);

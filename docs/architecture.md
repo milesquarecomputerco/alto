@@ -75,7 +75,8 @@ All run inside the TUI process, set up in [`src/ui/App.tsx`](../src/ui/App.tsx).
 | Launches, pauses, one-time flags | | `~/.local/state/alto/state.json` |
 | Logs, brief, usage cache | | `~/.local/state/alto/` |
 | Rex keys (`ctrl+0`, `cmd+t`, `cmd+shift+…`) | [`rex/alto.lua`](../rex/alto.lua) | Symlinked into `~/.config/rex/`; reads `config.json` and `state.json` directly |
-| CLI entry and subcommands (`init`, `doctor`, `log`, `close`, `worktree`, `preview`, `login`…) | [`src/cli.tsx`](../src/cli.tsx) | |
+| CLI entry and subcommands (`init`, `doctor`, `log`, `worktree`, `preview`, `login`…) | [`src/cli.tsx`](../src/cli.tsx) | |
+| Headless verbs for scripts and agents (`agents`, `ls`, `send`, `launch`, `pause`, `resume`, `close`, `merge`, `tail`) | [`src/headless.ts`](../src/headless.ts) | |
 | Claude Code status line hint | [`bin/alto-statusline`](../bin/alto-statusline) | Call it from your own status line script |
 
 ## Customizing

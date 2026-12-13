@@ -126,6 +126,18 @@ export async function fetchIssues(): Promise<Issue[]> {
   return res.data!.issues.nodes.map((n) => toIssue(n));
 }
 
+/** One issue by ID, any state or assignee, without sub-issues (`alto launch`, `alto resume`). */
+export async function fetchIssue(identifier: string): Promise<Issue> {
+  if (viaMcp()) return mcp.fetchIssue(identifier);
+  type Raw = { issue: RawIssue & { parent: { project: { name: string } | null } | null } };
+  const res = await linear().client.rawRequest<Raw, { id: string }>(
+    /* GraphQL */ `query AltoIssue($id: String!) { issue(id: $id) { ...AltoIssueFields assignee { isMe } parent { project { name } } } } ${ISSUE_FIELDS}`,
+    { id: identifier },
+  );
+  const n = res.data!.issue;
+  return toIssue(n, n.parent?.project?.name ?? null);
+}
+
 /**
  * Linear's review page for a GitHub PR, or undefined if Linear hasn't synced it. `pullRequests` works but is left out of
  * Linear's published schema, so callers should fall back to the GitHub URL on any error.
