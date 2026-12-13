@@ -29,7 +29,7 @@ After changing the `Config` type, run `npm run schema`.
 
 ## Telemetry
 
-alto has no telemetry. It sends nothing anywhere except the services you configure (Linear, GitHub through `gh`, and Claude through `claude -p`) and, only when you press `f`, your feedback note to the maintainer's endpoint (`"feedbackUrl": false` turns it off). See [What alto reads and sends](README.md#what-alto-reads-and-sends).
+alto sends one anonymous launch event a day. See [Telemetry](README.md#telemetry) for every field and how to turn it off, and [What alto reads and sends](README.md#what-alto-reads-and-sends) for everything else.
 
 ## Security
 
