@@ -1,10 +1,10 @@
-import { statSync } from "node:fs";
+import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, extname } from "node:path";
+import { basename, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execa, execaSync } from "execa";
-import { AGENTS, claudeBin, type Config, expandHome, type FeedbackConfig } from "./config.ts";
+import { AGENTS, claudeBin, type Config, expandHome, type FeedbackConfig, STATE_DIR } from "./config.ts";
 import { createIssue, type IssueDraft, issueUuid, searchOpenIssues, uploadFile } from "./linear.ts";
 import { prompt, workflow } from "./prompts.ts";
 
@@ -27,26 +27,51 @@ const PROMPT = (note: string, guidelines: string, config: Config, project: strin
       : "No project selected; infer team/project from the note.",
   });
 
-/** One model call with no tools; alto does the Linear search and create itself. Feedback (`feedback.ts`) uses it too. */
-export async function draft<T = Item>(prompt: string, config: Config): Promise<T[]> {
-  const { stdout } = await execa(
-    claudeBin(config),
-    // No tools, MCP servers, skills or user settings (plugins, output styles): a single fast turn.
-    ["-p", prompt, "--model", config.captureModel, "--output-format", "json", "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "project"],
-    // A neutral cwd so no project settings load; stdin closed or claude waits 3s for piped input.
-    { cwd: tmpdir(), stdin: "ignore", timeout: 60_000 },
-  );
-  const reply = String((JSON.parse(stdout) as { result?: string }).result ?? "");
+const FAILURES = join(STATE_DIR, "logs", "capture");
+
+/** Saves a failed capture's prompt and raw reply, since the error shown is one trimmed line. Best effort. */
+function logFailure(error: string, prompt: string, reply: string) {
+  try {
+    mkdirSync(FAILURES, { recursive: true });
+    const file = join(FAILURES, `${new Date().toISOString().replace(/[:.]/g, "-")}.md`);
+    writeFileSync(file, `# ${error}\n\n## Prompt\n\n${prompt}\n\n## Reply\n\n${reply || "(empty)"}\n`);
+  } catch {}
+}
+
+/** One model call with no tools, returning the parsed items and the raw reply. Failures are logged. */
+async function ask<T>(prompt: string, config: Config): Promise<{ items: T[]; reply: string }> {
+  let reply: string;
+  try {
+    const { stdout } = await execa(
+      claudeBin(config),
+      // No tools, MCP servers, skills or user settings (plugins, output styles): a single fast turn.
+      ["-p", prompt, "--model", config.captureModel, "--output-format", "json", "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "project"],
+      // A neutral cwd so no project settings load; stdin closed or claude waits 3s for piped input.
+      { cwd: tmpdir(), stdin: "ignore", timeout: 60_000 },
+    );
+    reply = String((JSON.parse(stdout) as { result?: string }).result ?? "");
+  } catch (e) {
+    const err = e as Error & { stdout?: string; stderr?: string; exitCode?: number; timedOut?: boolean };
+    // execa's message repeats the whole command line, prompt included.
+    const why = err.timedOut ? "claude timed out" : err.exitCode != null ? `claude exited ${err.exitCode}` : err.message;
+    logFailure(why, prompt, [err.stdout, err.stderr].filter(Boolean).join("\n\n"));
+    throw e;
+  }
   // An array, or a bare object if the model ignores the array format.
   const start = reply.search(/[[{]/);
   const json = reply.slice(start, Math.max(reply.lastIndexOf("]"), reply.lastIndexOf("}")) + 1);
   try {
     const parsed = JSON.parse(json) as T | T[];
-    return Array.isArray(parsed) ? parsed : [parsed];
+    return { items: Array.isArray(parsed) ? parsed : [parsed], reply };
   } catch {
-    throw new Error(`Couldn't create issue: ${reply.trim().split("\n")[0]?.slice(0, 120) || "no reply"}`);
+    const error = `Couldn't create issue: ${reply.trim().split("\n")[0]?.slice(0, 120) || "no reply"}`;
+    logFailure(error, prompt, reply);
+    throw new Error(error);
   }
 }
+
+/** One model call with no tools; alto does the Linear search and create itself. Feedback (`feedback.ts`) uses it too. */
+export const draft = async <T = Item>(prompt: string, config: Config): Promise<T[]> => (await ask<T>(prompt, config)).items;
 
 export const TYPES: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".heic": "image/heic", ".svg": "image/svg+xml",
@@ -150,19 +175,22 @@ export async function captureIssues(text: string, config: Config, projectSession
   ]);
   const list = candidates.map((c) => `- ${c.identifier} ${c.title} (${c.team}${c.project ? ` / ${c.project}` : ""})`).join("\n");
   const focus = feedback ? `${feedback.team}${feedback.project ? ` / ${feedback.project}` : ""}` : projectSession;
-  const items = await draft(PROMPT(note, guidelines, config, focus, list), config);
-  if (!items.length) throw new Error("Couldn't create issue: empty reply");
+  const modelPrompt = PROMPT(note, guidelines, config, focus, list);
+  const { items, reply } = await ask<Item>(modelPrompt, config);
+  // A reply that parsed but can't be filed: log it like a parse failure.
+  const fail = (error: string) => (logFailure(error, modelPrompt, reply), new Error(error));
+  if (!items.length) throw fail("Couldn't create issue: empty reply");
   // Validate everything first so a bad item doesn't leave earlier ones half-filed.
   for (const item of items) {
     if ("duplicate" in item) {
-      if (!candidates.some((c) => c.identifier === item.duplicate)) throw new Error(`Couldn't create issue: model named unknown duplicate ${item.duplicate}`);
-    } else if (!item.title || !item.team) throw new Error("Couldn't create issue: reply had no title or team");
+      if (!candidates.some((c) => c.identifier === item.duplicate)) throw fail(`Couldn't create issue: model named unknown duplicate ${item.duplicate}`);
+    } else if (!item.title || !item.team) throw fail("Couldn't create issue: reply had no title or team");
   }
   // Existing parents named by ID, resolved up front so an unknown one fails before anything is filed.
   const named = [...new Set(items.flatMap((i) => ("parent" in i && typeof i.parent === "string" ? [i.parent.toUpperCase()] : [])))];
   const existing = new Map(await Promise.all(named.map(async (id) => [id, await issueUuid(id)] as const)));
   const unknown = named.filter((id) => !existing.get(id));
-  if (unknown.length) throw new Error(`Couldn't create issue: no parent issue ${unknown.join(", ")}`);
+  if (unknown.length) throw fail(`Couldn't create issue: no parent issue ${unknown.join(", ")}`);
 
   const drafts = items.filter((i): i is Exclude<Item, { duplicate: string }> => !("duplicate" in i));
   // Feedback goes where config says; the model can't file it elsewhere.
