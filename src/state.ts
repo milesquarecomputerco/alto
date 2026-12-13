@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { STATE_DIR } from "./config.ts";
 
@@ -30,7 +30,7 @@ export type Launch = {
   reviewsOpened?: string[];
 };
 
-type State = {
+export type State = {
   launches: Record<string, Launch>;
   /** Paused issue ID → when it was paused. Its pane is closed and it sits in the Paused section until resumed. */
   paused?: Record<string, string>;
@@ -50,94 +50,131 @@ export function readState(): State {
   }
 }
 
-export function writeState(state: State) {
+const LOCK = `${FILE}.lock`;
+/** A lock older than this was left by a crashed process: each hold lasts milliseconds. */
+const STALE_LOCK_MS = 5_000;
+const sleeper = new Int32Array(new SharedArrayBuffer(4));
+
+/** Runs `fn` holding state.json's lockfile, so alto's TUI and its CLI (`alto pause` …) never interleave read-modify-writes. */
+function withLock<T>(fn: () => T): T {
   mkdirSync(STATE_DIR, { recursive: true });
-  writeFileSync(FILE, JSON.stringify(state, null, 2) + "\n");
+  for (;;) {
+    try {
+      closeSync(openSync(LOCK, "wx"));
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      const held = statSync(LOCK, { throwIfNoEntry: false });
+      if (held && Date.now() - held.mtimeMs > STALE_LOCK_MS) rmSync(LOCK, { force: true });
+      else Atomics.wait(sleeper, 0, 0, 10);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    rmSync(LOCK, { force: true });
+  }
+}
+
+/** Temp file + rename: a reader never sees a half-written file. */
+function writeState(state: State) {
+  const tmp = `${FILE}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(state, null, 2) + "\n");
+  renameSync(tmp, FILE);
+}
+
+/** Reads, changes and writes state under the lock. `fn` returns false to skip the write (nothing changed). */
+export function updateState(fn: (s: State) => boolean | void) {
+  withLock(() => {
+    const s = readState();
+    if (fn(s) !== false) writeState(s);
+  });
 }
 
 export function saveLaunch(launch: Launch) {
-  const s = readState();
-  s.launches[launch.issue] = launch;
-  writeState(s);
+  updateState((s) => {
+    s.launches[launch.issue] = launch;
+  });
 }
 
 /** Adds a repo to the repos an issue's agent made worktrees in; no-op for issues alto didn't launch. */
 export function recordRepo(issue: string, repo: string) {
-  const s = readState();
-  const l = s.launches[issue];
-  if (!l || l.repos?.includes(repo)) return;
-  l.repos = [...(l.repos ?? []), repo];
-  writeState(s);
+  updateState((s) => {
+    const l = s.launches[issue];
+    if (!l || l.repos?.includes(repo)) return false;
+    l.repos = [...(l.repos ?? []), repo];
+  });
 }
 
 export function markClosed(issue: string) {
-  const s = readState();
-  const l = s.launches[issue];
-  if (!l) return;
-  l.closedAt = new Date().toISOString();
-  writeState(s);
+  updateState((s) => {
+    const l = s.launches[issue];
+    if (!l) return false;
+    l.closedAt = new Date().toISOString();
+  });
 }
 
 /** Adds PR URLs to a launch's opened reviews; no-op for issues alto didn't launch. */
 export function markReviewOpened(issue: string, prs: string[]) {
-  const s = readState();
-  const l = s.launches[issue];
-  if (!l) return;
-  const next = [...new Set([...(l.reviewsOpened ?? []), ...prs])];
-  if (next.length === l.reviewsOpened?.length) return;
-  l.reviewsOpened = next;
-  writeState(s);
+  updateState((s) => {
+    const l = s.launches[issue];
+    if (!l) return false;
+    const next = [...new Set([...(l.reviewsOpened ?? []), ...prs])];
+    if (next.length === l.reviewsOpened?.length) return false;
+    l.reviewsOpened = next;
+  });
 }
 
 export function clearKeepOpen(issues: string[]) {
-  const s = readState();
-  const hits = issues.filter((id) => s.launches[id]?.keepOpen);
-  if (!hits.length) return;
-  for (const id of hits) delete s.launches[id]!.keepOpen;
-  writeState(s);
+  updateState((s) => {
+    const hits = issues.filter((id) => s.launches[id]?.keepOpen);
+    if (!hits.length) return false;
+    for (const id of hits) delete s.launches[id]!.keepOpen;
+  });
 }
 
 /** Records each open launch's Linear status; drops it when the issue left the fetched list. Writes only on change. */
 export function syncStatuses(statuses: Map<string, { name: string; color?: string }>) {
-  const s = readState();
-  let changed = false;
-  for (const l of Object.values(s.launches)) {
-    if (l.closedAt) continue;
-    const next = statuses.get(l.issue);
-    if (l.status?.name === next?.name && l.status?.color === next?.color) continue;
-    if (next) l.status = next;
-    else delete l.status;
-    changed = true;
-  }
-  if (changed) writeState(s);
+  updateState((s) => {
+    let changed = false;
+    for (const l of Object.values(s.launches)) {
+      if (l.closedAt) continue;
+      const next = statuses.get(l.issue);
+      if (l.status?.name === next?.name && l.status?.color === next?.color) continue;
+      if (next) l.status = next;
+      else delete l.status;
+      changed = true;
+    }
+    return changed;
+  });
 }
 
 export const pausedIssues = () => new Set(Object.keys(readState().paused ?? {}));
 
 export function setPaused(ids: string[], paused: boolean) {
-  const s = readState();
-  const map = { ...s.paused };
-  for (const id of ids) {
-    if (paused) map[id] ??= new Date().toISOString();
-    else delete map[id];
-  }
-  s.paused = map;
-  writeState(s);
+  updateState((s) => {
+    const map = { ...s.paused };
+    for (const id of ids) {
+      if (paused) map[id] ??= new Date().toISOString();
+      else delete map[id];
+    }
+    s.paused = map;
+  });
 }
 
 export const conflictFixes = () => readState().conflictFixes ?? {};
 
 export function markConflictFix(pr: string) {
-  const s = readState();
-  s.conflictFixes = { ...s.conflictFixes, [pr]: new Date().toISOString() };
-  writeState(s);
+  updateState((s) => {
+    s.conflictFixes = { ...s.conflictFixes, [pr]: new Date().toISOString() };
+  });
 }
 
 /** Forgets these PRs' fixes, so a later conflict on them is fixed again. Writes only on change. */
 export function clearConflictFixes(prs: string[]) {
-  const s = readState();
-  const hits = prs.filter((p) => s.conflictFixes?.[p]);
-  if (!hits.length) return;
-  for (const p of hits) delete s.conflictFixes![p];
-  writeState(s);
+  updateState((s) => {
+    const hits = prs.filter((p) => s.conflictFixes?.[p]);
+    if (!hits.length) return false;
+    for (const p of hits) delete s.conflictFixes![p];
+  });
 }

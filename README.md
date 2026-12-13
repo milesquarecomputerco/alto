@@ -402,6 +402,31 @@ The MCP path is about 2x slower, and loses a few things the MCP doesn't expose:
 
 </details>
 
+### From scripts and agents
+
+alto's actions also run without the screen, for scripts and other agents. Add `--json` for one JSON object per call.
+
+```sh
+alto ls --json                           # my open issues, with agent state and pauses
+alto agents --json                       # open issue agents and their state
+alto launch SIDE-12 --bg                 # start (or resume) an agent in the background
+alto send SIDE-12 "rebase on main"       # type into its Claude pane
+alto tail SIDE-12 -n 5                   # last turns of its conversation
+alto pause SIDE-12 / resume SIDE-12
+alto close SIDE-12 --yes / merge SIDE-12 --yes
+```
+
+<details>
+<summary>Details</summary>
+
+- Each verb does what its key does in alto: `launch` is enter (resumes a paused or finished issue, focuses an open one), `pause` is `z`, `close` is `X`, `merge` is `M`
+- `--task "<text>"` replaces the launch prompt; on a resume it's sent as the next message
+- `pause` (on a working or waiting agent), `close` and `merge` ask y/N in a terminal; elsewhere they need `--yes`
+- On failure: exit code 1, and with `--json`, `{"ok": false, "error": "…"}`
+- alto and these commands share `state.json` under a lockfile, so neither overwrites the other's changes. A pause from the CLI shows in alto within a few seconds
+
+</details>
+
 ## Customizing
 
 Three layers, each optional:

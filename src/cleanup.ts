@@ -7,7 +7,7 @@ import { defaultBranch, git } from "./launch.ts";
 import { fetchStateTypes, isFinished } from "./linear.ts";
 import { childRepos, projectKind } from "./repos.ts";
 import { closeBlock, closeWindow, currentBlock, PR_PANE, type RexBlock, type RexSession } from "./rex.ts";
-import { type Launch, markClosed, readState, writeState } from "./state.ts";
+import { type Launch, markClosed, readState, updateState } from "./state.ts";
 
 const MARKER = "/.claude/worktrees/";
 /** alto (and agents) symlink node_modules into worktrees; it's not work worth keeping. */
@@ -147,12 +147,11 @@ export async function removeWorktree(config: Config, w: { path: string; repo: st
   // The node_modules symlink is untracked, so a plain remove would refuse; callers check for real work first.
   await git(w.repo, ["worktree", "remove", "--force", w.path]);
   if (w.branch && !keepBranch) await git(w.repo, ["branch", "-D", w.branch]).catch(() => {});
-  const s = readState();
-  const launch = Object.values(s.launches).find((l) => l.worktree === w.path && !l.worktreeRemovedAt);
-  if (launch) {
+  updateState((s) => {
+    const launch = Object.values(s.launches).find((l) => l.worktree === w.path && !l.worktreeRemovedAt);
+    if (!launch) return false;
     launch.worktreeRemovedAt = new Date().toISOString();
-    writeState(s);
-  }
+  });
 }
 
 const paneIn = (paneCwds: string[], path: string) => paneCwds.some((cwd) => cwd === path || cwd.startsWith(path + "/"));

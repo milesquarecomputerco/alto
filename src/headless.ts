@@ -1,0 +1,308 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { agentsByIssue } from "./agents.ts";
+import { closeAgentPane } from "./autoclose.ts";
+import { type Config, loadConfig } from "./config.ts";
+import { fetchPRs, mergePRs, withPRs } from "./github.ts";
+import { claudeProjectDir, claudeSessionFor, type LaunchMode, launch, projectForIssue, resume } from "./launch.ts";
+import { fetchIssue, fetchIssues, isFinished, type Issue, viaMcp } from "./linear.ts";
+import { isClaude } from "./names.ts";
+import * as rex from "./rex.ts";
+import { pausedIssues, readState, setPaused } from "./state.ts";
+
+/**
+ * Headless verbs (`alto agents`, `alto send SIDE-12 "…"` …): the TUI's actions for scripts and agents. Each prints a
+ * line for people, or one JSON object with --json (`ok: false` and `error` on failure, exit code 1). What the TUI
+ * asks y/N about asks here too on a terminal; elsewhere it needs --yes.
+ */
+
+export const HEADLESS = ["agents", "ls", "send", "launch", "pause", "resume", "close", "merge", "tail"] as const;
+type Verb = (typeof HEADLESS)[number];
+
+const OPTIONS = {
+  json: { type: "boolean" },
+  yes: { type: "boolean", short: "y" },
+  bg: { type: "boolean" },
+  split: { type: "boolean" },
+  task: { type: "string" },
+  lines: { type: "string", short: "n" },
+} as const;
+
+type Opts = { json: boolean; yes: boolean; bg: boolean; split: boolean; task?: string; lines?: string };
+type Ctx = { opts: Opts; args: string[]; config: Config };
+
+/** A result: `text` for people, `data` merged into the JSON object. */
+type Out = { text: string; data?: Record<string, unknown>; failed?: boolean };
+
+const ISSUE_ID = /^[A-Za-z]+-\d+$/;
+/** How far back merged PRs still count toward an issue's PRs on the MCP path (as in the TUI). */
+const PR_LOOKBACK_MS = 90 * 86_400_000;
+
+function issueArg(ctx: Ctx, usage: string): string {
+  const id = ctx.args[0];
+  if (!id || !ISSUE_ID.test(id)) throw new Error(`Usage: alto ${usage}`);
+  return id.toUpperCase();
+}
+
+const modeOf = (o: Opts): LaunchMode => (o.split ? "split" : "tab");
+
+/** y/N on a terminal; elsewhere (scripts, agents, --json) only with --yes. */
+async function confirm(ctx: Ctx, question: string): Promise<boolean> {
+  if (ctx.opts.yes) return true;
+  if (ctx.opts.json || !process.stdin.isTTY) throw new Error(`${question} Pass --yes to confirm.`);
+  const { createInterface } = await import("node:readline/promises");
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const answer = await rl.question(`${question} [y/N] `);
+  rl.close();
+  return /^y/i.test(answer.trim());
+}
+
+async function liveAgents() {
+  const tree = await rex.snapshot();
+  return { tree, agents: agentsByIssue(tree) };
+}
+
+/** `alto agents`: every open issue agent pane and its state. */
+async function agentsVerb(): Promise<Out> {
+  const { tree, agents } = await liveAgents();
+  const label = new Map(tree.map((s) => [s.sessionId, s.label]));
+  const list = [...agents].map(([issue, a]) => ({
+    issue,
+    state: a.block?.status?.state ?? null,
+    msg: a.block?.status?.msg ?? null,
+    updatedAt: a.block?.status?.updatedAt ?? null,
+    claude: isClaude(a.block),
+    session: label.get(a.sessionId!) ?? null,
+    sessionId: a.sessionId,
+    windowId: a.windowId,
+    blockId: a.block?.blockId,
+    cwd: a.block?.process?.cwd ?? null,
+  }));
+  const text = list.length ? list.map((a) => [a.issue.padEnd(10), (a.state ?? "-").padEnd(8), (a.session ?? "").padEnd(14), a.msg ?? ""].join(" ").trimEnd()).join("\n") : "No agents open";
+  return { text, data: { agents: list } };
+}
+
+/** `alto ls`: my open issues (sub-issues flattened, with `parent`), each with its agent's state and whether it's paused. */
+async function lsVerb(ctx: Ctx): Promise<Out> {
+  const [issues, prs, live] = await Promise.all([
+    fetchIssues(),
+    viaMcp() ? fetchPRs(ctx.config, new Date(Date.now() - PR_LOOKBACK_MS)).then((r) => [...r.open, ...r.merged], () => undefined) : undefined,
+    // Rex down shouldn't hide the issues.
+    liveAgents().catch(() => undefined),
+  ]);
+  const paused = pausedIssues();
+  const full = prs ? withPRs(issues, prs) : issues;
+  const row = (i: Issue, parent: string | null) => ({
+    id: i.identifier,
+    title: i.title,
+    state: i.state.name,
+    stateType: i.state.type,
+    team: i.team,
+    project: i.project,
+    parent,
+    url: i.url,
+    branch: i.branchName,
+    prUrls: i.prUrls,
+    agent: live ? (live.agents.get(i.identifier)?.block?.status?.state ?? (live.agents.has(i.identifier) ? "open" : null)) : undefined,
+    paused: paused.has(i.identifier),
+  });
+  const rows = full.flatMap((i) => [row(i, null), ...i.children.filter((c) => !isFinished(c.state.type)).map((c) => row(c, i.identifier))]);
+  const text = rows
+    .map((r) => [(r.parent ? `  ${r.id}` : r.id).padEnd(11), r.state.padEnd(12), (r.paused ? "paused" : (r.agent ?? "")).padEnd(8), r.title].join(" "))
+    .join("\n");
+  return { text: (live ? "" : "(Rex unavailable: agent states unknown)\n") + text, data: { issues: rows } };
+}
+
+/** Message text: the rest of the args, else stdin when piped. Newlines become spaces: in Claude's input box one would submit early. */
+async function messageText(rest: string[]): Promise<string> {
+  let text = rest.join(" ");
+  if (!text && !process.stdin.isTTY) {
+    const chunks: Buffer[] = [];
+    for await (const c of process.stdin) chunks.push(c as Buffer);
+    text = Buffer.concat(chunks).toString("utf8");
+  }
+  return text.trim().replace(/\s*\n\s*/g, " ");
+}
+
+/** `alto send <ID> <text>`: types a message into the issue's open Claude pane and presses Enter (queued if it's mid-task). */
+async function sendVerb(ctx: Ctx): Promise<Out> {
+  const id = issueArg(ctx, 'send <ISSUE-ID> "<text>"');
+  const text = await messageText(ctx.args.slice(1));
+  if (!text) throw new Error('Usage: alto send <ISSUE-ID> "<text>" (or pipe the text in)');
+  const agent = (await liveAgents()).agents.get(id);
+  if (!agent?.sessionId || !agent.block) throw new Error(`${id} has no open agent; start it with \`alto launch ${id}\` or \`alto resume ${id}\``);
+  if (!isClaude(agent.block)) throw new Error(`${id}'s pane isn't running Claude Code`);
+  await rex.runInBlock(agent.sessionId, agent.block.blockId, text);
+  const state = agent.block.status?.state ?? null;
+  return { text: `Sent to ${id}${state ? ` (was ${state})` : ""}`, data: { issue: id, state } };
+}
+
+const launchData = (action: string, issue: string, r?: Awaited<ReturnType<typeof launch>>) => ({
+  issue,
+  action,
+  ...(r && { sessionId: r.launch.sessionId, windowId: r.launch.windowId, blockId: r.launch.blockId, worktree: r.launch.worktree, warning: r.warning }),
+});
+
+/**
+ * `alto launch <ID> [--bg] [--split] [--task "<text>"]`: like enter in the TUI. Starts the issue's agent, resuming its old
+ * conversation when it's finished or paused, or focuses it when already open. --task replaces the launch prompt (a
+ * resume sends it as the next message).
+ */
+async function launchVerb(ctx: Ctx): Promise<Out> {
+  const id = issueArg(ctx, 'launch <ISSUE-ID> [--bg] [--split] [--task "<text>"]');
+  const focus = !ctx.opts.bg;
+  const agent = (await liveAgents()).agents.get(id);
+  if (agent?.sessionId) {
+    if (!focus) return { text: `${id} is already running`, data: launchData("running", id) };
+    await rex.jumpTo(agent.sessionId, agent.windowId, agent.block?.blockId);
+    setPaused([id], false);
+    return { text: `Focused ${id}`, data: launchData("focused", id) };
+  }
+  const issue = await fetchIssue(id);
+  const prev = readState().launches[id];
+  const resuming = isFinished(issue.state.type) || (pausedIssues().has(id) && !!prev && !!claudeSessionFor(prev));
+  if (!resuming && !projectForIssue(issue, ctx.config)) throw new Error(`No project configured for ${issue.team}${issue.project ? ` / ${issue.project}` : ""}; launch ${id} from alto to pick a repo`);
+  const r = resuming ? await resume(issue, ctx.config, modeOf(ctx.opts), focus, ctx.opts.task) : await launch(issue, ctx.config, modeOf(ctx.opts), focus, ctx.opts.task);
+  setPaused([id], false);
+  const verb = resuming ? "Resumed" : "Launched";
+  return { text: `${verb} ${id}${r.warning ? ` (${r.warning})` : ""}`, data: launchData(resuming ? "resumed" : "launched", id, r) };
+}
+
+/** `alto resume <ID> [--bg] [--split] [--task "<text>"]`: reopens the issue's last Claude conversation in a new pane and unpauses it. */
+async function resumeVerb(ctx: Ctx): Promise<Out> {
+  const id = issueArg(ctx, 'resume <ISSUE-ID> [--bg] [--split] [--task "<text>"]');
+  if ((await liveAgents()).agents.has(id)) throw new Error(`${id} is already running`);
+  const r = await resume(await fetchIssue(id), ctx.config, modeOf(ctx.opts), !ctx.opts.bg, ctx.opts.task);
+  setPaused([id], false);
+  return { text: `Resumed ${id}${r.warning ? ` (${r.warning})` : ""}`, data: launchData("resumed", id, r) };
+}
+
+/** `alto pause <ID>`: closes the agent's pane and moves the issue to Paused, like z. Its conversation is kept for resume. */
+async function pauseVerb(ctx: Ctx): Promise<Out> {
+  const id = issueArg(ctx, "pause <ISSUE-ID> [--yes]");
+  const { tree, agents } = await liveAgents();
+  const agent = agents.get(id);
+  if (!agent?.block && pausedIssues().has(id)) return { text: `${id} is already paused`, data: { issue: id, closed: false } };
+  const state = agent?.block?.status?.state;
+  if ((state === "working" || state === "blocked") && !(await confirm(ctx, `${id}'s agent is ${state === "working" ? "working" : "waiting on you"}. Close it and pause?`)))
+    return { text: "Not paused.", data: { issue: id, closed: false }, failed: true };
+  if (agent?.block) await closeAgentPane(agent, tree);
+  setPaused([id], true);
+  return { text: `Paused ${id}`, data: { issue: id, closed: !!agent?.block } };
+}
+
+/**
+ * `alto close <ID> [agent block] [--yes]`: closes the issue's agent and every pane in its worktree, then removes the
+ * worktree, like X. Rex's cmd+shift+x runs it in a popup over the agent's tab, passing the agent's block; the popup
+ * isn't in the worktree, so it outlives the panes it closes.
+ */
+async function closeVerb(ctx: Ctx): Promise<Out> {
+  const { closeIssue, closePrompt, issueWorktrees } = await import("./cleanup.ts");
+  const id = issueArg(ctx, "close <ISSUE-ID> [agent block ID] [--yes]");
+  const [tree, ws] = await Promise.all([rex.snapshot(), issueWorktrees(ctx.config, id).catch(() => [])]);
+  const agentBlock = ctx.args[1] ?? agentsByIssue(tree).get(id)?.block?.blockId;
+  const agent = tree.flatMap((s) => s.windows.flatMap((w) => w.blocks)).find((b) => b.blockId === agentBlock);
+  if (!agent && !ws.length) throw new Error(`${id} has no agent or worktree to close`);
+  if (!(await confirm(ctx, closePrompt(id, agent?.status?.state, ws)))) return { text: "Not closed.", data: { issue: id }, failed: true };
+  return { text: await closeIssue(ctx.config, tree, id, agent?.blockId, ws), data: { issue: id, worktrees: ws.map((w) => w.path) } };
+}
+
+/** `alto merge <ID> [--yes]`: merges the issue's PRs (one per repo in a folder of repos), like M. */
+async function mergeVerb(ctx: Ctx): Promise<Out> {
+  const id = issueArg(ctx, "merge <ISSUE-ID> [--yes]");
+  let issue = await fetchIssue(id);
+  // The MCP has no PR attachments: match my PRs from gh instead, as the TUI does.
+  if (viaMcp()) issue = withPRs([issue], (await fetchPRs(ctx.config, new Date(Date.now() - PR_LOOKBACK_MS)).then((r) => [...r.open, ...r.merged])))[0]!;
+  const prs = issue.prUrls;
+  if (!prs.length) throw new Error(`${id} has no linked PR`);
+  const what = prs.length > 1 ? `${id}'s ${prs.length} PRs` : `${id}'s PR #${prs[0]!.split("/").pop()}`;
+  if (!(await confirm(ctx, `Merge ${what}?`))) return { text: "Not merged.", data: { issue: id, prs }, failed: true };
+  const warning = (await mergePRs(prs)) || undefined;
+  // mergePR's only warning after a merge is a branch it couldn't delete ("Merged #12; couldn't delete …").
+  const failed = !!warning && !warning.includes("Merged #");
+  return { text: warning ?? `Merged ${what}`, data: { issue: id, prs, warning }, failed };
+}
+
+type Turn = { role: "user" | "assistant" | "tool"; at: string; text: string };
+type Block = { type: string; text?: string; name?: string; input?: Record<string, unknown> };
+type Rec = { type?: string; isSidechain?: boolean; isMeta?: boolean; timestamp?: string; message?: { content?: string | Block[] } };
+
+/** A tool call in one line: its name and the input that says what it did. */
+function toolLine(b: Block): string {
+  const i = b.input ?? {};
+  const what = [i.description, i.command, i.file_path, i.pattern, i.url, i.prompt].find((v) => typeof v === "string") as string | undefined;
+  const one = what?.replace(/\s+/g, " ").trim();
+  return one ? `${b.name}: ${one.length > 120 ? `${one.slice(0, 119)}…` : one}` : (b.name ?? "tool");
+}
+
+/** Prompts, replies and tool calls from a Claude transcript, oldest first. Skips tool results, thinking, subagents and meta records. */
+export function transcriptTurns(jsonl: string): Turn[] {
+  const out: Turn[] = [];
+  for (const line of jsonl.split("\n")) {
+    let r: Rec;
+    try {
+      r = JSON.parse(line) as Rec;
+    } catch {
+      continue;
+    }
+    if ((r.type !== "user" && r.type !== "assistant") || r.isSidechain || r.isMeta) continue;
+    const at = r.timestamp ?? "";
+    const content = r.message?.content;
+    if (typeof content === "string") {
+      if (r.type === "user" && content.trim()) out.push({ role: "user", at, text: content.trim() });
+      continue;
+    }
+    for (const b of content ?? []) {
+      if (b.type === "text" && b.text?.trim()) out.push({ role: r.type, at, text: b.text.trim() });
+      else if (b.type === "tool_use") out.push({ role: "tool", at, text: toolLine(b) });
+    }
+  }
+  return out;
+}
+
+/** `alto tail <ID> [-n N]`: the last N turns (default 10) of the issue's Claude conversation. */
+async function tailVerb(ctx: Ctx): Promise<Out> {
+  const id = issueArg(ctx, "tail <ISSUE-ID> [-n N]");
+  const n = Number(ctx.opts.lines ?? 10);
+  if (!Number.isInteger(n) || n < 1) throw new Error("-n takes a positive whole number");
+  const l = readState().launches[id];
+  const session = l && claudeSessionFor(l);
+  if (!l || !session) throw new Error(`No Claude session recorded for ${id}`);
+  const file = join(claudeProjectDir(l.worktree), `${session}.jsonl`);
+  if (!existsSync(file)) throw new Error(`No transcript yet for ${id} (${file})`);
+  const turns = transcriptTurns(readFileSync(file, "utf8")).slice(-n);
+  const label = { user: "you", assistant: "claude", tool: "→" } as const;
+  const text = turns.map((t) => (t.role === "tool" ? `  → ${t.text}` : `${label[t.role]}: ${t.text}`)).join("\n\n");
+  return { text: text || `${id}'s conversation is empty`, data: { issue: id, session, transcript: file, turns } };
+}
+
+const VERBS: Record<Verb, (ctx: Ctx) => Promise<Out>> = {
+  agents: agentsVerb,
+  ls: lsVerb,
+  send: sendVerb,
+  launch: launchVerb,
+  pause: pauseVerb,
+  resume: resumeVerb,
+  close: closeVerb,
+  merge: mergeVerb,
+  tail: tailVerb,
+};
+
+export const isHeadless = (verb: string | undefined): verb is Verb => HEADLESS.includes(verb as Verb);
+
+export async function runHeadless(verb: Verb, argv: string[]) {
+  const json = argv.includes("--json");
+  try {
+    const { values, positionals } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true, strict: true });
+    const opts: Opts = { json: false, yes: false, bg: false, split: false, ...values };
+    const out = await VERBS[verb]({ opts, args: positionals, config: loadConfig() });
+    if (out.failed) process.exitCode = 1;
+    console.log(json ? JSON.stringify({ ok: !out.failed, ...out.data, ...(out.failed && { error: out.text }) }) : out.text);
+  } catch (e) {
+    process.exitCode = 1;
+    const error = (e as Error).message;
+    if (json) console.log(JSON.stringify({ ok: false, error }));
+    else console.error(error);
+  }
+}

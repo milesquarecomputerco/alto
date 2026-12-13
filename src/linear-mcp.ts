@@ -252,6 +252,13 @@ export async function fetchIssues(): Promise<Issue[]> {
   return tops.map((t) => toIssue(t, all.filter((r) => r.parentId === t.uuid || r.parentId === t.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt))));
 }
 
+/** One issue by ID, any state or assignee, without sub-issues. */
+export async function fetchIssue(identifier: string): Promise<Issue> {
+  const r = await call<Raw>("get_issue", { id: identifier, fields: FIELDS });
+  const parents = await withParentProjects([r]);
+  return toIssue(r, [], r.parentId ? (parents.get(r.parentId) ?? null) : null);
+}
+
 export async function fetchDoneSince(since: Date): Promise<Issue[]> {
   const rows = await listAll({ assignee: "me", completedAt: since.toISOString() });
   const parents = await withParentProjects(rows);
