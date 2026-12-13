@@ -561,6 +561,8 @@ Everything runs on your Mac. alto sends text to Claude only through `claude -p` 
 
 Agents get the launch prompt (the issue's title, URL, description and comments) like any Claude Code session. Every prompt is a file in [`prompts/`](prompts), so you can read exactly what's sent.
 
+When quick capture or feedback fails, the prompt and Claude's raw reply are saved locally to `~/.local/state/alto/logs/capture/`, one file per failure.
+
 </details>
 
 ### Telemetry
