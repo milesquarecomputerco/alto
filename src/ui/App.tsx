@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { AGENTS, claudeBin, CONFIG_PATH, type Config, configuredProjects, findBin, projectFor, resolveClaude, saveConfig } from "../config.ts";
 import { browseAll, cloneRepo, cloneTarget, completePath, fetchSetupData, findPlaces, isFolder, isRepo, type Pick, pickKey, pickLabel, recommend, suggestRepo, toProject } from "../init.ts";
 import { type AddProject, AddProjectModal, cloneableRepo } from "./AddProjectModal.tsx";
-import { fetchDoneSince, fetchIssueDetail, fetchIssues, fetchProjects, fetchTeamStates, isFinished, type Issue, type IssueState, linearReviewUrl, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
+import { assignToMe, BACKLOG_SCOPES, type BacklogScope, backlogSources, fetchBacklog, fetchDoneSince, fetchIssueDetail, fetchIssues, fetchProjects, fetchTeamStates, isFinished, type Issue, type IssueState, linearReviewUrl, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
 import { agentsByIssue } from "../agents.ts";
 import { closeAgentPane, closeFinishedAgents, closeFinishedNow } from "../autoclose.ts";
 import { pendingConflicts, runConflictFixes, sendConflictFix } from "../autofix.ts";
@@ -87,6 +87,10 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
   const [detail, setDetail] = useState<{ issue: Issue; text: string | null; error?: string } | null>(null);
   const [detailScroll, setDetailScroll] = useState(0);
   const [issues, setIssues] = useState<Issue[]>([]);
+  /** Whose backlog the Backlog tab lists; starts at the Settings default, `v` changes it for the session. */
+  const [backlogScope, setBacklogScope] = useState<BacklogScope>(config.backlogScope);
+  /** Backlog's own fetch, tagged with its scope so a switch doesn't briefly show the old scope's issues. */
+  const [backlog, setBacklog] = useState<{ scope: BacklogScope; issues: Issue[] } | null>(null);
   const [tree, setTree] = useState<rex.RexSession[]>([]);
   const [issueCursor, setIssueCursor] = useState(1);
   const [treeCursor, setTreeCursor] = useState(0);
@@ -125,8 +129,11 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
   const [pick, setPick] = useState<{ prompt: string; items: PaletteItem[] } | null>(null);
   /** The project being added (Settings `a`, palette): its repo and session, after the palette picked it. */
   const [adding, setAdding] = useState<AddProject | null>(null);
-  /** `label` is the progress text once confirmed; `run` may return a message to flash instead of "<label> ✓". */
-  const [confirm, setConfirm] = useState<{ message: string; label: string; run: () => Promise<string | void> } | null>(null);
+  /**
+   * `label` is the progress text once confirmed; `run` may return a message to flash instead of "<label> ✓".
+   * `onYes` replaces both, for a confirm that starts its own runs (assign, then launch).
+   */
+  const [confirm, setConfirm] = useState<{ message: string; label: string; run: () => Promise<string | void>; onYes?: () => void } | null>(null);
   /** Worktrees cleanup kept (unmerged or uncommitted work), listed at the bottom of Sessions. */
   const [stale, setStale] = useState<StaleWorktree[]>([]);
   const [devServers, setDevServers] = useState<DevServer[]>([]);
@@ -256,6 +263,32 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
     [config, say],
   );
 
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+  const scopeRef = useRef(backlogScope);
+  scopeRef.current = backlogScope;
+  /** Fetched only while Backlog is open: one query per configured team/project, paged. */
+  const refreshBacklog = useCallback(async () => {
+    const scope = backlogScope;
+    try {
+      const list = await fetchBacklog(scope, backlogSources(config.projects));
+      // Dropped if `v` moved on while it loaded.
+      if (scopeRef.current === scope) setBacklog({ scope, issues: list });
+      pollOk("Linear");
+    } catch (e) {
+      pollFailed("Linear", e as Error);
+    }
+  }, [config.projects, backlogScope, pollOk, pollFailed]);
+  const refreshBacklogRef = useRef(refreshBacklog);
+  refreshBacklogRef.current = refreshBacklog;
+
+  useEffect(() => {
+    if (tab !== "backlog") return;
+    void refreshBacklog();
+    const t = setInterval(refreshBacklog, LINEAR_POLL_MS);
+    return () => clearInterval(t);
+  }, [tab, refreshBacklog]);
+
   /** Returns the fetched issues, or undefined if the fetch failed. */
   const refreshIssues = useCallback(async (): Promise<Issue[] | undefined> => {
     runCatchUp();
@@ -269,6 +302,8 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
       if (prs) lastPRs.current = prs;
       fresh = prs ? withPRs(issues, prs) : issues;
       setIssues(fresh);
+      // A launch or move refetches through here: Backlog follows so the issue leaves it now.
+      if (tabRef.current === "backlog") void refreshBacklogRef.current();
       pollOk("Linear");
       syncStatuses(new Map(fresh.flatMap((i) => [i, ...i.children]).map((i) => [i.identifier, { name: i.state.name, color: i.state.color }])));
       // A paused issue that left the open list (done, canceled) has nothing to come back to.
@@ -495,11 +530,22 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
     const sessions = new Set(tree.filter((s) => shownProject(s.label)).map((s) => s.sessionId));
     return [...agents.values()].filter((a) => !!a.sessionId && sessions.has(a.sessionId));
   }, [tree, agents, shownProject]);
-  const tabIssues = useMemo(
-    // Sub-issues only: each one lands in the tab of its own status, not its parent's.
-    () => (subsOnly ? subIssuesOnly(shownIssues, paused) : shownIssues).filter((i) => (tab === "backlog" ? i.state.type === "backlog" : i.state.type !== "backlog")),
-    [shownIssues, tab, subsOnly, paused],
+  // Backlog's own fetch, shown like `shownIssues`. Until it loads, "mine" shows the shared fetch's backlog; other scopes wait.
+  const backlogLoaded = backlog?.scope === backlogScope;
+  const shownBacklog = useMemo(
+    () =>
+      backlog?.scope === backlogScope
+        ? backlog.issues.filter((i) => shownProject(projectOf(i)))
+        : backlogScope === "mine"
+          ? shownIssues.filter((i) => i.state.type === "backlog")
+          : [],
+    [backlog, backlogScope, shownIssues, shownProject, projectOf],
   );
+  const tabIssues = useMemo(() => {
+    // Sub-issues only: each one lands in the tab of its own status, not its parent's.
+    const base = tab === "backlog" ? shownBacklog : shownIssues;
+    return (subsOnly ? subIssuesOnly(base, paused) : base).filter((i) => (tab === "backlog" ? i.state.type === "backlog" : i.state.type !== "backlog"));
+  }, [shownIssues, shownBacklog, tab, subsOnly, paused]);
   // Chips for projects that have issues in this tab, in config order.
   const projects = useMemo(() => {
     const order = config.projects.map((p) => p.session);
@@ -812,7 +858,11 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
               ? { demoMode: i === 1 }
               : row.id === "conflicts"
                 ? { autoFixConflicts: i === 1 }
-                : { autoOpenReview: i === 1 };
+                : row.id === "backlog"
+                  ? { backlogScope: BACKLOG_SCOPES[i]!.id }
+                  : { autoOpenReview: i === 1 };
+    // The new default applies now too, not just next launch.
+    if (row.id === "backlog") setBacklogScope(BACKLOG_SCOPES[i]!.id);
     // Turning auto-open on shouldn't open every PR that's already up; only ones that appear from now on.
     if (row.id === "review" && i === 1) seedOpenedReviews(issues);
     try {
@@ -848,6 +898,34 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
     );
   };
 
+  /** Backlog issues (the only ones that carry an assignee) that aren't mine get assigned to me before launching. */
+  const claimable = (i: Issue) => !i.mine && i.assignee !== undefined;
+
+  const assignThen = (list: Issue[], next: () => void) => {
+    const ids = list.map((i) => i.identifier).join(", ");
+    say(`Assigning ${ids} to you…`, "cyan");
+    void Promise.all(list.map(assignToMe)).then(next, (e: Error) => say(`Couldn't assign ${ids}: ${e.message}`, "red"));
+  };
+
+  /** Assigns the list's claimable issues to me, then runs `next`. Taking one that's someone else's asks first. */
+  const claimThen = (list: Issue[], next: () => void) => {
+    const take = list.filter(claimable);
+    if (!take.length) return next();
+    const others = take.filter((i) => i.assignee);
+    if (!others.length) return assignThen(take, next);
+    const first = others[0]!;
+    setConfirm({
+      message:
+        others.length === 1
+          ? `${first.identifier} is assigned to ${first.assignee}. Assign it to you and launch?`
+          : `${others.map((i) => i.identifier).join(", ")} are assigned to others. Assign them to you and launch?`,
+      label: "Assigning",
+      run: async () => {},
+      onYes: () => assignThen(take, next),
+    });
+    setMode("confirm");
+  };
+
   /** `agentCommand` launches with that agent instead of the default; ignored when focusing or resuming. */
   const openIssue = (issue: Issue, mode: LaunchMode, focus = true, agentCommand?: string) => {
     const agent = agents.get(issue.identifier);
@@ -861,6 +939,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
     }
     // Resuming doesn't move the issue back to In Progress.
     if (resuming) return run(`Resuming ${issue.identifier}`, async () => (unpause(), (await resume(issue, config, mode, focus)).warning));
+    if (claimable(issue)) return claimThen([issue], () => openIssue({ ...issue, mine: true, assignee: undefined }, mode, focus, agentCommand));
     if (!projectForIssue(issue, config)) return pickRepo(issue, mode, focus, agentCommand);
     return run(`Launching ${issue.identifier}`, async () => {
       unpause();
@@ -951,14 +1030,20 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
    */
   const openMarked = (mode: LaunchMode, background = false) => {
     if (busy.current) return say("Wait for the current launch to finish", "yellow");
-    const byId = new Map(issues.flatMap((i) => [i, ...i.children]).map((i) => [i.identifier, i]));
+    // Backlog's own fetch last, so its issues (which carry assignees) win.
+    const byId = new Map([...issues, ...(tab === "backlog" ? shownBacklog : [])].flatMap((i) => [i, ...i.children]).map((i) => [i.identifier, i]));
     const list = [...marked].flatMap((id) => byId.get(id) ?? []);
     setMarked(new Set());
     const running = list.filter((i) => agents.has(i.identifier)).map((i) => i.identifier);
     const todo = list.filter((i) => !agents.has(i.identifier));
     if (!todo.length) return say(`Already running: ${running.join(", ")}`, "yellow");
     const resumes = new Set(todo.filter(resumable).map((i) => i.identifier));
-    return run(`Launching ${todo.length} issue${todo.length > 1 ? "s" : ""}`, async () => {
+    return claimThen(todo.filter((i) => !resumes.has(i.identifier)), () => launchMarked(list, todo, running, resumes, mode, background));
+  };
+
+  /** `list`: every marked issue (unpaused); `todo`: the ones without an agent, launched or resumed in order. */
+  const launchMarked = (list: Issue[], todo: Issue[], running: string[], resumes: Set<string>, mode: LaunchMode, background: boolean) =>
+    run(`Launching ${todo.length} issue${todo.length > 1 ? "s" : ""}`, async () => {
       updatePaused(list.map((i) => i.identifier), false);
       const failed: string[] = [];
       const warnings: string[] = [];
@@ -980,7 +1065,6 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
       ].filter(Boolean);
       return notes.length ? `Launched ${todo.length - failed.length}/${todo.length} · ${notes.join(" · ")}` : undefined;
     });
-  };
 
   const toggleMarked = (id: string) =>
     setMarked((prev) => {
@@ -1140,7 +1224,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
     if (key.ctrl && input === "c") return exit();
 
     if (mode === "confirm") {
-      if (input === "y" && confirm) void run(confirm.label, confirm.run);
+      if (input === "y" && confirm) confirm.onYes ? confirm.onYes() : void run(confirm.label, confirm.run);
       setConfirm(null);
       setMode("normal");
       return;
@@ -1433,6 +1517,13 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
 
     if (input === "F" && (tab === "issues" || tab === "backlog")) return (setSubsOnly((v) => !v), setIssueCursor(1));
 
+    if (input === "v" && tab === "backlog") {
+      const next = BACKLOG_SCOPES[(BACKLOG_SCOPES.findIndex((s) => s.id === backlogScope) + 1) % BACKLOG_SCOPES.length]!;
+      setBacklogScope(next.id);
+      setMarked(new Set());
+      return setIssueCursor(1);
+    }
+
     if (tab !== "sessions") {
       if (down) return moveIssue(1);
       if (up) return moveIssue(-1);
@@ -1601,7 +1692,15 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
               by <Text color="gray">{statsGroup}</Text> · s{"   "}chart <Text color="gray">{statsChart ? "on" : "off"}</Text> · c
             </Text>
           ) : tab === "issues" || tab === "backlog" ? (
-            subsOnly && <Text color="gray">Sub-issues only · F</Text>
+            <Text>
+              {subsOnly && <Text color="gray">Sub-issues only · F{tab === "backlog" ? "  " : ""}</Text>}
+              {/* "scope" tells it from the project chips, which also start at All. */}
+              {tab === "backlog" && (
+                <Text dimColor>
+                  scope <Text color="gray">{BACKLOG_SCOPES.find((s) => s.id === backlogScope)!.label}</Text> · v
+                </Text>
+              )}
+            </Text>
           ) : tab === "sessions" && (
             <Text dimColor>
               {claudeOnly && <Text color="gray">Claude only · c  </Text>}
@@ -1639,11 +1738,11 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
                 : "Loading…"
             : tab === "sessions"
             ? `${sessionFilter ?? `${shownTree.length} sessions`} · enter jump · ←→ session · s group · c Claude only · i details · x close · z pause · ? keys`
-            : loading
+            : loading || (tab === "backlog" && !backlogLoaded && backlogScope !== "mine")
               ? "Loading Linear…"
               : marked.size
               ? `${marked.size} marked · enter launch all · S split all · b background all · x unmark · esc clear`
-              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · enter launch · / filter · ←→ project · space expand · F subs only · S split · b background · x mark · z pause · i details · o open · O PR · P move · ? keys`
+              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · enter launch · / filter · ←→ project${tab === "backlog" ? " · v scope" : ""} · space expand · F subs only · S split · b background · x mark · z pause · i details · o open · O PR · P move · ? keys`
         }
       />
       <Box flexDirection="column" height={listHeight} marginTop={1}>
@@ -1688,7 +1787,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
         ) : tab === "today" ? (
           <TodayView rows={dRows} cursor={todayCursor} height={listHeight} width={width} agents={agents} projectOf={projectOf} />
         ) : tab !== "sessions" ? (
-          <IssuesList rows={iRows} cursor={issueCursor} height={listHeight} width={listWidth} agents={agents} projectOf={projectOf} showProject={!project} expanded={expanded} icons={config.groupIcons} marked={marked} compact={compact} />
+          <IssuesList rows={iRows} cursor={issueCursor} height={listHeight} width={listWidth} agents={agents} projectOf={projectOf} showProject={!project} showAssignee={tab === "backlog" && backlogScope === "all"} expanded={expanded} icons={config.groupIcons} marked={marked} compact={compact} />
         ) : (
           <SessionsTree rows={tRows} cursor={treeCursor} height={listHeight} width={listWidth} showSession={!sessionFilter} issueOf={issueOf} devOf={devServers.length ? devOf : undefined} icons={config.groupIcons} compact={compact} />
         )}

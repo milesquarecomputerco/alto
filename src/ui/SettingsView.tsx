@@ -2,6 +2,7 @@ import { Box, Text } from "ink";
 import { AGENTS, claudeBin, type Config, EXPERIMENTAL_AGENT_NOTE, findBin, type PrTarget, type ProjectConfig, resolveClaude } from "../config.ts";
 import { type Draft } from "./CaptureModal.tsx";
 import { Field } from "./InitView.tsx";
+import { BACKLOG_SCOPES } from "../linear.ts";
 import { accent, selectedBg } from "./theme.tsx";
 
 export const PR_TARGETS: { id: PrTarget; label: string }[] = [
@@ -22,7 +23,7 @@ const PR_HELP: Record<PrTarget, string> = {
 };
 
 export type SettingRow = {
-  id: "agent" | "claude" | "pr" | "review" | "conflicts" | "zoom" | "demo";
+  id: "agent" | "claude" | "pr" | "review" | "conflicts" | "zoom" | "backlog" | "demo";
   label: string;
   options: string[];
   /** Index into options; -1 when the config holds a value no option matches (a custom agentCommand). */
@@ -84,6 +85,16 @@ export function settingsRows(config: Config): SettingRow[] {
       options: BROWSER_SPLITS.map((s) => s.label),
       selected: config.zoomBrowser ? 1 : 0,
       help: [{ text: "How the PR (with Terminal browser), cmd+shift+b's preview and auto-opened reviews (unless you're in that tab) open. cmd+shift+option+r opens the PR the other way" }],
+    },
+    {
+      id: "backlog",
+      label: "Backlog scope",
+      options: BACKLOG_SCOPES.map((s) => s.label),
+      selected: BACKLOG_SCOPES.findIndex((s) => s.id === config.backlogScope),
+      help: [
+        { text: "Whose backlog issues Backlog starts on: assigned to you, unassigned, or everyone's in your configured teams and projects" },
+        { text: "v in Backlog switches it for the session. enter or b on an issue that isn't yours assigns it to you first", color: "gray" },
+      ],
     },
     { id: "demo", label: "Demo mode", options: ["Off", "On"], selected: config.demoMode ? 1 : 0, help: demoHelp },
   ];

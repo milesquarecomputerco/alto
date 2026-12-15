@@ -39,6 +39,7 @@ export const KEY_SECTIONS: Section[] = [
       ["esc", "clear marks or filter"],
       ["space / e", "show or hide sub-issues"],
       ["F", "sub-issues only, without parents"],
+      ["v", "Backlog: mine, unassigned or all"],
       ["i", "issue details: description, comments"],
       ["o", "open in Linear"],
       ["O", "open PR (GitHub or Linear, per Settings)"],

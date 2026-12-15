@@ -10,7 +10,7 @@ import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } fr
 import { execa, execaSync } from "execa";
 import { otherHome } from "./config.ts";
 import type { SetupData } from "./init.ts";
-import { sortStates, type IssueCandidate, type IssueDetail, type IssueDraft, type IssueEvent, type Issue, type IssueState, type Project } from "./linear.ts";
+import { sortStates, type BacklogScope, type IssueCandidate, type IssueSource, type IssueDetail, type IssueDraft, type IssueEvent, type Issue, type IssueState, type Project } from "./linear.ts";
 
 const SERVER = new URL("https://mcp.linear.app/mcp");
 const PORT = 8787;
@@ -175,15 +175,17 @@ type Raw = {
   createdAt: string; updatedAt: string; completedAt: string | null; canceledAt: string | null;
   priority: { value: number } | null; status: string; statusType: string;
   project: string | null; labels: string[]; parentId: string | null;
+  /** Only requested by the Backlog fetch. */
+  assignee?: string | null; assigneeId?: string | null;
 };
 const FIELDS = ["id", "uuid", "title", "url", "gitBranchName", "createdAt", "updatedAt", "completedAt", "canceledAt", "priority", "status", "statusType", "project", "labels", "parentId"];
 
 /** All pages of a `list_issues` query, capped so a runaway filter can't loop forever. */
-async function listAll(args: Record<string, unknown>, maxPages = 4): Promise<Raw[]> {
+async function listAll(args: Record<string, unknown>, maxPages = 4, fields = FIELDS): Promise<Raw[]> {
   const out: Raw[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < maxPages; page++) {
-    const res = await call<{ issues: Raw[]; hasNextPage: boolean; cursor?: string }>("list_issues", { ...args, fields: FIELDS, limit: 250, ...(cursor && { cursor }) });
+    const res = await call<{ issues: Raw[]; hasNextPage: boolean; cursor?: string }>("list_issues", { ...args, fields, limit: 250, ...(cursor && { cursor }) });
     out.push(...res.issues);
     if (!res.hasNextPage || !res.cursor) break;
     cursor = res.cursor;
@@ -195,9 +197,10 @@ async function listAll(args: Record<string, unknown>, maxPages = 4): Promise<Raw
 const teamKey = (identifier: string) => identifier.split("-")[0]!;
 const isClosed = (r: Raw) => r.statusType === "completed" || r.statusType === "canceled";
 
-function toIssue(r: Raw, children: Raw[] = [], parentProject: string | null = null): Issue {
+/** `viewerId`: set when the rows carry assignees (Backlog), to tell mine from others'. */
+function toIssue(r: Raw, children: Raw[] = [], parentProject: string | null = null, viewerId?: string): Issue {
   const project = r.project ?? parentProject;
-  const kids = children.map((c) => toIssue(c, [], project));
+  const kids = children.map((c) => toIssue(c, [], project, viewerId));
   return {
     id: r.uuid,
     identifier: r.id,
@@ -218,8 +221,9 @@ function toIssue(r: Raw, children: Raw[] = [], parentProject: string | null = nu
     prs: 0,
     prUrls: [],
     children: kids,
-    // Everything list_issues returns here is assigned to me.
-    mine: true,
+    // Without a viewer, everything list_issues returned was filtered to me.
+    mine: viewerId === undefined || r.assigneeId === viewerId,
+    ...(viewerId !== undefined && { assignee: r.assignee ?? null }),
   };
 }
 
@@ -250,6 +254,34 @@ export async function fetchIssues(): Promise<Issue[]> {
   const tops = open.filter((r) => !r.parentId).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   // Sub-issues assigned to someone else aren't listed; the MCP has no "children of" for a batch of parents.
   return tops.map((t) => toIssue(t, all.filter((r) => r.parentId === t.uuid || r.parentId === t.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt))));
+}
+
+let viewer: Promise<string> | undefined;
+const viewerId = () =>
+  (viewer ??= call<{ id: string }>("get_user", { query: "me" }).then(
+    (u) => u.id,
+    (e) => ((viewer = undefined), Promise.reject(e)),
+  ));
+
+/**
+ * Backlog-status issues in each source, filtered by scope. Sub-issues are only the ones in the backlog too: the MCP
+ * has no "children of" for a batch of parents.
+ */
+export async function fetchBacklog(scope: BacklogScope, sources: IssueSource[]): Promise<Issue[]> {
+  const assignee = scope === "mine" ? { assignee: "me" } : scope === "unassigned" ? { assignee: "null" } : {};
+  const [me, ...groups] = await Promise.all([
+    viewerId(),
+    ...sources.map((s) => listAll({ team: s.team, ...(s.project && { project: s.project }), state: "backlog", ...assignee }, 4, [...FIELDS, "assignee", "assigneeId"])),
+  ]);
+  const rows = [...new Map((groups as Raw[][]).flat().map((r) => [r.uuid, r])).values()];
+  const tops = rows.filter((r) => !r.parentId);
+  return tops.map((t) =>
+    toIssue(t, rows.filter((r) => r.parentId === t.uuid || r.parentId === t.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt)), null, me as string),
+  );
+}
+
+export async function assignToMe(issue: Issue) {
+  await call("save_issue", { id: issue.identifier, assignee: "me" });
 }
 
 /** One issue by ID, any state or assignee, without sub-issues. */
