@@ -25,9 +25,9 @@ export type Issue = {
   prUrls: string[];
   /** Sub-issues in Linear's order; empty on sub-issues themselves. */
   children: Issue[];
-  /** Assigned to me. Only sub-issues, and Backlog issues outside the "mine" scope, can be someone else's. */
+  /** Assigned to me. Only sub-issues, Backlog issues outside the "mine" scope and cycle issues can be someone else's. */
   mine: boolean;
-  /** Assignee's name, null when unassigned. Only set by the Backlog fetch. */
+  /** Assignee's name, null when unassigned. Only set by the Backlog and cycle fetches. */
   assignee?: string | null;
 };
 
@@ -105,7 +105,7 @@ type RawIssue = {
   labels: { nodes: { name: string }[] };
   attachments: { nodes: { sourceType: string | null; url: string; createdAt: string }[] };
   children?: { nodes: (RawIssue & { subIssueSortOrder: number | null })[] };
-  /** Queried on sub-issues and Backlog issues; other top-level issues are filtered to mine. `name` only on Backlog. */
+  /** Queried on sub-issues, Backlog and cycle issues; other top-level issues are filtered to mine. `name` only on Backlog and cycle. */
   assignee?: { isMe: boolean; name?: string } | null;
 };
 
@@ -146,6 +146,65 @@ export async function fetchIssues(): Promise<Issue[]> {
   if (viaMcp()) return mcp.fetchIssues();
   const res = await linear().client.rawRequest<{ issues: { nodes: RawIssue[] } }, Record<string, never>>(ISSUES_QUERY);
   return res.data!.issues.nodes.map((n) => toIssue(n));
+}
+
+/** A team's active cycle. */
+export type Cycle = { team: string; number: number; name: string | null; endsAt: string };
+/** Active cycles of the configured teams that have one, and their open issues, every assignee. */
+export type CycleData = { cycles: Cycle[]; issues: Issue[] };
+
+const CYCLE_TEAMS_QUERY = /* GraphQL */ `
+  query AltoCycleTeams($keys: [String!]) {
+    teams(filter: { key: { in: $keys } }) { nodes { key cyclesEnabled activeCycle { id number name endsAt } } }
+  }
+`;
+
+// Sub-issues included: a sub-issue can be in the cycle without its parent. One whose parent is too shows under it.
+const CYCLE_ISSUES_QUERY = /* GraphQL */ `
+  query AltoCycleIssues($cycles: [ID!], $after: String) {
+    issues(first: 100, after: $after, orderBy: updatedAt, filter: { cycle: { id: { in: $cycles } }, state: { type: { in: ["started", "unstarted", "backlog"] } } }) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        ...AltoIssueFields
+        assignee { isMe name }
+        parent { id project { name } }
+        children { nodes { ...AltoIssueFields subIssueSortOrder assignee { isMe name } } }
+      }
+    }
+  }
+
+  ${ISSUE_FIELDS}
+`;
+
+/** Top-level rows of a cycle: issues whose parent isn't in it too. */
+export const cycleTops = <T extends { id: string }>(rows: T[], parentOf: (r: T) => string | null | undefined) => {
+  const ids = new Set(rows.map((r) => r.id));
+  return rows.filter((r) => !ids.has(parentOf(r) ?? ""));
+};
+
+/** `teams`: team keys. Teams without cycles, or between cycles, are left out. */
+export async function fetchCycle(teams: string[]): Promise<CycleData> {
+  if (!teams.length) return { cycles: [], issues: [] };
+  if (viaMcp()) return mcp.fetchCycle(teams);
+  type RawTeam = { key: string; cyclesEnabled: boolean; activeCycle: { id: string; number: number; name: string | null; endsAt: string } | null };
+  const t = await linear().client.rawRequest<{ teams: { nodes: RawTeam[] } }, { keys: string[] }>(CYCLE_TEAMS_QUERY, { keys: teams });
+  const active = t.data!.teams.nodes.filter((n) => n.cyclesEnabled && n.activeCycle);
+  if (!active.length) return { cycles: [], issues: [] };
+  type Raw = RawIssue & { parent: { id: string; project: { name: string } | null } | null };
+  const rows: Raw[] = [];
+  let after: string | undefined;
+  // 10 pages of 100 covers any real cycle; the cap stops a runaway loop.
+  for (let page = 0; page < 10; page++) {
+    type Res = { issues: { nodes: Raw[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } };
+    const res = await linear().client.rawRequest<Res, { cycles: string[]; after?: string }>(CYCLE_ISSUES_QUERY, { cycles: active.map((n) => n.activeCycle!.id), after });
+    rows.push(...res.data!.issues.nodes);
+    if (!res.data!.issues.pageInfo.hasNextPage || !res.data!.issues.pageInfo.endCursor) break;
+    after = res.data!.issues.pageInfo.endCursor;
+  }
+  return {
+    cycles: active.map((n) => ({ team: n.key, number: n.activeCycle!.number, name: n.activeCycle!.name, endsAt: n.activeCycle!.endsAt })),
+    issues: cycleTops(rows, (r) => r.parent?.id).map((n) => toIssue(n, n.parent?.project?.name ?? null)),
+  };
 }
 
 // Its own query, not the shared fetch: a team's whole backlog can pass that fetch's 250 cap.

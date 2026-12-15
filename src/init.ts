@@ -36,7 +36,8 @@ export const pickLabel = (p: { team: string; project?: string | null }, projectT
 
 /** An assigned issue, reduced to what ranking needs. */
 export type SetupIssue = { team: string; teamName: string; project: string | null; open: boolean; started: boolean; doneRecently: boolean; repos: string[] };
-export type SetupTeam = { key: string; name: string; projects: string[] };
+/** `cycles`: the team uses cycles, so Issues can show its whole cycle (`v`). */
+export type SetupTeam = { key: string; name: string; projects: string[]; cycles?: boolean };
 export type SetupData = { issues: SetupIssue[]; teams: SetupTeam[]; /** The workspace's name, shown before alto writes to it */ workspace: string };
 
 const DAYS_30 = 30 * 86_400_000;
@@ -62,7 +63,7 @@ const SETUP_ISSUES = /* GraphQL */ `
 
 const SETUP_TEAMS = /* GraphQL */ `
   query AltoSetupTeams {
-    viewer { organization { name } teams(first: 50) { nodes { key name projects(first: 50, filter: { status: { type: { nin: ["completed", "canceled"] } } }) { nodes { name } } } } }
+    viewer { organization { name } teams(first: 50) { nodes { key name cyclesEnabled projects(first: 50, filter: { status: { type: { nin: ["completed", "canceled"] } } }) { nodes { name } } } } }
   }
 `;
 
@@ -72,7 +73,7 @@ async function fetchViaApi(): Promise<SetupData> {
     completedAt: string | null; state: { type: string }; team: { key: string; name: string }; project: { name: string } | null;
     parent: { project: { name: string } | null } | null; attachments: { nodes: { sourceType: string | null; url: string }[] };
   };
-  type RawTeams = { viewer: { organization: { name: string }; teams: { nodes: { key: string; name: string; projects: { nodes: { name: string }[] } }[] } } };
+  type RawTeams = { viewer: { organization: { name: string }; teams: { nodes: { key: string; name: string; cyclesEnabled: boolean; projects: { nodes: { name: string }[] } }[] } } };
   const since = new Date(Date.now() - DAYS_30);
   const [issues, teams] = await Promise.all([
     client.rawRequest<{ issues: { nodes: RawIssue[] } }, { since: string }>(SETUP_ISSUES, { since: since.toISOString() }),
@@ -88,9 +89,15 @@ async function fetchViaApi(): Promise<SetupData> {
       doneRecently: !!n.completedAt && new Date(n.completedAt) >= since,
       repos: n.attachments.nodes.filter((a) => a.sourceType === "github").flatMap((a) => ghRepo(a.url) ?? []),
     })),
-    teams: teams.data!.viewer.teams.nodes.map((t) => ({ key: t.key, name: t.name, projects: t.projects.nodes.map((p) => p.name) })),
+    teams: teams.data!.viewer.teams.nodes.map((t) => ({ key: t.key, name: t.name, projects: t.projects.nodes.map((p) => p.name), cycles: t.cyclesEnabled })),
     workspace: teams.data!.viewer.organization.name,
   };
+}
+
+/** "Side Projects'" / "Web's", joined: "v in Issues shows Web and Side Projects' whole cycle". */
+export function teamsPossessive(names: string[]): string {
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? "");
+  return list.endsWith("s") ? `${list}'` : `${list}'s`;
 }
 
 export async function fetchSetupData(): Promise<SetupData> {

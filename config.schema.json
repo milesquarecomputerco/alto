@@ -105,6 +105,10 @@
           },
           "type": "array"
         },
+        "issuesScope": {
+          "$ref": "#/definitions/IssuesScope",
+          "description": "Issues starts on \"mine\" or \"cycle\" (the configured teams' current cycle, every assignee); `v` switches for the session. Teams without cycles stay on mine"
+        },
         "linearStyle": {
           "$ref": "#/definitions/LinearStyle",
           "description": "Working and filing rules after the linking rules in every launch and capture prompt: \"alto\" (built-in), \"none\", or `{ \"file\": \"~/my-linear.md\" }` (~ is expanded)"
@@ -155,6 +159,14 @@
         "team"
       ],
       "type": "object"
+    },
+    "IssuesScope": {
+      "description": "Whose issues the Issues tab starts on: mine, or my teams' current cycle (every assignee). `v` switches for the session.",
+      "enum": [
+        "mine",
+        "cycle"
+      ],
+      "type": "string"
     },
     "LinearStyle": {
       "anyOf": [

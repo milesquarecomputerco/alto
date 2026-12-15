@@ -1,6 +1,6 @@
 import { Box, Text } from "ink";
-import type { Issue } from "../linear.ts";
-import { accent, AgentBadge, AgentGlyph, type AgentInfo, BADGE_W, fitWidth, fmtDate, type Glyph, GroupHeader, PAUSED_GLYPH, selectedBg, stateGlyph, truncate, visibleRange } from "./theme.tsx";
+import type { Cycle, Issue } from "../linear.ts";
+import { accent, AgentBadge, AgentGlyph, type AgentInfo, BADGE_W, fitWidth, fmtDate, type Glyph, GroupHeader, PAUSED_GLYPH, OUTSIDE_GLYPH, selectedBg, UNASSIGNED_GLYPH, stateGlyph, truncate, visibleRange } from "./theme.tsx";
 
 export type IssueRow =
   /** `hint` follows the count, e.g. how to open the collapsed Paused section. */
@@ -49,6 +49,34 @@ export function issueRows(issues: Issue[], expanded: Set<string>): IssueRow[] {
   return grouped(sorted, (i) => i.state.name, expanded, (i) => stateGlyph(i.state));
 }
 
+const byStatus = (a: Issue, b: Issue) => stateRank(a.state) - stateRank(b.state) || linearOrder(a, b);
+
+/**
+ * The cycle: what's free to take first, then everyone's issues grouped by status like Mine. Issues in projects alto
+ * doesn't cover (`outside`) come last in their own group, so the cycle reads as whole; enter picks a repo for them.
+ */
+export function cycleRows(issues: Issue[], expanded: Set<string>, outside: (i: Issue) => boolean): IssueRow[] {
+  const ours = issues.filter((i) => !outside(i));
+  const free = ours.filter((i) => !i.assignee).sort(byStatus);
+  // Unassigned first here too, then by status.
+  const rest = issues.filter(outside).sort((a, b) => Number(!!a.assignee) - Number(!!b.assignee) || byStatus(a, b));
+  return [
+    ...(free.length ? grouped(free, () => "Unassigned", expanded, () => UNASSIGNED_GLYPH) : []),
+    ...issueRows(ours.filter((i) => i.assignee), expanded),
+    ...(rest.length ? grouped(rest, () => "Not in alto", expanded, () => OUTSIDE_GLYPH).map((r) => (r.kind === "group" ? { ...r, hint: "enter picks a repo" } : r)) : []),
+  ];
+}
+
+/** "Cycle 12, 4d left"; with several teams, each one's number and days: "Cycle · SIDE 12 4d, ENG 40 2d". */
+export function cycleLabel(cycles: Cycle[], now = Date.now()): string {
+  const left = (c: Cycle) => {
+    const days = Math.ceil((new Date(c.endsAt).getTime() - now) / 86_400_000);
+    return days > 0 ? `${days}d` : "ends today";
+  };
+  if (cycles.length === 1) return `Cycle ${cycles[0]!.number}, ${left(cycles[0]!).replace(/d$/, "d left")}`;
+  return `Cycle · ${cycles.map((c) => `${c.team} ${c.number} ${left(c)}`).join(", ")}`;
+}
+
 /** Paused issues as one section below the rest, collapsed unless `open`. */
 export function pausedRows(issues: Issue[], open: boolean, expanded: Set<string>): IssueRow[] {
   if (!issues.length) return [];
@@ -70,7 +98,7 @@ type Props = {
   agents: Map<string, AgentInfo>;
   projectOf: (i: Issue) => string;
   showProject: boolean;
-  /** Backlog's Unassigned and All scopes: a column with each issue's assignee. */
+  /** Cycle scope, and Backlog's Unassigned and All scopes: a column with each issue's assignee. */
   showAssignee?: boolean;
   expanded: Set<string>;
   /** Status icon before each group title; off for a more minimal view. */

@@ -7,7 +7,7 @@ import { execa } from "execa";
 import { type Check, runChecks } from "../checks.ts";
 import { AGENTS, CONFIG_PATH, configuredAgentCommand, configuredClaude, EXPERIMENTAL_AGENT_NOTE, expandHome, findBin, type LinearStyle, loadConfig, type ProjectConfig, projectFor, resolveClaude, saveConfig } from "../config.ts";
 import {
-  ago, browseAll, cloneRepo, cloneTarget, completePath, detectAgents, diskProjectName, diskProjects, fetchSetupData, findPlaces, installRexKeys, groupByTeam, isActive, linearConnected, type LocalRepo, type Pick,
+  ago, browseAll, cloneRepo, cloneTarget, completePath, detectAgents, diskProjectName, diskProjects, fetchSetupData, findPlaces, installRexKeys, groupByTeam, isActive, linearConnected, teamsPossessive, type LocalRepo, type Pick,
   isFolder, isRepo, kindNote, needsAgentsFile, pathKind, pickKey, pickLabel, preselectAgent, recommend, rexKeysInstalled, saveApiKey, type SetupData, suggestRepo, tildify, teamTotals, toProject,
 } from "../init.ts";
 import { createProject, fetchIssues, type Issue } from "../linear.ts";
@@ -303,6 +303,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
   const all = useMemo(() => (data ? browseAll(data, recs) : []), [data, recs]);
   const teamName = (team: string) => data?.teams.find((t) => t.key === team)?.name ?? team;
   const teams = useMemo(() => [...(data?.teams ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [data]);
+  const cycleTeams = useMemo(() => new Set(data?.teams.filter((t) => t.cycles).map((t) => t.key)), [data]);
   const workspace = data?.workspace ?? "your workspace";
   // Configured projects, and ones made here, stay on the recommended list even when they have no recent issues.
   // Grouped by team, each team's row first (SIDE-381).
@@ -974,6 +975,13 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
     const height = Math.max(5, rows - (newProject ? 13 : 9));
     const start = scrollOffset(cursor, list.length, height);
     const labelW = Math.min(44, Math.max(20, ...list.map((p) => pickLabel(p, listTeams).length + 2)));
+    // A team row counts what it would take: its team's issues outside picked projects.
+    const counts = (p: Pick) => {
+      const n = p.project ? p : (totals.get(p.team) ?? p);
+      return n.open || n.done ? `${String(n.open).padStart(2)} open${n.done ? ` · ${String(n.done).padStart(2)} done in 30d` : ""}` : "";
+    };
+    // The cycles tag lines up after the longest count.
+    const countW = Math.max(0, ...list.map((p) => counts(p).length)) + 2;
     const open = data?.issues.filter((i) => i.open) ?? [];
     const teamCount = new Set(open.map((i) => i.team)).size;
     const active = recs.filter(isActive).length;
@@ -995,8 +1003,6 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
           {list.slice(start, start + height).map((p, i) => {
             const on = start + i === cursor;
             const picked = selected.has(pickKey(p));
-            // A team row counts what it would take: its team's issues outside picked projects.
-            const n = p.project ? p : (totals.get(p.team) ?? p);
             return (
               <Box key={pickKey(p)} backgroundColor={on ? selectedBg : undefined} width={width - 2}>
                 <Text color={on ? accent : undefined}>{on ? "› " : "  "}</Text>
@@ -1004,7 +1010,8 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
                 <Box width={labelW}>
                   <Text bold={on}>{truncate(pickLabel(p, listTeams), labelW - 1)}</Text>
                 </Box>
-                <Text dimColor>{n.open || n.done ? `${String(n.open).padStart(2)} open${n.done ? ` · ${String(n.done).padStart(2)} done in 30d` : ""}` : ""}</Text>
+                <Text dimColor>{counts(p).padEnd(countW)}</Text>
+                {cycleTeams.has(p.team) && <Text color="gray">cycles</Text>}
               </Box>
             );
           })}
@@ -1290,6 +1297,9 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
       )}
     </Text>
   );
+  // Picked teams that use cycles: one line pointing at the Issues tab's Cycle scope.
+  const pickedCycleTeams = [...new Set(entries.map((e) => e.pick.team))].filter((k) => cycleTeams.has(k)).map(teamName);
+  const cycleHint = pickedCycleTeams.length ? <Text dimColor>· v in Issues shows {teamsPossessive(pickedCycleTeams)} whole cycle</Text> : null;
   const reminders = (checks ?? []).filter((c) => !c.ok).map((c) => (
     <Text key={c.name} dimColor>
       · {c.name}: {c.fix ? `\`${c.fix}\`` : c.detail}
@@ -1315,6 +1325,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
         <Box marginTop={1} flexDirection="column">
           <Text bold>Pick an issue to hand to {agents[agent]?.label ?? "your agent"}.</Text>
           <Text dimColor>alto makes a worktree, opens a Rex tab and starts the agent.{!offerRex || wroteRex ? " ctrl+0 brings you back." : ""}</Text>
+          {cycleHint}
         </Box>
         <Box flexDirection="column" marginTop={1}>
           {firstIssues && !list.length && <Text dimColor>No open issues in these projects yet. s opens alto, where n files one.</Text>}
@@ -1368,6 +1379,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
       ))}
       <Box flexDirection="column" marginTop={1}>
         {reminders}
+        {cycleHint}
         <Text dimColor>· Run `alto init` any time to add or remove projects</Text>
       </Box>
       <Hint>enter done</Hint>
