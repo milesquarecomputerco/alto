@@ -108,7 +108,8 @@ The ones you'll use most. `?` in alto lists them all.
 | `x` | Mark an issue; with any marked, `enter` / `S` / `b` launch them all (`esc` clears) | Close tab or pane, or remove a stale worktree (asks first) |
 | `space` / `e` | Show or hide sub-issues | |
 | `F` | Sub-issues only: list your open sub-issues in place of their parents | |
-| `v` | Mine or Cycle: your teams' current cycle, everyone's issues, unassigned first; ones in projects alto doesn't cover list last (`enter` picks a repo). There `enter` / `b` / marks assign the issue to you before launching (asks when it's someone else's). Teams without cycles never see it | |
+| `v` | (Issues) Mine or Cycle: your teams' current cycle, everyone's issues, unassigned first; ones in projects alto doesn't cover list last (`enter` picks a repo). There `enter` / `b` / marks assign the issue to you before launching (asks when it's someone else's). Teams without cycles never see it | |
+| `v` | (Backlog) Scope: your backlog, unassigned issues, or all of it in your configured teams and projects | |
 | `O` | Open the issue's PR (newest), on GitHub or Linear per Settings | |
 | `P` | Move the issue to any active project (or none). Its team's projects are listed first | |
 | `s` | Change the issue's status (any of its team's, Backlog to Canceled) | Group by agent status → Linear status → session |
@@ -154,7 +155,7 @@ How the pieces fit, where prompts and automation live, and what to change to ada
 <details>
 <summary>Details</summary>
 
-Issues and Backlog list your assigned issues in configured projects (`a` in Settings adds one), plus any issue with an agent running.
+Issues and Backlog list your assigned issues in configured projects (`a` in Settings adds one), plus any issue with an agent running. `v` in Backlog switches to unassigned issues or the whole backlog; `enter` or `b` on one that isn't yours assigns it to you first (asking if it's someone else's).
 
 **`enter` on an issue:**
 
@@ -377,6 +378,7 @@ Tab 7 changes a few options in place, saved to `config.json` right away.
   - Skips paused and finished issues, panes not running Claude, and agents waiting on you (retried on the next poll)
 - **Browser splits:** Beside agent, or Maximized over the tab (`"zoomBrowser": true`; Rex's zoom toggles it back)
   - Applies to the PR with Terminal browser, to `cmd+shift+b`'s preview, and to auto-opened reviews
+- **Backlog scope:** Mine (default), Unassigned or All (`"backlogScope"`): which backlog issues Backlog starts on. `v` switches it for the session; Unassigned and All add an assignee column
 - **Demo mode:** off by default (`"demoMode": true`), for recording a walkthrough. See [Demo videos](docs/demo-video.md)
   - On: Issues, Backlog, Sessions, Today, `g` and the `@` picker in quick capture show only projects marked `"demo": true` in `projects`. Today shows the list without the brief
   - Off: those views hide demo projects

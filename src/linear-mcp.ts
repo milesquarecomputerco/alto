@@ -10,7 +10,7 @@ import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } fr
 import { execa, execaSync } from "execa";
 import { otherHome } from "./config.ts";
 import type { SetupData } from "./init.ts";
-import { type CycleData, sortStates, type IssueCandidate, type IssueDetail, type IssueDraft, type IssueEvent, type Issue, type IssueState, type Project } from "./linear.ts";
+import { sortStates, type BacklogScope, type CycleData, type IssueCandidate, type IssueSource, type IssueDetail, type IssueDraft, type IssueEvent, type Issue, type IssueState, type Project } from "./linear.ts";
 
 const SERVER = new URL("https://mcp.linear.app/mcp");
 const PORT = 8787;
@@ -175,7 +175,7 @@ type Raw = {
   createdAt: string; updatedAt: string; completedAt: string | null; canceledAt: string | null;
   priority: { value: number } | null; status: string; statusType: string;
   project: string | null; labels: string[]; parentId: string | null;
-  /** Only requested by fetchCycle (CYCLE_FIELDS). */
+  /** Only requested by the Backlog and cycle fetches. */
   assignee?: string | null; assigneeId?: string | null;
 };
 const FIELDS = ["id", "uuid", "title", "url", "gitBranchName", "createdAt", "updatedAt", "completedAt", "canceledAt", "priority", "status", "statusType", "project", "labels", "parentId"];
@@ -197,9 +197,10 @@ async function listAll(args: Record<string, unknown>, maxPages = 4, fields = FIE
 const teamKey = (identifier: string) => identifier.split("-")[0]!;
 const isClosed = (r: Raw) => r.statusType === "completed" || r.statusType === "canceled";
 
-function toIssue(r: Raw, children: Raw[] = [], parentProject: string | null = null): Issue {
+/** `viewerId`: set when the rows carry assignees (Backlog), to tell mine from others'. */
+function toIssue(r: Raw, children: Raw[] = [], parentProject: string | null = null, viewerId?: string): Issue {
   const project = r.project ?? parentProject;
-  const kids = children.map((c) => toIssue(c, [], project));
+  const kids = children.map((c) => toIssue(c, [], project, viewerId));
   return {
     id: r.uuid,
     identifier: r.id,
@@ -220,8 +221,9 @@ function toIssue(r: Raw, children: Raw[] = [], parentProject: string | null = nu
     prs: 0,
     prUrls: [],
     children: kids,
-    // Everything list_issues returns here is assigned to me.
-    mine: true,
+    // Without a viewer, everything list_issues returned was filtered to me.
+    mine: viewerId === undefined || r.assigneeId === viewerId,
+    ...(viewerId !== undefined && { assignee: r.assignee ?? null }),
   };
 }
 
@@ -254,6 +256,13 @@ export async function fetchIssues(): Promise<Issue[]> {
   return tops.map((t) => toIssue(t, all.filter((r) => r.parentId === t.uuid || r.parentId === t.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt))));
 }
 
+let viewer: Promise<string> | undefined;
+const viewerId = () =>
+  (viewer ??= call<{ id: string }>("get_user", { query: "me" }).then(
+    (u) => u.id,
+    (e) => ((viewer = undefined), Promise.reject(e)),
+  ));
+
 const CYCLE_FIELDS = [...FIELDS, "assignee", "assigneeId"];
 type RawCycle = { id: string; number: number; name?: string | null; endsAt: string };
 
@@ -263,25 +272,17 @@ async function currentCycle(team: string): Promise<RawCycle | undefined> {
   return (Array.isArray(r) ? r : (r.cycles ?? []))[0];
 }
 
-let me: Promise<string> | undefined;
-const myId = () =>
-  (me ??= call<{ id: string }>("get_user", { query: "me" }).then(
-    (u) => u.id,
-    (e) => ((me = undefined), Promise.reject(e)),
-  ));
-
 /** Same shape as the API path. Sub-issues come from the cycle only: the MCP has no "children of" for a batch of parents. */
 export async function fetchCycle(teams: string[]): Promise<CycleData> {
   const found = await Promise.all(teams.map((team) => currentCycle(team).then((c) => c && { team, c })));
   const active = found.filter((f) => !!f);
   if (!active.length) return { cycles: [], issues: [] };
-  const [mine, groups] = await Promise.all([
-    myId(),
+  const [me, groups] = await Promise.all([
+    viewerId(),
     Promise.all(active.flatMap(({ team, c }) => ["started", "unstarted", "backlog"].map((state) => listAll({ team, cycle: c.id, state }, 4, CYCLE_FIELDS)))),
   ]);
   const rows = groups.flat();
   const parents = await withParentProjects(rows);
-  const withAssignee = (i: Issue, r: Raw): Issue => ({ ...i, mine: !!r.assigneeId && r.assigneeId === mine, assignee: r.assignee ?? null });
   const byParent = (t: Raw) => rows.filter((r) => r.parentId === t.uuid || r.parentId === t.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   // parentId may be the parent's identifier or UUID; a sub-issue whose parent is in the cycle shows under it.
   const inCycle = new Set(rows.flatMap((r) => [r.id, r.uuid]));
@@ -290,12 +291,25 @@ export async function fetchCycle(teams: string[]): Promise<CycleData> {
     cycles: active.map(({ team, c }) => ({ team, number: c.number, name: c.name ?? null, endsAt: c.endsAt })),
     issues: tops
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .map((t) => {
-        const kids = byParent(t);
-        const issue = withAssignee(toIssue(t, kids, t.parentId ? (parents.get(t.parentId) ?? null) : null), t);
-        return { ...issue, children: issue.children.map((c, n) => withAssignee(c, kids[n]!)) };
-      }),
+      .map((t) => toIssue(t, byParent(t), t.parentId ? (parents.get(t.parentId) ?? null) : null, me)),
   };
+}
+
+/**
+ * Backlog-status issues in each source, filtered by scope. Sub-issues are only the ones in the backlog too: the MCP
+ * has no "children of" for a batch of parents.
+ */
+export async function fetchBacklog(scope: BacklogScope, sources: IssueSource[]): Promise<Issue[]> {
+  const assignee = scope === "mine" ? { assignee: "me" } : scope === "unassigned" ? { assignee: "null" } : {};
+  const [me, ...groups] = await Promise.all([
+    viewerId(),
+    ...sources.map((s) => listAll({ team: s.team, ...(s.project && { project: s.project }), state: "backlog", ...assignee }, 4, [...FIELDS, "assignee", "assigneeId"])),
+  ]);
+  const rows = [...new Map((groups as Raw[][]).flat().map((r) => [r.uuid, r])).values()];
+  const tops = rows.filter((r) => !r.parentId);
+  return tops.map((t) =>
+    toIssue(t, rows.filter((r) => r.parentId === t.uuid || r.parentId === t.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt)), null, me as string),
+  );
 }
 
 export async function assignToMe(issue: Issue) {
@@ -495,9 +509,11 @@ export async function fetchSetupData(): Promise<SetupData> {
     ),
   );
   const live = projects.filter((p) => p.status?.type !== "completed" && p.status?.type !== "canceled");
-  // No cycles flag here: a current cycle stands in for it. Asked only for teams with my issues, a call per team.
+  // No cycles flag here: any cycle, current or upcoming, stands in for it (like the API's cyclesEnabled, so a team
+  // that just turned cycles on is tagged before its first one starts). Asked only for teams with my issues, a call per team.
+  const anyCycle = (team: string) => call<unknown[] | { cycles?: unknown[] }>("list_cycles", { teamId: team }).then((r) => (Array.isArray(r) ? r : (r.cycles ?? [])).length > 0);
   const cycleTeams = new Set(
-    (await Promise.all([...new Set(issues.map((x) => x.i.team))].map((k) => currentCycle(k).then((c) => (c ? k : undefined), () => undefined)))).filter((k) => !!k),
+    (await Promise.all([...new Set(issues.map((x) => x.i.team))].map((k) => anyCycle(k).then((on) => (on ? k : undefined), () => undefined)))).filter((k) => !!k),
   );
   return {
     issues: issues.map((x) => x.i),

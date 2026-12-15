@@ -2,6 +2,7 @@ import { Box, Text } from "ink";
 import { AGENTS, claudeBin, type Config, EXPERIMENTAL_AGENT_NOTE, findBin, type PrTarget, type ProjectConfig, resolveClaude } from "../config.ts";
 import { type Draft } from "./CaptureModal.tsx";
 import { Field } from "./InitView.tsx";
+import { BACKLOG_SCOPES } from "../linear.ts";
 import { accent, selectedBg } from "./theme.tsx";
 
 export const PR_TARGETS: { id: PrTarget; label: string }[] = [
@@ -22,7 +23,7 @@ const PR_HELP: Record<PrTarget, string> = {
 };
 
 export type SettingRow = {
-  id: "agent" | "claude" | "pr" | "review" | "conflicts" | "zoom" | "scope" | "demo";
+  id: "agent" | "claude" | "pr" | "review" | "conflicts" | "zoom" | "scope" | "backlog" | "demo";
   label: string;
   options: string[];
   /** Index into options; -1 when the config holds a value no option matches (a custom agentCommand). */
@@ -87,12 +88,22 @@ export function settingsRows(config: Config): SettingRow[] {
     },
     {
       id: "scope",
-      label: "Issues start on",
+      label: "Issues scope",
       options: ["Mine", "Cycle"],
       selected: config.issuesScope === "cycle" ? 1 : 0,
       help: [
         { text: "Mine: issues assigned to you. Cycle: your teams' current cycle, everyone's issues, unassigned first" },
         { text: "v in Issues switches for this session. Teams without cycles stay on Mine", color: "gray" },
+      ],
+    },
+    {
+      id: "backlog",
+      label: "Backlog scope",
+      options: BACKLOG_SCOPES.map((s) => s.label),
+      selected: BACKLOG_SCOPES.findIndex((s) => s.id === config.backlogScope),
+      help: [
+        { text: "Whose backlog issues Backlog starts on: assigned to you, unassigned, or everyone's in your configured teams and projects" },
+        { text: "v in Backlog switches it for the session. enter or b on an issue that isn't yours assigns it to you first", color: "gray" },
       ],
     },
     { id: "demo", label: "Demo mode", options: ["Off", "On"], selected: config.demoMode ? 1 : 0, help: demoHelp },

@@ -1,4 +1,5 @@
 import { LinearClient } from "@linear/sdk";
+import type { BacklogScope } from "./config.ts";
 import * as mcp from "./linear-mcp.ts";
 
 export type Issue = {
@@ -24,11 +25,29 @@ export type Issue = {
   prUrls: string[];
   /** Sub-issues in Linear's order; empty on sub-issues themselves. */
   children: Issue[];
-  /** Assigned to me. In Mine scope only sub-issues can be someone else's; in Cycle scope any issue can. */
+  /** Assigned to me. Only sub-issues, Backlog issues outside the "mine" scope and cycle issues can be someone else's. */
   mine: boolean;
-  /** Assignee's name, null when unassigned. Only set where other people's issues are fetched (sub-issues, the cycle). */
+  /** Assignee's name, null when unassigned. Only set by the Backlog and cycle fetches. */
   assignee?: string | null;
 };
+
+export type { BacklogScope };
+export const BACKLOG_SCOPES: { id: BacklogScope; label: string }[] = [
+  { id: "mine", label: "Mine" },
+  { id: "unassigned", label: "Unassigned" },
+  { id: "all", label: "All" },
+];
+
+/** A configured team, or one project in it. */
+export type IssueSource = { team: string; project?: string };
+
+/** One source per team when a project entry covers the whole team; a team-wide entry covers its projects. */
+export function backlogSources(projects: IssueSource[]): IssueSource[] {
+  const wholeTeams = new Set(projects.filter((p) => !p.project).map((p) => p.team));
+  const keyOf = (s: IssueSource) => `${s.team}\0${s.project ?? ""}`;
+  const out = projects.filter((p) => !p.project || !wholeTeams.has(p.team)).map((p) => ({ team: p.team, project: p.project }));
+  return [...new Map(out.map((s) => [keyOf(s), s])).values()];
+}
 
 let client: LinearClient | undefined;
 function linear() {
@@ -60,7 +79,7 @@ const ISSUES_QUERY = /* GraphQL */ `
     ) {
       nodes {
         ...AltoIssueFields
-        children { nodes { ...AltoIssueFields subIssueSortOrder assignee { isMe name } } }
+        children { nodes { ...AltoIssueFields subIssueSortOrder assignee { isMe } } }
       }
     }
   }
@@ -86,7 +105,7 @@ type RawIssue = {
   labels: { nodes: { name: string }[] };
   attachments: { nodes: { sourceType: string | null; url: string; createdAt: string }[] };
   children?: { nodes: (RawIssue & { subIssueSortOrder: number | null })[] };
-  /** Queried on sub-issues and cycle issues; top-level issues are filtered to mine. */
+  /** Queried on sub-issues, Backlog and cycle issues; other top-level issues are filtered to mine. `name` only on Backlog and cycle. */
   assignee?: { isMe: boolean; name?: string } | null;
 };
 
@@ -119,7 +138,7 @@ function toIssue(n: RawIssue, parentProject: string | null = null): Issue {
       .map((a) => a.url),
     children,
     mine: n.assignee === undefined || !!n.assignee?.isMe,
-    ...(n.assignee !== undefined && { assignee: n.assignee?.name ?? null }),
+    ...(n.assignee?.name !== undefined || n.assignee === null ? { assignee: n.assignee?.name ?? null } : {}),
   };
 }
 
@@ -188,17 +207,55 @@ export async function fetchCycle(teams: string[]): Promise<CycleData> {
   };
 }
 
-let viewer: Promise<string> | undefined;
-const viewerId = () =>
-  (viewer ??= linear().viewer.then(
-    (v) => v.id,
-    (e) => ((viewer = undefined), Promise.reject(e)),
-  ));
+// Its own query, not the shared fetch: a team's whole backlog can pass that fetch's 250 cap.
+const BACKLOG_QUERY = /* GraphQL */ `
+  query AltoBacklog($filter: IssueFilter!, $after: String) {
+    issues(first: 100, after: $after, orderBy: updatedAt, filter: $filter) {
+      nodes {
+        ...AltoIssueFields
+        assignee { isMe name }
+        children { nodes { ...AltoIssueFields subIssueSortOrder assignee { isMe name } } }
+      }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+  ${ISSUE_FIELDS}
+`;
 
-/** Assigns the issue to me (taking it from the cycle). */
+/** Pages per source; 100 issues each. */
+const BACKLOG_MAX_PAGES = 10;
+
+/** Top-level Backlog-status issues in each source, filtered by scope. Each source pages on its own. */
+export async function fetchBacklog(scope: BacklogScope, sources: IssueSource[]): Promise<Issue[]> {
+  if (viaMcp()) return mcp.fetchBacklog(scope, sources);
+  const assignee = scope === "mine" ? { assignee: { isMe: { eq: true } } } : scope === "unassigned" ? { assignee: { null: true } } : {};
+  type Raw = { issues: { nodes: RawIssue[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } };
+  const one = async (s: IssueSource) => {
+    const filter = {
+      team: { key: { eq: s.team } },
+      ...(s.project && { project: { name: { eq: s.project } } }),
+      state: { type: { eq: "backlog" } },
+      parent: { null: true },
+      ...assignee,
+    };
+    const out: RawIssue[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < BACKLOG_MAX_PAGES; page++) {
+      const res: { data?: Raw } = await linear().client.rawRequest<Raw, { filter: object; after: string | null }>(BACKLOG_QUERY, { filter, after });
+      out.push(...res.data!.issues.nodes);
+      if (!res.data!.issues.pageInfo.hasNextPage) break;
+      after = res.data!.issues.pageInfo.endCursor;
+    }
+    return out;
+  };
+  const nodes = (await Promise.all(sources.map(one))).flat();
+  return [...new Map(nodes.map((n) => [n.id, toIssue(n)])).values()];
+}
+
+/** Assigns the issue to me, before launching one that isn't mine. */
 export async function assignToMe(issue: Issue) {
   if (viaMcp()) return mcp.assignToMe(issue);
-  await linear().updateIssue(issue.id, { assigneeId: await viewerId() });
+  await linear().updateIssue(issue.id, { assigneeId: (await teamMeta()).viewerId });
 }
 
 /** One issue by ID, any state or assignee, without sub-issues (`alto launch`, `alto resume`). */

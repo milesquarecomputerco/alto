@@ -52,6 +52,8 @@ export const AGENTS = [
 /** Shown when an experimental agent is picked. */
 export const EXPERIMENTAL_AGENT_NOTE = "Experimental: no pane status, resume, C or Stats";
 
+/** Whose issues Backlog lists: assigned to me, unassigned, or everyone's. */
+export type BacklogScope = "mine" | "unassigned" | "all";
 /** Whose issues the Issues tab starts on: mine, or my teams' current cycle (every assignee). `v` switches for the session. */
 export type IssuesScope = "mine" | "cycle";
 
@@ -91,6 +93,8 @@ export type Config = {
   groupIcons: boolean;
   /** Issues and Backlog start with sub-issues only: each parent swapped for its open sub-issues assigned to me (`F` flips it) */
   subIssuesOnly: boolean;
+  /** Backlog starts on this scope: "mine", "unassigned" or "all" of each configured team/project's backlog (`v` changes it for the session) */
+  backlogScope: BacklogScope;
   /** Issues starts on "mine" or "cycle" (the configured teams' current cycle, every assignee); `v` switches for the session. Teams without cycles stay on mine */
   issuesScope: IssuesScope;
   /** Remove a finished issue's worktree and local branch once its work is merged and nothing is open in it */
@@ -137,6 +141,7 @@ const DEFAULT_CONFIG: Config = {
   autoCloseDone: true,
   groupIcons: true,
   subIssuesOnly: false,
+  backlogScope: "mine",
   issuesScope: "mine",
   cleanWorktrees: true,
   staleWorktreeDays: 7,
