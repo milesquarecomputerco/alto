@@ -21,7 +21,8 @@ const PROMPT = (note: string, guidelines: string, config: Config, project: strin
     // Optional extras from config, after the workflow.
     guidelines: guidelines && `\n<guidelines>\n${guidelines}\n</guidelines>\n`,
     candidates: candidates || "(none found)",
-    projects: config.projects.map((p) => `- ${p.team}${p.project ? ` / ${p.project}` : ""} → ${p.session}`).join("\n"),
+    // A team entry takes issues with no project (SIDE-381), so the model can file there without inventing one.
+    projects: config.projects.map((p) => `- ${p.team}${p.project ? ` / ${p.project}` : " (whole team; project may be null)"} → ${p.session}`).join("\n"),
     focus: project
       ? `I was looking at "${project}" when I wrote the note; use it unless the note is clearly about something else.`
       : "No project selected; infer team/project from the note.",

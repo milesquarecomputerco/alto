@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { execa } from "execa";
 import { homedir } from "node:os";
 import { AGENTS, claudeBin, CONFIG_PATH, type Config, configuredProjects, findBin, projectFor, resolveClaude, saveConfig } from "../config.ts";
-import { browseAll, cloneRepo, cloneTarget, completePath, fetchSetupData, findPlaces, isFolder, isRepo, type Pick, pickKey, pickLabel, recommend, suggestRepo, toProject } from "../init.ts";
+import { browseAll, cloneRepo, cloneTarget, completePath, fetchSetupData, findPlaces, isFolder, isRepo, groupByTeam, type Pick, pickKey, pickLabel, recommend, suggestRepo, teamTotals, toProject } from "../init.ts";
 import { type AddProject, AddProjectModal, cloneableRepo } from "./AddProjectModal.tsx";
 import { fetchDoneSince, fetchIssueDetail, fetchIssues, fetchProjects, fetchTeamStates, isFinished, type Issue, type IssueState, linearReviewUrl, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
 import { agentsByIssue } from "../agents.ts";
@@ -468,6 +468,13 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
     [config, say, refreshIssues, refreshTree],
   );
   const projectOf = useCallback((i: Issue) => projectFor(config, i.team, i.project)?.session ?? i.project ?? i.team, [config]);
+  // The issue's Linear project when a whole-team entry holds it, which its session name alone would hide (SIDE-381).
+  const teamProjectOf = useCallback((i: Issue) => {
+    const p = projectFor(config, i.team, i.project);
+    return p && !p.project ? i.project : null;
+  }, [config]);
+  // Session, then the Linear project inside a team scope: "Platform · Billing".
+  const scopeOf = useCallback((i: Issue) => [projectOf(i), teamProjectOf(i)].filter(Boolean).join(" · "), [projectOf, teamProjectOf]);
   // The views below see demo projects alone in demo mode, and everything but them otherwise. Background work keeps using `issues`.
   const shownProject = useMemo(() => {
     const demos = new Set(config.projects.filter((p) => p.demo).map((p) => p.session));
@@ -509,9 +516,9 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
   const visibleIssues = useMemo(() => {
     const f = filter.toLowerCase();
     return tabIssues.filter(
-      (i) => (!project || projectOf(i) === project) && (!f || [i, ...i.children].some((x) => `${x.identifier} ${x.title} ${projectOf(i)}`.toLowerCase().includes(f))),
+      (i) => (!project || projectOf(i) === project) && (!f || [i, ...i.children].some((x) => `${x.identifier} ${x.title} ${scopeOf(i)}`.toLowerCase().includes(f))),
     );
-  }, [tabIssues, filter, project, projectOf]);
+  }, [tabIssues, filter, project, projectOf, scopeOf]);
   const iRows = useMemo(
     () => [
       ...(tab === "backlog" ? backlogRows : issueRows)(visibleIssues.filter((i) => !paused.has(i.identifier)), expanded),
@@ -1045,16 +1052,21 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
       const configured = configuredProjects();
       const have = new Set(configured.map(pickKey));
       const recs = recommend(data);
-      const rows = [...recs, ...browseAll(data, recs)].filter((p, i, a) => !have.has(pickKey(p)) && a.findIndex((o) => pickKey(o) === pickKey(p)) === i);
+      const rows = [...groupByTeam(recs), ...browseAll(data, recs)].filter((p, i, a) => !have.has(pickKey(p)) && a.findIndex((o) => pickKey(o) === pickKey(p)) === i);
       if (!rows.length) throw new Error("Every team and project is already in alto");
-      // A team row reads "other issues" when the team has project rows, here or already configured.
-      const projectTeams = new Set([...rows, ...configured].filter((p) => p.project).map((p) => p.team));
-      return rows.map((p) => ({
-        key: pickKey(p),
-        label: pickLabel(p, projectTeams),
-        detail: p.open || p.done ? `${p.open} open${p.done ? ` · ${p.done} done in 30d` : ""}` : p.teamName,
-        run: () => void confirmRepo(p, pickLabel(p, projectTeams)),
-      }));
+      // A team row reads "rest of team" when one of its projects is already configured, "whole team" otherwise.
+      const projectTeams = new Set(configured.filter((p) => p.project).map((p) => p.team));
+      const totals = teamTotals(recs, have);
+      return rows.map((p) => {
+        // A team row counts what it would take: its team's issues outside configured projects.
+        const n = p.project ? p : (totals.get(p.team) ?? p);
+        return {
+          key: pickKey(p),
+          label: pickLabel(p, projectTeams),
+          detail: n.open || n.done ? `${n.open} open${n.done ? ` · ${n.done} done in 30d` : ""}` : p.teamName,
+          run: () => void confirmRepo(p, pickLabel(p, projectTeams)),
+        };
+      });
     });
 
   /** Step 2: find the pick's folder (its PRs' clone, else a repo or plain folder named like it), then confirm it and the session. */
@@ -1688,7 +1700,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
         ) : tab === "today" ? (
           <TodayView rows={dRows} cursor={todayCursor} height={listHeight} width={width} agents={agents} projectOf={projectOf} />
         ) : tab !== "sessions" ? (
-          <IssuesList rows={iRows} cursor={issueCursor} height={listHeight} width={listWidth} agents={agents} projectOf={projectOf} showProject={!project} expanded={expanded} icons={config.groupIcons} marked={marked} compact={compact} />
+          <IssuesList rows={iRows} cursor={issueCursor} height={listHeight} width={listWidth} agents={agents} projectOf={project ? (i) => teamProjectOf(i) ?? "" : scopeOf} showProject={!project || visibleIssues.some((i) => teamProjectOf(i))} expanded={expanded} icons={config.groupIcons} marked={marked} compact={compact} />
         ) : (
           <SessionsTree rows={tRows} cursor={treeCursor} height={listHeight} width={listWidth} showSession={!sessionFilter} issueOf={issueOf} devOf={devServers.length ? devOf : undefined} icons={config.groupIcons} compact={compact} />
         )}
@@ -1705,7 +1717,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
           (() => {
             const row = dRows[todayCursor];
             if (row?.kind === "issue")
-              return <IssueFooter issue={row.issue} agent={agents.get(row.issue.identifier)} project={projectOf(row.issue)} />;
+              return <IssueFooter issue={row.issue} agent={agents.get(row.issue.identifier)} project={scopeOf(row.issue)} />;
             if (row?.kind === "pr")
               return (
                 <Box flexDirection="column">
@@ -1720,7 +1732,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
             return <Text dimColor>Nothing selected</Text>;
           })()
         ) : tab !== "sessions" ? (
-          <IssueFooter issue={selectedIssue} agent={selectedIssue && agents.get(selectedIssue.identifier)} project={selectedIssue && projectOf(selectedIssue)} compact={compact} />
+          <IssueFooter issue={selectedIssue} agent={selectedIssue && agents.get(selectedIssue.identifier)} project={selectedIssue && scopeOf(selectedIssue)} compact={compact} />
         ) : treeRow?.kind === "paused" ? (
           <IssueFooter issue={treeRow.issue} project={treeRow.project} compact={compact} />
         ) : treeRow?.kind === "worktree" ? (

@@ -27,11 +27,12 @@ export type Pick = {
 
 export const pickKey = (p: { team: string; project?: string | null }) => `${p.team}/${p.project ?? ""}`;
 /**
- * A team row covers the team's issues outside any picked project: "all issues" when the team has no project rows
- * (it doesn't use projects), "other issues" when it does. `projectTeams`: teams with a project row in view.
+ * A team row covers every issue in the team, with or without a project, except those in a project picked on its own
+ * row (SIDE-381): "whole team" when none of its projects is picked, "rest of team" when one is.
+ * `projectTeams`: teams with a project picked or configured.
  */
 export const pickLabel = (p: { team: string; project?: string | null }, projectTeams?: Set<string>) =>
-  p.project ? `${p.team} / ${p.project}` : `${p.team} (${projectTeams?.has(p.team) ? "other" : "all"} issues)`;
+  p.project ? `${p.team} / ${p.project}` : `${p.team} (${projectTeams?.has(p.team) ? "rest of team" : "whole team"})`;
 
 /** An assigned issue, reduced to what ranking needs. */
 export type SetupIssue = { team: string; teamName: string; project: string | null; open: boolean; started: boolean; doneRecently: boolean; repos: string[] };
@@ -116,6 +117,31 @@ export function recommend(data: SetupData): Pick[] {
     .map(({ counts, ...r }) => ({ ...r, repos: [...counts].sort((a, b) => b[1] - a[1]).map(([repo]) => repo) }))
     .sort((a, b) => b.open + b.done - (a.open + a.done) || b.open - a.open || pickLabel(a).localeCompare(pickLabel(b)));
 }
+
+/**
+ * Each team's row, then its projects, teams in the order they first appear (SIDE-381). A team with only project rows
+ * gets a team row, so working by team is always on offer. That row counts no issues of its own (it isn't preselected),
+ * but takes its projects' repos, so the repo step can suggest one.
+ */
+export function groupByTeam(rows: Pick[]): Pick[] {
+  const teams = new Map<string, Pick[]>();
+  for (const r of rows) teams.set(r.team, [...(teams.get(r.team) ?? []), r]);
+  return [...teams.values()].flatMap((list) => {
+    const team = list.find((r) => !r.project) ?? { ...list[0]!, project: null, open: 0, done: 0, started: 0, repos: [...new Set(list.flatMap((r) => r.repos))] };
+    return [team, ...list.filter((r) => r.project)];
+  });
+}
+
+/** Open and done counts for a team row: what it would take, so every issue in the team except those in `taken` projects. */
+export const teamTotals = (recs: Pick[], taken: Set<string>) => {
+  const totals = new Map<string, { open: number; done: number }>();
+  for (const r of recs) {
+    if (r.project && taken.has(pickKey(r))) continue;
+    const t = totals.get(r.team) ?? { open: 0, done: 0 };
+    totals.set(r.team, { open: t.open + r.open, done: t.done + r.done });
+  }
+  return totals;
+};
 
 /** Every team and project I can see, for `tab`: each team's row, then its projects. Counts come from the recommendations. */
 export function browseAll(data: SetupData, recs: Pick[]): Pick[] {
