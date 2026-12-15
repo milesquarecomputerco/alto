@@ -22,7 +22,7 @@ const PR_HELP: Record<PrTarget, string> = {
 };
 
 export type SettingRow = {
-  id: "agent" | "claude" | "pr" | "review" | "conflicts" | "zoom" | "demo";
+  id: "agent" | "claude" | "pr" | "review" | "conflicts" | "zoom" | "scope" | "demo";
   label: string;
   options: string[];
   /** Index into options; -1 when the config holds a value no option matches (a custom agentCommand). */
@@ -84,6 +84,16 @@ export function settingsRows(config: Config): SettingRow[] {
       options: BROWSER_SPLITS.map((s) => s.label),
       selected: config.zoomBrowser ? 1 : 0,
       help: [{ text: "How the PR (with Terminal browser), cmd+shift+b's preview and auto-opened reviews (unless you're in that tab) open. cmd+shift+option+r opens the PR the other way" }],
+    },
+    {
+      id: "scope",
+      label: "Issues start on",
+      options: ["Mine", "Cycle"],
+      selected: config.issuesScope === "cycle" ? 1 : 0,
+      help: [
+        { text: "Mine: issues assigned to you. Cycle: your teams' current cycle, everyone's issues, unassigned first" },
+        { text: "v in Issues switches for this session. Teams without cycles stay on Mine", color: "gray" },
+      ],
     },
     { id: "demo", label: "Demo mode", options: ["Off", "On"], selected: config.demoMode ? 1 : 0, help: demoHelp },
   ];

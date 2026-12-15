@@ -15,16 +15,19 @@ type Props<T extends string> = {
   hint: string;
   /** Narrow terminal: one line with the current tab, its chip and `right`; the rest is under ?. */
   compact?: boolean;
+  /** Compact only: the scope shown (e.g. "Cycle 12, 4d left"); the full header has it in `chipsRight`. */
+  issuesScope?: string;
 };
 
 /** Numbered tabs, a rule, then a sub-row of project chips and a dim hint line. */
-export function Header<T extends string>({ tabs, tab, width, right, chips, chip, chipsRight, hint, compact }: Props<T>) {
+export function Header<T extends string>({ tabs, tab, width, right, chips, chip, chipsRight, hint, compact, issuesScope }: Props<T>) {
   if (compact) {
     const i = tabs.findIndex((t) => t.id === tab);
     return (
       <Box>
         <Text color={accent} bold wrap="truncate-end">
           <Text dimColor>{i + 1}</Text> {tabs[i]?.label}
+          {issuesScope ? <Text color="gray" bold={false}> · {issuesScope}</Text> : null}
           {chips && chip ? <Text color="gray" bold={false}> · {chip}</Text> : null}
         </Text>
         <Box flexGrow={1} />

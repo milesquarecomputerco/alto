@@ -108,6 +108,7 @@ The ones you'll use most. `?` in alto lists them all.
 | `x` | Mark an issue; with any marked, `enter` / `S` / `b` launch them all (`esc` clears) | Close tab or pane, or remove a stale worktree (asks first) |
 | `space` / `e` | Show or hide sub-issues | |
 | `F` | Sub-issues only: list your open sub-issues in place of their parents | |
+| `v` | Mine or Cycle: your teams' current cycle, everyone's issues, unassigned first. There `enter` / `b` / marks assign the issue to you before launching (asks when it's someone else's). Teams without cycles never see it | |
 | `O` | Open the issue's PR (newest), on GitHub or Linear per Settings | |
 | `P` | Move the issue to any active project (or none). Its team's projects are listed first | |
 | `s` | Change the issue's status (any of its team's, Backlog to Canceled) | Group by agent status → Linear status → session |
@@ -475,6 +476,7 @@ The first run writes `~/.config/alto/config.json` with an empty `projects` list,
 
 - **`"groupIcons": false`** drops the icon before each title in status groups (Issues, and Sessions grouped by agent or Linear status), for a more minimal view
 - **`"captureAutoStart": true`** makes quick capture start work on new issues by default (`tab` still flips it per note). Sub-issues it files aren't started; their parent's agent covers them
+- **`"issuesScope": "cycle"`** starts Issues on your teams' current cycle instead of your own issues (`v` switches for the session). Also in Settings
 - **`"subIssuesOnly": true`** starts Issues and Backlog with sub-issues only (`F` flips it). Each parent is swapped for its open sub-issues assigned to you, flat under their own status; a parent with none, or a paused one, stays as it is
 - **`"editor": "cursor"`** sets what `cmd+shift+e` opens a worktree with (Finder if unset)
 
