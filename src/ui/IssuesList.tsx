@@ -104,7 +104,9 @@ export function IssuesList({ rows, cursor, height, width, agents, projectOf, sho
   // Sized from all rows, not just the visible window, so the column doesn't shift while scrolling.
   // Includes sub-issues so expanding one doesn't shift the columns; IDs like LIN-92868 overflow a fixed 8.
   const idW = fitWidth(rows.flatMap((r) => (r.kind === "issue" ? [r.issue.identifier, ...r.issue.children.map((c) => c.identifier)] : [])), 8, 12);
-  const projectW = showProject ? fitWidth(rows.flatMap((r) => (r.kind === "issue" && !r.parent ? [projectOf(r.issue)] : [])), 8, 22) : 0;
+  // Wider when a team scope adds the Linear project ("Platform · Billing"); the title still gets at least 20.
+  const projects = showProject ? rows.flatMap((r) => (r.kind === "issue" && !r.parent ? [projectOf(r.issue)] : [])) : [];
+  const projectW = showProject ? fitWidth(projects, 8, projects.some((p) => p.includes(" · ")) ? 32 : 22) : 0;
   // Capped so metadata sits next to the title; only the date hugs the right edge.
   const titleW = Math.min(64, Math.max(20, width - 2 - EXPANDER_W - idW - projectW - META_W - BADGE_W - DATE_W - 1));
   // Gutter, ID, title, then the agent icon pinned to the right edge.

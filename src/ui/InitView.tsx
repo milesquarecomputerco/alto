@@ -312,8 +312,8 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
     return [...recs, ...extra, ...created.filter((p) => !shown.has(pickKey(p)))];
   }, [recs, existing, data, created]);
   const q = filter.toLowerCase();
-  // Team rows read "(other issues)" when the team also has project rows here, "(all issues)" when it doesn't.
-  const listTeams = new Set((browse ? all : recRows).filter((p) => p.project).map((p) => p.team));
+  // Team rows read "(rest of team)" once one of the team's projects is picked, "(whole team)" until then.
+  const listTeams = new Set([...all, ...recRows].filter((p) => p.project && selected.has(pickKey(p))).map((p) => p.team));
   const entryTeams = new Set(entries.filter((e) => e.pick.project).map((e) => e.pick.team));
   const list = (browse ? all : recRows).filter((p) => !q || `${pickLabel(p, listTeams)} ${p.teamName}`.toLowerCase().includes(q));
   // A refresh can shorten the list under the cursor.

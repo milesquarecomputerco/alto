@@ -27,11 +27,12 @@ export type Pick = {
 
 export const pickKey = (p: { team: string; project?: string | null }) => `${p.team}/${p.project ?? ""}`;
 /**
- * A team row covers the team's issues outside any picked project: "all issues" when the team has no project rows
- * (it doesn't use projects), "other issues" when it does. `projectTeams`: teams with a project row in view.
+ * A team row covers every issue in the team, with or without a project, except those in a project picked on its own
+ * row (SIDE-381): "whole team" when none of its projects is picked, "rest of team" when one is.
+ * `projectTeams`: teams with a project picked or configured.
  */
 export const pickLabel = (p: { team: string; project?: string | null }, projectTeams?: Set<string>) =>
-  p.project ? `${p.team} / ${p.project}` : `${p.team} (${projectTeams?.has(p.team) ? "other" : "all"} issues)`;
+  p.project ? `${p.team} / ${p.project}` : `${p.team} (${projectTeams?.has(p.team) ? "rest of team" : "whole team"})`;
 
 /** An assigned issue, reduced to what ranking needs. */
 export type SetupIssue = { team: string; teamName: string; project: string | null; open: boolean; started: boolean; doneRecently: boolean; repos: string[] };

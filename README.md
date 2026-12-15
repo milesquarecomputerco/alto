@@ -33,7 +33,7 @@ alto         # inside a Rex tab
 
 1. **Checks the requirements.** Stops on a missing one and offers its fix command; `s` skips `gh` for now. Claude Code installed somewhere else or behind a wrapper: `p` sets its path
 2. **Connects Linear** with an API key or a browser sign-in. No Linear yet? It opens the sign-up, then signs in
-3. **Picks teams and projects**, recommended from your assigned issues. `tab` browses all, `/` searches, `n` creates a project. With nothing to recommend, it offers a project per repo or folder you've worked in lately, its folder already set
+3. **Picks teams and projects**, recommended from your assigned issues. A team row takes the whole team, issues without a project included. `tab` browses all, `/` searches, `n` creates a project. With nothing to recommend, it offers a project per repo or folder you've worked in lately, its folder already set
 4. **Finds each project's repo**, trying in order:
    - the folder holding the clones its PRs came from, when they're 2+ repos (`~/code/acme` for `api` and `web`)
    - the clone its PRs came from, under `~/Projects`, `~/code`, `~/src`, `~/dev`, `~/Developer`, `~/Documents/GitHub`, `~/GitHub`, `~/repos`, `~/workspace`, the folder you run it from, or anywhere Spotlight finds it
@@ -450,6 +450,8 @@ The first run writes `~/.config/alto/config.json` with an empty `projects` list,
   "guidelines": ["~/notes/linear-style.md"]
 }
 ```
+
+**Teams or projects.** An entry is a whole Linear team (no `project`) or one project in it, and the two mix. A team entry holds every issue in the team, with a project or without, except those in a project that has its own entry. So if you work by team, add the team. If one of its projects has its own repo, add that project too. In `alto init` and **Add a project**, team rows read **whole team**, or **rest of team** once one of its projects is picked. Inside a team, Issues shows each issue's Linear project after the session name (`Platform · Billing`).
 
 <details>
 <summary>Validation, workflow rules and every other key</summary>
