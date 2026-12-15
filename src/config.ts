@@ -52,6 +52,9 @@ export const AGENTS = [
 /** Shown when an experimental agent is picked. */
 export const EXPERIMENTAL_AGENT_NOTE = "Experimental: no pane status, resume, C or Stats";
 
+/** Whose issues Backlog lists: assigned to me, unassigned, or everyone's. */
+export type BacklogScope = "mine" | "unassigned" | "all";
+
 /** Where `f` files feedback about alto: always this team and project, whatever the note says. */
 export type FeedbackConfig = {
   /** Linear team key, e.g. "SIDE" */
@@ -88,6 +91,8 @@ export type Config = {
   groupIcons: boolean;
   /** Issues and Backlog start with sub-issues only: each parent swapped for its open sub-issues assigned to me (`F` flips it) */
   subIssuesOnly: boolean;
+  /** Backlog starts on this scope: "mine", "unassigned" or "all" of each configured team/project's backlog (`v` changes it for the session) */
+  backlogScope: BacklogScope;
   /** Remove a finished issue's worktree and local branch once its work is merged and nothing is open in it */
   cleanWorktrees: boolean;
   /** Days a worktree with no issue (made by `claude -w`, an agent, by hand) sits idle before it's removed (no commits ahead) or listed as stale */
@@ -132,6 +137,7 @@ const DEFAULT_CONFIG: Config = {
   autoCloseDone: true,
   groupIcons: true,
   subIssuesOnly: false,
+  backlogScope: "mine",
   cleanWorktrees: true,
   staleWorktreeDays: 7,
   captureModel: "haiku",

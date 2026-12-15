@@ -70,6 +70,8 @@ type Props = {
   agents: Map<string, AgentInfo>;
   projectOf: (i: Issue) => string;
   showProject: boolean;
+  /** Backlog's Unassigned and All scopes: a column with each issue's assignee. */
+  showAssignee?: boolean;
   expanded: Set<string>;
   /** Status icon before each group title; off for a more minimal view. */
   icons: boolean;
@@ -89,6 +91,9 @@ const META_W = 22;
 const DATE_W = 6;
 const EXPANDER_W = 2;
 
+/** First name, "me" for mine, "—" when unassigned. */
+const assigneeLabel = (i: Issue) => (i.mine ? "me" : i.assignee ? i.assignee.split(" ")[0]! : "—");
+
 /** Cursor and mark share the 2-char gutter: "›" for the cursor, "●" for a marked issue. */
 function Gutter({ selected, marked }: { selected: boolean; marked: boolean }) {
   return (
@@ -99,7 +104,7 @@ function Gutter({ selected, marked }: { selected: boolean; marked: boolean }) {
   );
 }
 
-export function IssuesList({ rows, cursor, height, width, agents, projectOf, showProject, expanded, icons, marked, compact }: Props) {
+export function IssuesList({ rows, cursor, height, width, agents, projectOf, showProject, showAssignee, expanded, icons, marked, compact }: Props) {
   const { start: offset, end } = visibleRange(rows, cursor, height, (r) => r.kind === "group");
   // Sized from all rows, not just the visible window, so the column doesn't shift while scrolling.
   // Includes sub-issues so expanding one doesn't shift the columns; IDs like LIN-92868 overflow a fixed 8.
@@ -107,8 +112,9 @@ export function IssuesList({ rows, cursor, height, width, agents, projectOf, sho
   // Wider when a team scope adds the Linear project ("Platform · Billing"); the title still gets at least 20.
   const projects = showProject ? rows.flatMap((r) => (r.kind === "issue" && !r.parent ? [projectOf(r.issue)] : [])) : [];
   const projectW = showProject ? fitWidth(projects, 8, projects.some((p) => p.includes(" · ")) ? 32 : 22) : 0;
+  const assigneeW = showAssignee ? fitWidth(rows.flatMap((r) => (r.kind === "issue" ? [r.issue, ...r.issue.children].map(assigneeLabel) : [])), 4, 12) : 0;
   // Capped so metadata sits next to the title; only the date hugs the right edge.
-  const titleW = Math.min(64, Math.max(20, width - 2 - EXPANDER_W - idW - projectW - META_W - BADGE_W - DATE_W - 1));
+  const titleW = Math.min(64, Math.max(20, width - 2 - EXPANDER_W - idW - assigneeW - projectW - META_W - BADGE_W - DATE_W - 1));
   // Gutter, ID, title, then the agent icon pinned to the right edge.
   const compactTitleW = Math.max(8, width - 2 - idW - 2);
   if (!rows.length) return <Text dimColor>  Nothing here</Text>;
@@ -144,6 +150,7 @@ export function IssuesList({ rows, cursor, height, width, agents, projectOf, sho
               <Text bold={selected} dimColor={done && !selected}>
                 {truncate(issue.title, titleW - 3).padEnd(titleW - 2)}
               </Text>
+              {showAssignee && <Text color="gray">{truncate(assigneeLabel(issue), assigneeW - 1).padEnd(assigneeW)}</Text>}
               {showProject && <Text>{" ".repeat(projectW)}</Text>}
               <Text dimColor>{truncate(issue.state.name, META_W - 1).padEnd(META_W)}</Text>
               <Box width={BADGE_W}>
@@ -162,6 +169,7 @@ export function IssuesList({ rows, cursor, height, width, agents, projectOf, sho
             <Text dimColor>{issue.children.length ? (expanded.has(issue.id) ? "▾ " : "▸ ") : "  "}</Text>
             <Text color="gray">{issue.identifier.padEnd(idW)}</Text>
             <Text bold={selected}>{truncate(issue.title, titleW - 1).padEnd(titleW)}</Text>
+            {showAssignee && <Text color="gray">{truncate(assigneeLabel(issue), assigneeW - 1).padEnd(assigneeW)}</Text>}
             {showProject && <Text color="gray">{truncate(projectOf(issue), projectW - 1).padEnd(projectW)}</Text>}
             <Text dimColor>{truncate(meta, META_W - 1).padEnd(META_W)}</Text>
             <Box width={BADGE_W}>
@@ -182,7 +190,9 @@ export function IssueFooter({ issue, agent, project, compact }: { issue?: Issue;
   // Compact rows drop sub-issue progress, PRs and label, so the footer shows them (ahead of the project, which
   // gets truncated first) in place of the branch.
   const meta = [issue.subIssues.total ? `${issue.subIssues.done}/${issue.subIssues.total}` : "", issue.prs ? `${issue.prs} PR${issue.prs > 1 ? "s" : ""}` : "", issue.labels[0] ?? ""];
-  const parts = compact ? [issue.identifier, issue.state.name, ...meta, project] : [issue.identifier, issue.state.name, project, issue.branchName];
+  // Someone else's or unassigned (Backlog's other scopes): say whose.
+  const owner = !issue.mine && issue.assignee !== undefined ? (issue.assignee ?? "Unassigned") : "";
+  const parts = compact ? [issue.identifier, issue.state.name, owner, ...meta, project] : [issue.identifier, issue.state.name, owner, project, issue.branchName];
   // One line each: a wrapped line pushes the screen past the terminal's height.
   return (
     <Box flexDirection="column">

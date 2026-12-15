@@ -2,6 +2,15 @@
   "$ref": "#/definitions/ConfigFile",
   "$schema": "http://json-schema.org/draft-07/schema#",
   "definitions": {
+    "BacklogScope": {
+      "description": "Whose issues Backlog lists: assigned to me, unassigned, or everyone's.",
+      "enum": [
+        "mine",
+        "unassigned",
+        "all"
+      ],
+      "type": "string"
+    },
     "ConfigFile": {
       "additionalProperties": false,
       "description": "config.json as written: every key optional (defaults fill the rest). `npm run schema` generates config.schema.json from it.",
@@ -29,6 +38,10 @@
         "autoOpenReview": {
           "description": "When a launched issue's PR syncs to Linear, open its review page in a terminal-browser split beside the agent, once per PR",
           "type": "boolean"
+        },
+        "backlogScope": {
+          "$ref": "#/definitions/BacklogScope",
+          "description": "Backlog starts on this scope: \"mine\", \"unassigned\" or \"all\" of each configured team/project's backlog (`v` changes it for the session)"
         },
         "briefModel": {
           "description": "Model that writes the Today brief; a stronger writer is worth the wait (it's cached daily)",
