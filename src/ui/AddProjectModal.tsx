@@ -7,7 +7,7 @@ import { accent } from "./theme.tsx";
 
 export type AddProject = {
   pick: Pick;
-  /** As the picker showed it: "SIDE (other issues)" */
+  /** As the picker showed it: "SIDE (rest of team)" */
   label: string;
   repo: Draft;
   session: Draft;
