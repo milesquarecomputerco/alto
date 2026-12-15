@@ -108,7 +108,7 @@ The ones you'll use most. `?` in alto lists them all.
 | `x` | Mark an issue; with any marked, `enter` / `S` / `b` launch them all (`esc` clears) | Close tab or pane, or remove a stale worktree (asks first) |
 | `space` / `e` | Show or hide sub-issues | |
 | `F` | Sub-issues only: list your open sub-issues in place of their parents | |
-| `v` | Mine or Cycle: your teams' current cycle, everyone's issues, unassigned first. There `enter` / `b` / marks assign the issue to you before launching (asks when it's someone else's). Teams without cycles never see it | |
+| `v` | Mine or Cycle: your teams' current cycle, everyone's issues, unassigned first; ones in projects alto doesn't cover list last (`enter` picks a repo). There `enter` / `b` / marks assign the issue to you before launching (asks when it's someone else's). Teams without cycles never see it | |
 | `O` | Open the issue's PR (newest), on GitHub or Linear per Settings | |
 | `P` | Move the issue to any active project (or none). Its team's projects are listed first | |
 | `s` | Change the issue's status (any of its team's, Backlog to Canceled) | Group by agent status → Linear status → session |

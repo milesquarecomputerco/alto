@@ -67,6 +67,8 @@ export const COMPACT_W = 70;
 export const PAUSED_GLYPH: Glyph = { char: "‖", color: "gray" };
 /** Cycle scope's Unassigned group: no status glyph fits it, and one keeps its title in line with the others. */
 export const UNASSIGNED_GLYPH: Glyph = { char: "◇", color: "gray" };
+/** Cycle scope's Not in alto group: issues in projects alto doesn't cover. */
+export const OUTSIDE_GLYPH: Glyph = { char: "⊘", color: "gray" };
 
 /** Section title; `gap` adds a blank line above (skipped at the top of the list). */
 export function GroupHeader({ name, count, glyph, color = "gray", hint, gap }: { name: string; count: number; glyph?: Glyph; color?: string; hint?: string; gap: boolean }) {

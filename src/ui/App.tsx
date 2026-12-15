@@ -540,11 +540,11 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
   const tabIssues = useMemo(
     () =>
       cycleScope
-        ? // Every status, backlog included: it's the cycle's own list. Configured projects only, like Mine.
-          (cycle?.issues ?? []).filter((i) => (projectFor(config, i.team, i.project) || agents.has(i.identifier)) && shownProject(projectOf(i)))
+        ? // The whole cycle, every status and project: ones alto doesn't cover list last (cycleRows). Demo mode still applies.
+          (cycle?.issues ?? []).filter((i) => shownProject(projectOf(i)))
         : // Sub-issues only: each one lands in the tab of its own status, not its parent's.
           (subsOnly ? subIssuesOnly(shownIssues, paused) : shownIssues).filter((i) => (tab === "backlog" ? i.state.type === "backlog" : i.state.type !== "backlog")),
-    [cycleScope, cycle, config, agents, shownProject, projectOf, shownIssues, tab, subsOnly, paused],
+    [cycleScope, cycle, shownProject, projectOf, shownIssues, tab, subsOnly, paused],
   );
   // Chips for projects that have issues in this tab, in config order.
   const projects = useMemo(() => {
@@ -560,10 +560,12 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
   }, [tabIssues, filter, project, projectOf, scopeOf]);
   const iRows = useMemo(
     () => [
-      ...(cycleScope ? cycleRows : tab === "backlog" ? backlogRows : issueRows)(visibleIssues.filter((i) => !paused.has(i.identifier)), expanded),
+      ...(cycleScope
+        ? cycleRows(visibleIssues.filter((i) => !paused.has(i.identifier)), expanded, (i) => !projectFor(config, i.team, i.project) && !agents.has(i.identifier))
+        : (tab === "backlog" ? backlogRows : issueRows)(visibleIssues.filter((i) => !paused.has(i.identifier)), expanded)),
       ...pausedRows(visibleIssues.flatMap((i) => [i, ...i.children]).filter((i) => paused.has(i.identifier)), showPaused, expanded),
     ],
-    [visibleIssues, tab, cycleScope, expanded, paused, showPaused],
+    [visibleIssues, tab, cycleScope, config, agents, expanded, paused, showPaused],
   );
   const stats = useMemo(
     () => (statsData?.range === statsRange ? buildStats(config, statsRange, statsData.input, issues, projectOf) : null),
@@ -896,8 +898,11 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
     );
   };
 
-  /** `agentCommand` launches with that agent instead of the default; ignored when focusing or resuming. */
-  const openIssue = (issue: Issue, mode: LaunchMode, focus = true, agentCommand?: string) => {
+  /**
+   * `agentCommand` launches with that agent instead of the default; ignored when focusing or resuming.
+   * `take`: assign it to me once a repo is picked (a cycle issue outside alto's projects); cancelling the picker leaves it as it was.
+   */
+  const openIssue = (issue: Issue, mode: LaunchMode, focus = true, agentCommand?: string, take = false) => {
     const agent = agents.get(issue.identifier);
     const resuming = resumable(issue);
     // Unpaused only once the launch actually runs (run skips it while another is in flight).
@@ -909,7 +914,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
     }
     // Resuming doesn't move the issue back to In Progress.
     if (resuming) return run(`Resuming ${issue.identifier}`, async () => (unpause(), (await resume(issue, config, mode, focus)).warning));
-    if (!projectForIssue(issue, config)) return pickRepo(issue, mode, focus, agentCommand);
+    if (!projectForIssue(issue, config)) return pickRepo(issue, mode, focus, agentCommand, take);
     return run(`Launching ${issue.identifier}`, async () => {
       unpause();
       const { warning } = await launch(issue, agentCommand ? { ...config, agentCommand } : config, mode, focus);
@@ -933,7 +938,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
    * No config project matches the issue's team/project: pick one of the configured repos to launch it in, once.
    * Resume and conflict fixes find it again from the launch's worktree.
    */
-  const pickRepo = (issue: Issue, mode: LaunchMode, focus: boolean, agentCommand?: string) => {
+  const pickRepo = (issue: Issue, mode: LaunchMode, focus: boolean, agentCommand?: string, take = false) => {
     const scope = `${issue.team}${issue.project ? ` / ${issue.project}` : ""}`;
     const repos = [...new Map(config.projects.map((p) => [`${p.repo}\0${p.session}`, p])).values()];
     if (!repos.length) return say(`No projects configured; run \`alto init\` to add one for ${scope}`, "yellow");
@@ -945,8 +950,10 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
         run: () =>
           void run(`Launching ${issue.identifier} in ${p.session}`, async () => {
             if (paused.has(issue.identifier)) updatePaused([issue.identifier], false);
+            if (take) await assignToMe(issue);
             const { warning } = await launch(issue, agentCommand ? { ...config, agentCommand } : config, mode, focus, undefined, p);
             void refreshIssues();
+            if (take) void refreshCycle();
             return warning;
           }),
       })),
@@ -957,19 +964,19 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
    * `A`: pick the agent before launching, instead of the default. Only for a fresh launch: a running agent is
    * focused and a finished one resumed, as with enter.
    */
-  const pickAgent = (issue: Issue) => {
+  const pickAgent = (issue: Issue, take = false) => {
     if (agents.get(issue.identifier)?.sessionId || resumable(issue)) return openIssue(issue, "tab");
     const installed = (bin: string) => (bin === "claude" ? resolveClaude(claudeBin(config)) : findBin(bin));
     const custom = AGENTS.some((a) => a.command === config.agentCommand)
       ? []
-      : [{ key: "custom", label: config.agentCommand, detail: "default", run: () => openIssue(issue, "tab") }];
+      : [{ key: "custom", label: config.agentCommand, detail: "default", run: () => openIssue(issue, "tab", true, undefined, take) }];
     void openPicker("agents", `launch ${issue.identifier} with`, async () => [
       ...custom,
       ...AGENTS.map((a) => ({
         key: a.bin,
         label: a.label,
         detail: [a.command === config.agentCommand && "default", a.experimental && "experimental", !installed(a.bin) && "not installed"].filter(Boolean).join(" · "),
-        run: () => (installed(a.bin) ? openIssue(issue, "tab", true, a.command) : say(`${a.bin} isn't on your PATH`, "yellow")),
+        run: () => (installed(a.bin) ? openIssue(issue, "tab", true, a.command, take) : say(`${a.bin} isn't on your PATH`, "yellow")),
       })),
     ]);
   };
@@ -998,21 +1005,26 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
    * asks first. Issues with an agent already open are left as they are: `go` just focuses them. Mine scope launches
    * as before, someone else's sub-issue included.
    */
-  const takeThen = (list: Issue[], go: () => void) => {
+  const takeThen = (list: Issue[], go: (later: Issue[]) => void) => {
     const take = cycleScope ? list.filter((i) => !i.mine && !agents.get(i.identifier)?.sessionId) : [];
-    if (!take.length) return go();
-    const ids = take.map((i) => i.identifier).join(", ");
+    if (!take.length) return go([]);
+    // Outside alto's projects: `go` assigns them once a repo is picked (pickRepo), so cancelling leaves them as they were.
+    const now = take.filter((i) => projectForIssue(i, config));
+    const later = take.filter((i) => !projectForIssue(i, config));
+    const ids = now.map((i) => i.identifier).join(", ");
     const assign = () =>
-      void (async () => {
-        say(`Assigning ${ids} to you…`, "cyan");
-        try {
-          await Promise.all(take.map(assignToMe));
-        } catch (e) {
-          return say(`Couldn't assign ${ids}: ${(e as Error).message}`, "red");
-        }
-        go();
-        void refreshCycle();
-      })();
+      now.length
+        ? void (async () => {
+            say(`Assigning ${ids} to you…`, "cyan");
+            try {
+              await Promise.all(now.map(assignToMe));
+            } catch (e) {
+              return say(`Couldn't assign ${ids}: ${(e as Error).message}`, "red");
+            }
+            go(later);
+            void refreshCycle();
+          })()
+        : go(later);
     const others = take.filter((i) => i.assignee);
     if (!others.length) return assign();
     const whose = others.map((i) => `${i.identifier} is ${i.assignee}'s`).join(", ");
@@ -1021,7 +1033,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
   };
 
   /** Opens the issue, taking it first when it's someone else's or unassigned (cycle scope). */
-  const takeAndOpen = (issue: Issue, mode: LaunchMode, focus = true) => takeThen([issue], () => void openIssue(issue, mode, focus));
+  const takeAndOpen = (issue: Issue, mode: LaunchMode, focus = true) => takeThen([issue], (later) => void openIssue(issue, mode, focus, undefined, later.length > 0));
 
   /**
    * Launches every marked issue, one at a time (parallel launches could race to create the same Rex session).
@@ -1031,11 +1043,15 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
     if (busy.current) return say("Wait for the current launch to finish", "yellow");
     // Mine last, so an issue in both keeps its Mine copy, which needs no taking.
     const byId = new Map([...(cycle?.issues ?? []), ...issues].flatMap((i) => [i, ...i.children]).map((i) => [i.identifier, i]));
-    const list = [...marked].flatMap((id) => byId.get(id) ?? []);
-    takeThen(list, () => launchAll(list, mode, background));
+    const all = [...marked].flatMap((id) => byId.get(id) ?? []);
+    // A batch can't stop to pick a repo per issue: ones outside alto's projects are left for enter.
+    const outside = all.filter((i) => !projectForIssue(i, config) && !agents.has(i.identifier)).map((i) => i.identifier);
+    const list = all.filter((i) => !outside.includes(i.identifier));
+    if (!list.length) return say(`Not in alto: ${outside.join(", ")} · enter on each picks a repo`, "yellow");
+    takeThen(list, () => launchAll(list, mode, background, outside));
   };
 
-  const launchAll = (list: Issue[], mode: LaunchMode, background: boolean) => {
+  const launchAll = (list: Issue[], mode: LaunchMode, background: boolean, outside: string[] = []) => {
     setMarked(new Set());
     const running = list.filter((i) => agents.has(i.identifier)).map((i) => i.identifier);
     const todo = list.filter((i) => !agents.has(i.identifier));
@@ -1059,6 +1075,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
       const notes = [
         failed.length && `failed: ${failed.join(", ")}`,
         running.length && `already running: ${running.join(", ")}`,
+        outside.length && `not in alto (enter picks a repo): ${outside.join(", ")}`,
         ...warnings,
       ].filter(Boolean);
       return notes.length ? `Launched ${todo.length - failed.length}/${todo.length} · ${notes.join(" · ")}` : undefined;
@@ -1542,7 +1559,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
       if (key.return) return takeAndOpen(selectedIssue, "tab");
       if (input === "S") return takeAndOpen(selectedIssue, "split");
       if (input === "b") return takeAndOpen(selectedIssue, "tab", false);
-      if (input === "A") return takeThen([selectedIssue], () => void pickAgent(selectedIssue));
+      if (input === "A") return takeThen([selectedIssue], (later) => void pickAgent(selectedIssue, later.length > 0));
       if (input === " " || input === "e") return toggleExpanded();
       if (input === "o") return void execa("open", [selectedIssue.url]);
       if (input === "i") return showDetail(selectedIssue);
@@ -1672,7 +1689,10 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
   const treeRow = tRows[treeCursor];
   const detailLines = detail?.text ? briefLines(detail.text, width - 4) : [];
   // "Mine · v Cycle 12, 4d left": the scope shown, then what v switches to. Only for teams with a cycle running.
-  const cycleName = cycle?.cycles.length ? cycleLabel(cycle.cycles) : "Cycle";
+  // With a project chip picked, only its teams' cycles: "Cycle 40, 2d left", not every team's.
+  const chipTeams = project ? new Set(tabIssues.filter((i) => projectOf(i) === project).map((i) => i.team)) : undefined;
+  const chipCycles = cycle?.cycles.filter((c) => !chipTeams || chipTeams.has(c.team)) ?? [];
+  const cycleName = chipCycles.length ? cycleLabel(chipCycles) : cycle?.cycles.length ? cycleLabel(cycle.cycles) : "Cycle";
   const scopeChip = tab === "issues" && (hasCycle || (issuesScope === "cycle" && !cycle)) ? (cycleScope ? [cycleName, "Mine"] : ["Mine", cycleName]) : undefined;
 
   return (
