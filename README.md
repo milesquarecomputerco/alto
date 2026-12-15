@@ -377,7 +377,7 @@ Tab 7 changes a few options in place, saved to `config.json` right away.
   - Skips paused and finished issues, panes not running Claude, and agents waiting on you (retried on the next poll)
 - **Browser splits:** Beside agent, or Maximized over the tab (`"zoomBrowser": true`; Rex's zoom toggles it back)
   - Applies to the PR with Terminal browser, to `cmd+shift+b`'s preview, and to auto-opened reviews
-- **Backlog scope:** Mine (default), Unassigned or All (`"backlogScope"`): which backlog issues Backlog starts on. `v` switches it for the session; All adds an assignee column
+- **Backlog scope:** Mine (default), Unassigned or All (`"backlogScope"`): which backlog issues Backlog starts on. `v` switches it for the session; Unassigned and All add an assignee column
 - **Demo mode:** off by default (`"demoMode": true`), for recording a walkthrough. See [Demo videos](docs/demo-video.md)
   - On: Issues, Backlog, Sessions, Today, `g` and the `@` picker in quick capture show only projects marked `"demo": true` in `projects`. Today shows the list without the brief
   - Off: those views hide demo projects

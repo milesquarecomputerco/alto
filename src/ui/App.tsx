@@ -1787,7 +1787,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
         ) : tab === "today" ? (
           <TodayView rows={dRows} cursor={todayCursor} height={listHeight} width={width} agents={agents} projectOf={projectOf} />
         ) : tab !== "sessions" ? (
-          <IssuesList rows={iRows} cursor={issueCursor} height={listHeight} width={listWidth} agents={agents} projectOf={projectOf} showProject={!project} showAssignee={tab === "backlog" && backlogScope === "all"} expanded={expanded} icons={config.groupIcons} marked={marked} compact={compact} />
+          <IssuesList rows={iRows} cursor={issueCursor} height={listHeight} width={listWidth} agents={agents} projectOf={projectOf} showProject={!project} showAssignee={tab === "backlog" && backlogScope !== "mine"} expanded={expanded} icons={config.groupIcons} marked={marked} compact={compact} />
         ) : (
           <SessionsTree rows={tRows} cursor={treeCursor} height={listHeight} width={listWidth} showSession={!sessionFilter} issueOf={issueOf} devOf={devServers.length ? devOf : undefined} icons={config.groupIcons} compact={compact} />
         )}

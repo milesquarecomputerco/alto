@@ -70,7 +70,7 @@ type Props = {
   agents: Map<string, AgentInfo>;
   projectOf: (i: Issue) => string;
   showProject: boolean;
-  /** Backlog's "all" scope: a column with each issue's assignee. */
+  /** Backlog's Unassigned and All scopes: a column with each issue's assignee. */
   showAssignee?: boolean;
   expanded: Set<string>;
   /** Status icon before each group title; off for a more minimal view. */
