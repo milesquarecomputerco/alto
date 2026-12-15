@@ -7,8 +7,8 @@ import { execa } from "execa";
 import { type Check, runChecks } from "../checks.ts";
 import { AGENTS, CONFIG_PATH, configuredAgentCommand, configuredClaude, EXPERIMENTAL_AGENT_NOTE, expandHome, findBin, type LinearStyle, loadConfig, type ProjectConfig, projectFor, resolveClaude, saveConfig } from "../config.ts";
 import {
-  ago, browseAll, cloneRepo, cloneTarget, completePath, detectAgents, diskProjectName, diskProjects, fetchSetupData, findPlaces, installRexKeys, isActive, linearConnected, type LocalRepo, type Pick,
-  isFolder, isRepo, kindNote, needsAgentsFile, pathKind, pickKey, pickLabel, preselectAgent, recommend, rexKeysInstalled, saveApiKey, type SetupData, suggestRepo, tildify, toProject,
+  ago, browseAll, cloneRepo, cloneTarget, completePath, detectAgents, diskProjectName, diskProjects, fetchSetupData, findPlaces, installRexKeys, groupByTeam, isActive, linearConnected, type LocalRepo, type Pick,
+  isFolder, isRepo, kindNote, needsAgentsFile, pathKind, pickKey, pickLabel, preselectAgent, recommend, rexKeysInstalled, saveApiKey, type SetupData, suggestRepo, tildify, teamTotals, toProject,
 } from "../init.ts";
 import { createProject, fetchIssues, type Issue } from "../linear.ts";
 import { login } from "../linear-mcp.ts";
@@ -34,7 +34,7 @@ const SIGNUP_URL = "https://linear.app/signup";
 /** The counted steps, with the welcome's one-line note for each. Rex shortcuts only when missing; the first agent only on a first run. */
 const STEPS = {
   connect: ["Connect Linear", "API key or browser sign-in"],
-  pick: ["Choose projects", "suggested from issues assigned to you"],
+  pick: ["Choose teams and projects", "suggested from issues assigned to you"],
   repos: ["Point each at its repo", "found from your PRs and code folders"],
   agent: ["Choose your agent", "Claude Code; others experimental"],
   style: ["Linear workflow", "alto's rules, your own, or none"],
@@ -305,12 +305,14 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
   const teams = useMemo(() => [...(data?.teams ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [data]);
   const workspace = data?.workspace ?? "your workspace";
   // Configured projects, and ones made here, stay on the recommended list even when they have no recent issues.
+  // Grouped by team, each team's row first (SIDE-381).
   const recRows = useMemo(() => {
     const keys = new Set(recs.map(pickKey));
     const extra = existing.filter((p) => !keys.has(pickKey(p))).map((p): Pick => ({ team: p.team, teamName: teamName(p.team), project: p.project ?? null, open: 0, done: 0, started: 0, repos: [] }));
     const shown = new Set([...recs, ...extra].map(pickKey));
-    return [...recs, ...extra, ...created.filter((p) => !shown.has(pickKey(p)))];
+    return groupByTeam([...recs, ...extra, ...created.filter((p) => !shown.has(pickKey(p)))]);
   }, [recs, existing, data, created]);
+  const totals = useMemo(() => teamTotals(recs, selected), [recs, selected]);
   const q = filter.toLowerCase();
   // Team rows read "(rest of team)" once one of the team's projects is picked, "(whole team)" until then.
   const listTeams = new Set([...all, ...recRows].filter((p) => p.project && selected.has(pickKey(p))).map((p) => p.team));
@@ -761,7 +763,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
             {"  "}
             <Text color={accent}>{i + 1}</Text>
             {"  "}
-            {STEPS[id][0].padEnd(24)}
+            {STEPS[id][0].padEnd(Math.max(...counted.map((c) => STEPS[c][0].length)) + 2)}
             <Text dimColor>{STEPS[id][1]}</Text>
           </Text>
         ))}
@@ -983,15 +985,18 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
       <Box flexDirection="column" paddingX={1} width={width}>
         {title}
         <Text>
-          <Text bold>{browse ? "All teams and projects" : "Which projects are you working on?"}</Text>
+          <Text bold>{browse ? "All teams and projects" : "Which teams and projects are you working on?"}</Text>
           <Text dimColor>  in {workspace}</Text>
         </Text>
-        <Text dimColor>{recRows.length === 0 ? EMPTY : browse ? "Includes ones with nothing assigned to you yet. A team row covers all its issues; n makes a project." : found}</Text>
+        <Text dimColor>{recRows.length === 0 ? EMPTY : browse ? "Includes ones with nothing assigned to you yet. n makes a project." : found}</Text>
+        {recRows.length > 0 && <Text dimColor>Pick a team to see all its issues in one session, or pick its projects to give each its own session.</Text>}
         <Box flexDirection="column" marginTop={1}>
           {list.length === 0 && <Text dimColor>  {filter ? "Nothing matches" : "Nothing here yet: tab to browse all, or n to make a project"}</Text>}
           {list.slice(start, start + height).map((p, i) => {
             const on = start + i === cursor;
             const picked = selected.has(pickKey(p));
+            // A team row counts what it would take: its team's issues outside picked projects.
+            const n = p.project ? p : (totals.get(p.team) ?? p);
             return (
               <Box key={pickKey(p)} backgroundColor={on ? selectedBg : undefined} width={width - 2}>
                 <Text color={on ? accent : undefined}>{on ? "› " : "  "}</Text>
@@ -999,7 +1004,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
                 <Box width={labelW}>
                   <Text bold={on}>{truncate(pickLabel(p, listTeams), labelW - 1)}</Text>
                 </Box>
-                <Text dimColor>{p.open || p.done ? `${String(p.open).padStart(2)} open${p.done ? ` · ${String(p.done).padStart(2)} done in 30d` : ""}` : ""}</Text>
+                <Text dimColor>{n.open || n.done ? `${String(n.open).padStart(2)} open${n.done ? ` · ${String(n.done).padStart(2)} done in 30d` : ""}` : ""}</Text>
               </Box>
             );
           })}
@@ -1045,7 +1050,8 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
   if (step === "repos") {
     const labelW = Math.min(36, Math.max(16, ...entries.map((e) => pickLabel(e.pick, entryTeams).length + 2)));
     const repoW = Math.min(46, Math.max(24, ...entries.map((e) => e.repo.text.length + 4)));
-    const srcW = 14;
+    // Fits the longest note ("PRs from 4 repos", common on team rows), so it never runs into the session.
+    const srcW = Math.max(14, ...entries.map((e) => (e.suggested?.source.length ?? 0) + 1));
     const height = Math.max(4, Math.floor((rows - 12) / 2));
     const start = scrollOffset(Math.min(cursor, entries.length - 1), entries.length, height);
     const e = entries[cursor];

@@ -451,7 +451,7 @@ The first run writes `~/.config/alto/config.json` with an empty `projects` list,
 }
 ```
 
-**Teams or projects.** An entry is a whole Linear team (no `project`) or one project in it, and the two mix. A team entry holds every issue in the team, with a project or without, except those in a project that has its own entry. So if you work by team, add the team. If one of its projects has its own repo, add that project too. In `alto init` and **Add a project**, team rows read **whole team**, or **rest of team** once one of its projects is picked. Inside a team, Issues shows each issue's Linear project after the session name (`Platform · Billing`).
+**Teams or projects.** An entry is a whole Linear team (no `project`) or one project in it, and the two mix. A team entry holds every issue in the team, with a project or without, except those in a project that has its own entry. So if you work by team, add the team. If one of its projects has its own repo, add that project too. In `alto init` and **Add a project**, every team gets a row above its projects, even when all your issues there have a project. That row reads **whole team**, or **rest of team** once one of its projects is picked, and counts the issues it would take. Inside a team, Issues shows each issue's Linear project after the session name (`Platform · Billing`).
 
 <details>
 <summary>Validation, workflow rules and every other key</summary>

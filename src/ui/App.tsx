@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { execa } from "execa";
 import { homedir } from "node:os";
 import { AGENTS, claudeBin, CONFIG_PATH, type Config, configuredProjects, findBin, projectFor, resolveClaude, saveConfig } from "../config.ts";
-import { browseAll, cloneRepo, cloneTarget, completePath, fetchSetupData, findPlaces, isFolder, isRepo, type Pick, pickKey, pickLabel, recommend, suggestRepo, toProject } from "../init.ts";
+import { browseAll, cloneRepo, cloneTarget, completePath, fetchSetupData, findPlaces, isFolder, isRepo, groupByTeam, type Pick, pickKey, pickLabel, recommend, suggestRepo, teamTotals, toProject } from "../init.ts";
 import { type AddProject, AddProjectModal, cloneableRepo } from "./AddProjectModal.tsx";
 import { fetchDoneSince, fetchIssueDetail, fetchIssues, fetchProjects, fetchTeamStates, isFinished, type Issue, type IssueState, linearReviewUrl, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
 import { agentsByIssue } from "../agents.ts";
@@ -1052,16 +1052,21 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
       const configured = configuredProjects();
       const have = new Set(configured.map(pickKey));
       const recs = recommend(data);
-      const rows = [...recs, ...browseAll(data, recs)].filter((p, i, a) => !have.has(pickKey(p)) && a.findIndex((o) => pickKey(o) === pickKey(p)) === i);
+      const rows = [...groupByTeam(recs), ...browseAll(data, recs)].filter((p, i, a) => !have.has(pickKey(p)) && a.findIndex((o) => pickKey(o) === pickKey(p)) === i);
       if (!rows.length) throw new Error("Every team and project is already in alto");
       // A team row reads "rest of team" when one of its projects is already configured, "whole team" otherwise.
       const projectTeams = new Set(configured.filter((p) => p.project).map((p) => p.team));
-      return rows.map((p) => ({
-        key: pickKey(p),
-        label: pickLabel(p, projectTeams),
-        detail: p.open || p.done ? `${p.open} open${p.done ? ` · ${p.done} done in 30d` : ""}` : p.teamName,
-        run: () => void confirmRepo(p, pickLabel(p, projectTeams)),
-      }));
+      const totals = teamTotals(recs, have);
+      return rows.map((p) => {
+        // A team row counts what it would take: its team's issues outside configured projects.
+        const n = p.project ? p : (totals.get(p.team) ?? p);
+        return {
+          key: pickKey(p),
+          label: pickLabel(p, projectTeams),
+          detail: n.open || n.done ? `${n.open} open${n.done ? ` · ${n.done} done in 30d` : ""}` : p.teamName,
+          run: () => void confirmRepo(p, pickLabel(p, projectTeams)),
+        };
+      });
     });
 
   /** Step 2: find the pick's folder (its PRs' clone, else a repo or plain folder named like it), then confirm it and the session. */
