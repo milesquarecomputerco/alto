@@ -3,7 +3,7 @@ import { basename, join } from "node:path";
 import { execa } from "execa";
 import { type Config, expandHome } from "./config.ts";
 import { teardownWorktree } from "./devservers.ts";
-import { defaultBranch, git } from "./launch.ts";
+import { branchOf, defaultBranch, git } from "./launch.ts";
 import { fetchStateTypes, isFinished } from "./linear.ts";
 import { childRepos, projectKind } from "./repos.ts";
 import { closeBlock, closeWindow, currentBlock, PR_PANE, type RexBlock, type RexSession } from "./rex.ts";
@@ -127,10 +127,11 @@ async function idleDays(worktree: string): Promise<number> {
   return (Date.now() - Math.max(commit, ...touched)) / DAY_MS;
 }
 
-/** Commits on HEAD that origin's default branch lacks. */
+/** Commits on HEAD that origin's default branch lacks, and the local one too: work landed locally (`land: "local"`) counts as merged. */
 async function commitsAhead(worktree: string): Promise<number> {
   const base = await defaultBranch(repoOf(worktree));
-  return git(worktree, ["rev-list", "--count", `${base}..HEAD`]).then((r) => Number(r.stdout.trim()), () => Infinity);
+  const count = (ref: string) => git(worktree, ["rev-list", "--count", `${ref}..HEAD`]).then((r) => Number(r.stdout.trim()), () => Infinity);
+  return Math.min(...(await Promise.all([count(base), count(branchOf(base))])));
 }
 
 /** A merged PR counts even after a squash-merge, where git can't tell. */

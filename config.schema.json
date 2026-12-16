@@ -109,6 +109,10 @@
           "$ref": "#/definitions/IssuesScope",
           "description": "Issues starts on \"mine\" or \"cycle\" (the configured teams' current cycle, every assignee); `v` switches for the session. Teams without cycles stay on mine"
         },
+        "land": {
+          "$ref": "#/definitions/LandMode",
+          "description": "How work lands, unless a project sets its own: \"pr\" (push, open a PR, `M` merges it) or \"local\" (no push or PR; `M` rebases the branch onto the local default branch and marks the issue Done)"
+        },
         "linearStyle": {
           "$ref": "#/definitions/LinearStyle",
           "description": "Working and filing rules after the linking rules in every launch and capture prompt: \"alto\" (built-in), \"none\", or `{ \"file\": \"~/my-linear.md\" }` (~ is expanded)"
@@ -168,6 +172,14 @@
       ],
       "type": "string"
     },
+    "LandMode": {
+      "description": "How finished work lands: a pushed branch and PR, or (`\"local\"`) rebased onto the local default branch with `M`, no push or PR.",
+      "enum": [
+        "pr",
+        "local"
+      ],
+      "type": "string"
+    },
     "LinearStyle": {
       "anyOf": [
         {
@@ -215,6 +227,10 @@
         "demo": {
           "description": "Shown alone when `demoMode` is on, for recording a walkthrough; hidden when it's off",
           "type": "boolean"
+        },
+        "land": {
+          "$ref": "#/definitions/LandMode",
+          "description": "How this project's work lands, overriding the global `land`: \"pr\" or \"local\""
         },
         "linctl": {
           "description": "The repo runs dev stacks with `linctl dev`; Sessions shows each pane's local app URL and `o` opens it",

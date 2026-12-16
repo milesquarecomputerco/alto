@@ -335,12 +335,22 @@ branch=$(git branch --show-current)
 done_ "Merged."
 ]]
 
+-- For an issue whose work lands locally ("land": "local"): `alto merge` asks y/N, rebases the branch onto the local
+-- default branch and marks the issue Done. Waits for enter so the result stays on screen.
+local LAND_SCRIPT = [[
+export PATH="$HOME/.local/bin:$PATH"
+alto merge "$1"
+printf '\npress enter to close'; read -r _
+]]
+
 rex.action{
   name = "alto_issue_merge",
   title = "Alto: Merge Issue's PR",
   category = "Alto",
-  keywords = "alto merge pull request pr github",
+  keywords = "alto merge pull request pr github land rebase",
   run = with_launch("alto_issue_merge", function(l, _, ctx, window_id)
+    local command = l.land == "local" and { "/bin/sh", "-c", BREW_PATH .. LAND_SCRIPT, "sh", l.issue }
+      or { "/bin/sh", "-c", BREW_PATH .. MERGE_SCRIPT, "sh", l.worktree }
     local _, err = rex.call("session.new_layer", {
       session_id = ctx.session_id,
       window_id = window_id,
@@ -348,7 +358,7 @@ rex.action{
       focus = true,
       layout = { block = { flavor = "com.superlogical.terminal.shell", label = "merge", options = {
         cwd = l.worktree,
-        command = { "/bin/sh", "-c", BREW_PATH .. MERGE_SCRIPT, "sh", l.worktree },
+        command = command,
       } } },
     })
     if err then rex.log("warn", "alto_issue_merge: " .. tostring(err)) end

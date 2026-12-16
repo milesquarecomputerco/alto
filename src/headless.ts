@@ -5,7 +5,8 @@ import { agentsByIssue } from "./agents.ts";
 import { closeAgentPane } from "./autoclose.ts";
 import { type Config, loadConfig } from "./config.ts";
 import { fetchPRs, mergePRs, withPRs } from "./github.ts";
-import { claudeProjectDir, claudeSessionFor, type LaunchMode, launch, projectForIssue, resume } from "./launch.ts";
+import { claudeProjectDir, claudeSessionFor, type LaunchMode, landMode, launch, projectForIssue, resume } from "./launch.ts";
+import { agentBusy, landIssue, landQuestion, LandConflict, planLand } from "./land.ts";
 import { fetchIssue, fetchIssues, isFinished, type Issue, viaMcp } from "./linear.ts";
 import { isClaude } from "./names.ts";
 import * as rex from "./rex.ts";
@@ -212,6 +213,7 @@ async function closeVerb(ctx: Ctx): Promise<Out> {
 async function mergeVerb(ctx: Ctx): Promise<Out> {
   const id = issueArg(ctx, "merge <ISSUE-ID> [--yes]");
   let issue = await fetchIssue(id);
+  if (landMode(issue, ctx.config) === "local") return landVerb(ctx, issue);
   // The MCP has no PR attachments: match my PRs from gh instead, as the TUI does.
   if (viaMcp()) issue = withPRs([issue], (await fetchPRs(ctx.config, new Date(Date.now() - PR_LOOKBACK_MS)).then((r) => [...r.open, ...r.merged])))[0]!;
   const prs = issue.prUrls;
@@ -222,6 +224,23 @@ async function mergeVerb(ctx: Ctx): Promise<Out> {
   // mergePR's only warning after a merge is a branch it couldn't delete ("Merged #12; couldn't delete …").
   const failed = !!warning && !warning.includes("Merged #");
   return { text: warning ?? `Merged ${what}`, data: { issue: id, prs, warning }, failed };
+}
+
+/** `alto merge` for an issue whose work lands locally: rebase onto the local default branch, then mark it Done. */
+async function landVerb(ctx: Ctx, issue: Issue): Promise<Out> {
+  const id = issue.identifier;
+  const busy = agentBusy(id, (await liveAgents().catch(() => undefined))?.agents.get(id)?.block?.status?.state);
+  if (busy) throw new Error(busy);
+  const plan = await planLand(ctx.config, issue);
+  const data = { issue: id, base: plan.base, commits: plan.commits };
+  if (!(await confirm(ctx, landQuestion(plan)))) return { text: "Not landed.", data, failed: true };
+  try {
+    const warning = await landIssue(plan, issue);
+    return { text: warning ?? `Landed ${id} on ${plan.base}`, data: { ...data, warning } };
+  } catch (e) {
+    if (e instanceof LandConflict) return { text: `${e.message}. C in alto has its agent rebase and resolve them`, data: { ...data, conflict: true }, failed: true };
+    throw e;
+  }
 }
 
 type Turn = { role: "user" | "assistant" | "tool"; at: string; text: string };

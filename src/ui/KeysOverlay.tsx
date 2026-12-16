@@ -46,7 +46,7 @@ export const KEY_SECTIONS: Section[] = [
       ["O", "open PR (GitHub or Linear, per Settings)"],
       ["P", "move to another project"],
       ["s", "change status"],
-      ["M", "merge PR"],
+      ["M", "merge PR, or land locally"],
       ["C", "have the agent fix merge conflicts"],
       ["z", "pause: close agent, move to Paused"],
       ["X", "close agent, remove worktree"],
