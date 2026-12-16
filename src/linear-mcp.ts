@@ -351,6 +351,11 @@ export async function markInProgress(issue: Issue) {
   await call("save_issue", { id: issue.identifier, state: "started" });
 }
 
+export async function markDone(issue: Issue) {
+  if (issue.state.type === "completed") return;
+  await call("save_issue", { id: issue.identifier, state: "completed" });
+}
+
 /** Projects that aren't completed or canceled. `id` is the project identifier (P-DEMO-9), which save_issue accepts. */
 export async function fetchProjects(): Promise<Project[]> {
   type Raw = { id: string; name: string; status: { type: string } | null; teams: { key: string }[] };

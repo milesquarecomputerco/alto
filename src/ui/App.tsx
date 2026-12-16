@@ -26,7 +26,8 @@ import { BriefView, briefLines } from "./BriefView.tsx";
 import { detailMarkdown } from "./IssueDetail.ts";
 import { runBriefCommands } from "../brief-commands.ts";
 import { catchUp, type Counts, countFacts, countsLine, factsFor, factsHash, factsText, type LogEntry, loadLog, paceFor, type Period, type PeriodKind, periodOf, shiftPeriod, writeLog } from "../log.ts";
-import { claudeSessionFor, launch, projectForIssue, resume, type LaunchMode } from "../launch.ts";
+import { claudeSessionFor, landMode, launch, projectForIssue, resume, type LaunchMode } from "../launch.ts";
+import { agentBusy, landIssue, landQuestion, LandConflict, planLand } from "../land.ts";
 import * as rex from "../rex.ts";
 import { pausedIssues, readState, setPaused, syncStatuses } from "../state.ts";
 import { backlogRows, cycleLabel, cycleRows, IssueFooter, IssuesList, issueRows, pausedRows, subIssuesOnly } from "./IssuesList.tsx";
@@ -37,7 +38,7 @@ import { accent, type AgentInfo, COMPACT_W } from "./theme.tsx";
 import { Header } from "./Header.tsx";
 import { KeysOverlay, keysMaxScroll } from "./KeysOverlay.tsx";
 import { CaptureModal, type Draft, dropMention, editDraft, emptyDraft, type FeedbackDraft, mentionAt } from "./CaptureModal.tsx";
-import { BROWSER_SPLITS, PR_TARGETS, SettingsFooter, settingsRows, SettingsView } from "./SettingsView.tsx";
+import { BROWSER_SPLITS, LAND_MODES, PR_TARGETS, SettingsFooter, settingsRows, SettingsView } from "./SettingsView.tsx";
 import { briefCutoff, type TodayData, type TodayRow, todayRows, todaySummary, TodayView } from "./TodayView.tsx";
 
 type Tab = "issues" | "backlog" | "sessions" | "today" | "log" | "stats" | "settings";
@@ -826,6 +827,31 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
       setMode("confirm");
     })();
 
+  /** `M` in a project whose work lands locally: rebase the issue's branch onto the local default branch, then mark it Done. */
+  const landSelected = (issue: Issue) =>
+    void (async () => {
+      const id = issue.identifier;
+      const busyMsg = agentBusy(id, agents.get(id)?.block?.status?.state);
+      if (busyMsg) return say(busyMsg, "yellow");
+      const plan = await planLand(config, issue).catch((e: Error) => (say(e.message, "yellow"), null));
+      if (!plan) return;
+      setConfirm({
+        message: landQuestion(plan),
+        label: `Landing ${id} on ${plan.base}`,
+        run: async () => {
+          try {
+            const warning = await landIssue(plan, issue);
+            void refreshIssues();
+            return warning;
+          } catch (e) {
+            if (e instanceof LandConflict) return `${e.message} · C has its agent rebase and resolve them`;
+            throw e;
+          }
+        },
+      });
+      setMode("confirm");
+    })();
+
   /**
    * W: scans worktrees now (a dry run, so nothing goes before the y/n), then offers to remove every one cleanup would
    * remove plus every stale one, in the session filter's project if set. Names what's lost; unmerged branches are kept.
@@ -902,6 +928,8 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
     const patch =
       row.id === "agent"
         ? { agentCommand: AGENTS[i]!.command }
+        : row.id === "land"
+          ? { land: LAND_MODES[i]!.id }
         : row.id === "pr"
           ? { prTarget: PR_TARGETS[i]!.id }
           : row.id === "zoom"
@@ -1636,6 +1664,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
         return pr ? void openPr(pr, selectedIssue.identifier) : say(`${selectedIssue.identifier} has no linked PR`, "yellow");
       }
       if (input === "C") return fixConflicts(selectedIssue);
+      if (input === "M" && landMode(selectedIssue, config) === "local") return landSelected(selectedIssue);
       if (input === "M") {
         // An issue in a folder of repos can have a PR in each repo: merge them all.
         const prs = selectedIssue.prUrls;

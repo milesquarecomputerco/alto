@@ -28,6 +28,8 @@ export type Launch = {
   status?: { name: string; color?: string };
   /** PR URLs whose Linear review page alto has opened beside the agent (autoOpenReview) */
   reviewsOpened?: string[];
+  /** "local" when the issue's work lands without a PR, so cmd+shift+m (alto.lua) lands it with `alto merge` instead of merging a PR */
+  land?: "local";
 };
 
 export type State = {

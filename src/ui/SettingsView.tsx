@@ -1,5 +1,5 @@
 import { Box, Text } from "ink";
-import { AGENTS, claudeBin, type Config, EXPERIMENTAL_AGENT_NOTE, findBin, type PrTarget, type ProjectConfig, resolveClaude } from "../config.ts";
+import { AGENTS, claudeBin, type Config, EXPERIMENTAL_AGENT_NOTE, findBin, type LandMode, type PrTarget, type ProjectConfig, resolveClaude } from "../config.ts";
 import { type Draft } from "./CaptureModal.tsx";
 import { Field } from "./InitView.tsx";
 import { BACKLOG_SCOPES } from "../linear.ts";
@@ -9,6 +9,11 @@ export const PR_TARGETS: { id: PrTarget; label: string }[] = [
   { id: "github", label: "GitHub" },
   { id: "linear", label: "Linear" },
   { id: "terminal", label: "Terminal browser" },
+];
+
+export const LAND_MODES: { id: LandMode; label: string }[] = [
+  { id: "pr", label: "Pull request" },
+  { id: "local", label: "Local" },
 ];
 
 export const BROWSER_SPLITS = [
@@ -23,7 +28,7 @@ const PR_HELP: Record<PrTarget, string> = {
 };
 
 export type SettingRow = {
-  id: "agent" | "claude" | "pr" | "review" | "conflicts" | "zoom" | "scope" | "backlog" | "demo";
+  id: "agent" | "claude" | "land" | "pr" | "review" | "conflicts" | "zoom" | "scope" | "backlog" | "demo";
   label: string;
   options: string[];
   /** Index into options; -1 when the config holds a value no option matches (a custom agentCommand). */
@@ -55,12 +60,21 @@ export function settingsRows(config: Config): SettingRow[] {
     { text: "When a launched issue's PR syncs to Linear, open its review page in a terminal-browser split beside the agent, once per PR" },
   ];
   if (config.autoOpenReview && !findBin("terminal-browser")) reviewHelp.push(missing);
+  const overrides = config.projects.filter((p) => p.land && p.land !== config.land).map((p) => p.session);
+  const landHelp: SettingRow["help"] = [
+    config.land === "local"
+      ? { text: "Agents commit on the issue's branch without pushing or opening a PR. M rebases the branch onto your local default branch and marks the issue Done" }
+      : { text: "Agents push the issue's branch and open a PR. M merges it" },
+    { text: "Applies to agents launched or resumed from now on. Local needs a worktree in a single repo; other projects keep PRs", color: "gray" },
+  ];
+  if (overrides.length) landHelp.push({ text: `Set per project in config.json ("land"): ${overrides.join(", ")}`, color: "gray" });
   const demos = config.projects.filter((p) => p.demo).map((p) => p.session);
   const demoHelp: SettingRow["help"] = [{ text: "On: Issues, Backlog, Sessions and Today show only projects marked \"demo\": true in config.json. Off: they hide them" }];
   demoHelp.push(demos.length ? { text: `Demo projects: ${demos.join(", ")}` } : { text: "No project is marked \"demo\": true", color: "yellow" });
   return [
     { id: "agent", label: "Default agent", options: AGENTS.map((a) => a.label), selected: agent, help: agentHelp },
     { id: "claude", label: "Claude CLI", options: [], selected: 0, text: config.claudePath, help: claudeHelp },
+    { id: "land", label: "Landing", options: LAND_MODES.map((m) => m.label), selected: LAND_MODES.findIndex((m) => m.id === config.land), help: landHelp },
     {
       id: "pr",
       label: "Open PRs in",

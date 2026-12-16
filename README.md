@@ -113,8 +113,8 @@ The ones you'll use most. `?` in alto lists them all.
 | `O` | Open the issue's PR (newest), on GitHub or Linear per Settings | |
 | `P` | Move the issue to any active project (or none). Its team's projects are listed first | |
 | `s` | Change the issue's status (any of its team's, Backlog to Canceled) | Group by agent status → Linear status → session |
-| `M` | Merge the issue's PR (newest), after a y/n; refuses one with merge conflicts | |
-| `C` | Fix merge conflicts: tell the issue's agent to merge `main` in, resolve conflicts and push (launches or resumes one if none is open). **Auto-fix conflicts** in Settings does this on its own | |
+| `M` | Merge the issue's PR (newest), after a y/n; refuses one with merge conflicts. With [local landing](#landing-locally): rebase its branch onto your local default branch and mark it Done | |
+| `C` | Fix merge conflicts: tell the issue's agent to merge `main` in, resolve conflicts and push (launches or resumes one if none is open); with local landing, to rebase onto local `main` instead. **Auto-fix conflicts** in Settings does this on its own | |
 | `W` | | Clean up worktrees: check now, then remove every stale or finished worktree after one y/n that names them and what's lost (only the filtered session's, when filtered) |
 | `Z` | Show or hide the Paused section | Show or hide the Paused section |
 | `f` | Feedback about alto: like `n`, but sent to alto's maintainer, with alto's commit, the tab, terminal size and agent in a collapsed Context section. With `"feedback"` in config, filed in that team/project instead | |
@@ -134,7 +134,7 @@ The ones you'll use most. `?` in alto lists them all.
 |---|---|
 | `cmd+t` | New tab in the session's project repo; a normal new tab in other sessions |
 | `cmd+shift+i` / `r` / `e` / `l` | Open its issue, its PR, its worktree in your editor, or lazygit in a split beside it |
-| `cmd+shift+m` | Merge its PR, after showing it and asking y/N |
+| `cmd+shift+m` | Merge its PR, after showing it and asking y/N; with local landing, land it like `M` |
 | `cmd+shift+x` | Close and clean up, like `X`, after a y/N |
 | `cmd+shift+option+l` | Lazygit in a popup |
 | `cmd+shift+option+r` | Its PR in a terminal-browser split, the other way from **Browser splits**: maximized by default, beside the agent when that's set to Maximized |
@@ -182,7 +182,29 @@ The pane is labeled with the issue ID, and its status column follows Claude's ow
 **Per-project options:**
 
 - **`teardown`** (e.g. `"teardown": "linctl dev stop"`) runs when alto auto-closes a finished agent, and again before it removes the worktree, so dev servers don't outlive the work. It only runs inside `.claude/worktrees/`, never in the main checkout
+- **`"land": "local"`** or **`"pr"`** overrides the global [landing](#landing-locally) setting for this project
 - **`"linctl": true`** is for repos that run dev stacks with `linctl dev` (linear-app). Sessions then shows each pane's local app port (`● :19200`, green once every service answers), and `o` on a pane opens it. Without a port, `o` opens the pane's issue
+
+</details>
+
+### Landing locally
+
+For work you review in the terminal instead of in a PR: agents commit without pushing, and `M` rebases the branch onto your local `main`.
+
+<details>
+<summary>Details</summary>
+
+- **Turn it on:** Settings → **Landing** → Local (`"land": "local"`), or per project with `"land": "local"` in its `projects` entry. A project's own `land` wins
+- **Needs a worktree in a single repo.** A folder of repos, a plain folder and `worktrees: false` keep PRs
+- **Agents** get [`prompts/workflow-local.md`](prompts/workflow-local.md) instead of `workflow.md`: commit on the issue's branch with its ID, don't push or open a PR, leave nothing uncommitted. Applies to agents launched or resumed after the change
+- **`M`** (or `cmd+shift+m` in the agent's pane, or `alto merge`) asks y/n with the commit count, then:
+  - rebases the issue's branch onto the local default branch in its worktree
+  - fast-forwards that branch: with `git merge --ff-only` where it's checked out (git refuses if that would overwrite your edits there), else by moving the ref
+  - marks the issue Done, so auto-close and worktree cleanup take over as after a merged PR
+- **Never fetches or pushes.** Push `main` yourself when you're ready
+- **Refuses** while the agent is working or waiting on you, with uncommitted files, or with nothing to land
+- **On conflicts** the rebase is aborted and nothing lands. `C` has the agent rebase onto local `main` and resolve them ([`prompts/fix-conflicts-local.md`](prompts/fix-conflicts-local.md))
+- **Cleanup** counts commits on the local default branch as merged, so landed worktrees and branches are removed like merged ones
 
 </details>
 
@@ -364,6 +386,7 @@ Tab 7 changes a few options in place, saved to `config.json` right away.
 - **Default agent:** Claude Code (`claude`). Sets `agentCommand`; any other command shows as Custom
   - Codex (`codex`), Pi (`pi`), OpenCode (`opencode --prompt`) and Antigravity (`agy -i`) are experimental: no pane status, resume, `C`/auto-fix conflicts or Stats
 - **Claude CLI:** `claude` on your PATH by default. `enter` edits it: the full path of a Claude Code installed somewhere else or behind a wrapper (`claudePath`). Empty goes back to `claude`. An alias won't work; use the file it runs (`type claude` shows it)
+- **Landing:** Pull request (default) or Local (`"land": "local"`). See [Landing locally](#landing-locally)
 - **Open PRs in:** applies to `O` and PR rows in Today
   - GitHub (default)
   - Linear's review page (`"prTarget": "linear"`)
@@ -422,7 +445,7 @@ alto close SIDE-12 --yes / merge SIDE-12 --yes
 <details>
 <summary>Details</summary>
 
-- Each verb does what its key does in alto: `launch` is enter (resumes a paused or finished issue, focuses an open one), `pause` is `z`, `close` is `X`, `merge` is `M`
+- Each verb does what its key does in alto: `launch` is enter (resumes a paused or finished issue, focuses an open one), `pause` is `z`, `close` is `X`, `merge` is `M` (with local landing, it lands)
 - `--task "<text>"` replaces the launch prompt; on a resume it's sent as the next message
 - `pause` (on a working or waiting agent), `close` and `merge` ask y/N in a terminal; elsewhere they need `--yes`
 - On failure: exit code 1, and with `--json`, `{"ok": false, "error": "…"}`
@@ -503,6 +526,7 @@ Adds Rex keys that jump back to alto, on top of `ctrl+0`. None are bound by defa
 |---|---|---|
 | `agentCommand` | `"claude {prompt}"` | Command run in new agent tabs (Settings → Default agent) |
 | `claudePath` | `"claude"` | Claude Code CLI, for one installed elsewhere or behind a wrapper: a full path or a command on PATH (Settings → Claude CLI, or `p` in `alto init`). Not an alias: use the path it points to |
+| `land` | `"pr"` | How work lands: `pr`, or `local` (no push or PR; `M` rebases onto the local default branch). A project's own `land` wins (Settings → Landing) |
 | `prTarget` | `"github"` | Where PRs open: `github`, `linear` or `terminal` |
 | `autoCloseDone` | `true` | Close a finished issue's agent |
 | `cleanWorktrees` | `true` | Remove finished issues' worktrees |
@@ -526,7 +550,7 @@ Every prompt alto sends to Claude is a file in [`prompts/`](prompts). Copy one t
 
 **The prompts** in [`prompts/`](prompts):
 
-- **Agents:** `launch` (`launch-checkout` for `worktrees: false`, `launch-folder` for a plain folder, `launch-repos` for a folder of repos), `workflow`, `workflow-style`
+- **Agents:** `launch` (`launch-checkout` for `worktrees: false`, `launch-folder` for a plain folder, `launch-repos` for a folder of repos), `workflow` (`workflow-local` with local landing), `workflow-style`, `fix-conflicts` (`fix-conflicts-local`)
 - **Setup:** `draft-agents` (drafts a folder of repos' `AGENTS.md`)
 - **Today:** `brief`
 - **Quick capture and feedback:** `capture`, `feedback`

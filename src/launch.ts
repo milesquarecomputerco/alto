@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execa } from "execa";
-import { claudeBin, type Config, configuredClaude, expandHome, findBin, otherHome, projectFor, type ProjectConfig, STATE_DIR } from "./config.ts";
+import { claudeBin, type Config, configuredClaude, expandHome, findBin, type LandMode, otherHome, projectFor, type ProjectConfig, STATE_DIR } from "./config.ts";
 import { fetchIssueDetail, type Issue, type IssueDetail, isFinished, markInProgress } from "./linear.ts";
 import { prompt, promptTemplate, workflow, workflowStyle } from "./prompts.ts";
 import * as rex from "./rex.ts";
@@ -56,7 +56,7 @@ async function fetchBranches(repo: string, branches: string[]) {
   await Promise.all(branches.map((b) => git(repo, ["fetch", "origin", "--quiet", b]).catch(() => {})));
 }
 
-const branchOf = (remoteRef: string) => remoteRef.replace(/^origin\//, "");
+export const branchOf = (remoteRef: string) => remoteRef.replace(/^origin\//, "");
 
 const worktreePath = (repo: string, issue: Issue) => join(repo, ".claude", "worktrees", issue.identifier.toLowerCase());
 
@@ -128,6 +128,19 @@ function launchedProject(issue: Issue, config: Config): ProjectConfig | undefine
 /** The project an issue launches in: its config match, else the repo it was last launched in. */
 export const projectForIssue = (issue: Issue, config: Config) => projectFor(config, issue.team, issue.project) ?? launchedProject(issue, config);
 
+/**
+ * How a project's work lands: its own `land`, else the global one. Local landing needs a worktree in a single repo,
+ * so a folder of repos, a plain folder or `worktrees: false` keeps PRs.
+ */
+export function projectLand(project: ProjectConfig | undefined, config: Config): LandMode {
+  if (!project) return "pr";
+  const mode = project.land ?? config.land;
+  return mode === "local" && project.worktrees !== false && projectKind(expandHome(project.repo)) === "repo" ? "local" : "pr";
+}
+
+/** How the issue's work lands (`M`, the launch prompt's linking rules, `C`). */
+export const landMode = (issue: Issue, config: Config) => projectLand(projectForIssue(issue, config), config);
+
 function resolveProject(issue: Issue, config: Config, override?: ProjectConfig) {
   const project = override ?? projectForIssue(issue, config);
   if (!project) throw new Error(`No project in ~/.config/alto/config.json for ${issue.team}${issue.project ? ` / ${issue.project}` : ""}`);
@@ -174,9 +187,9 @@ const formatComments = (d: IssueDetail) =>
  * The launch prompt with the issue inlined, so the agent doesn't need Linear access. Fetches the description and
  * comments only when the template uses them; if that fails, the agent is pointed at the URL instead.
  */
-async function launchPrompt(issue: Issue, name: LaunchPrompt, cwd: string, config: Config): Promise<string> {
+async function launchPrompt(issue: Issue, name: LaunchPrompt, cwd: string, config: Config, project: ProjectConfig): Promise<string> {
   // A plain folder has no branch to link: only the style rules, not the branch and PR linking rules.
-  const rules = name === "launch-folder" ? workflowStyle(config.linearStyle) : workflow(config.linearStyle);
+  const rules = name === "launch-folder" ? workflowStyle(config.linearStyle) : workflow(config.linearStyle, projectLand(project, config));
   const vars: Record<string, string> = { id: issue.identifier, title: issue.title, url: issue.url, branch: issue.branchName, worktree: cwd, workflow: rules, alto: altoCommand() };
   if (promptTemplate(name).includes("{{repos}}")) vars.repos = await reposList(cwd);
   if (/\{\{(description|comments)\}\}/.test(promptTemplate(name))) {
@@ -205,7 +218,7 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode, foc
   if (useWorktree) await excludeWorktreesDir(repo).catch(() => {});
   const [create, text] = await Promise.all([
     fresh ? worktreeAddCommand(repo, cwd, issue) : undefined,
-    task ?? launchPrompt(issue, kind === "repos" ? "launch-repos" : !isGit ? "launch-folder" : useWorktree ? "launch" : "launch-checkout", cwd, config),
+    task ?? launchPrompt(issue, kind === "repos" ? "launch-repos" : !isGit ? "launch-folder" : useWorktree ? "launch" : "launch-checkout", cwd, config, project),
   ]);
   const agent = config.agentCommand.replace("{prompt}", () => promptArg(issue.identifier, text));
   // Pin the Claude session ID so the issue can be resumed after it's finished and its tab closed.
@@ -220,6 +233,7 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode, foc
   const { reviewsOpened, repos } = readState().launches[issue.identifier] ?? {};
   const record: Launch = {
     issue: issue.identifier, url: issue.url, ...target, worktree: cwd, branch: issue.branchName, launchedAt: new Date().toISOString(), claudeSession, reviewsOpened, repos,
+    land: projectLand(project, config) === "local" ? "local" : undefined,
   };
   saveLaunch(record);
   // After the tab is open: a Linear write is a network round trip, and the agent doesn't need it to start.
@@ -290,14 +304,18 @@ export async function resume(issue: Issue, config: Config, mode: LaunchMode, foc
   const { target, warning } = await openAgentPane(issue, project.session, repo, prev.worktree, mode, command, focus);
   // Opened on a done issue: autoclose would shut it on the next poll.
   const keepOpen = isFinished(issue.state.type) || undefined;
-  const record: Launch = { ...prev, url: issue.url, ...target, claudeSession, closedAt: undefined, worktreeRemovedAt: undefined, keepOpen };
+  const land = projectLand(project, config) === "local" ? ("local" as const) : undefined;
+  const record: Launch = { ...prev, url: issue.url, ...target, claudeSession, closedAt: undefined, worktreeRemovedAt: undefined, keepOpen, land };
   saveLaunch(record);
   return { launch: record, warning };
 }
 
 /** The prompt that has an issue's agent merge the default branch into its branch and resolve the conflicts. One line, so it can be typed into a running agent. */
 export async function fixConflictsPrompt(issue: Issue, config: Config): Promise<string> {
-  const { repo } = resolveProject(issue, config);
+  const { project, repo } = resolveProject(issue, config);
+  if (projectLand(project, config) === "local") {
+    return prompt("fix-conflicts-local", { id: issue.identifier, branch: issue.branchName, base: branchOf(await defaultBranch(repo)) }).replace(/\s*\n\s*/g, " ");
+  }
   // In a folder of repos each worktree merges its own repo's default branch.
   const base = projectKind(repo) === "repos" ? "each repo's default branch (in each worktree you made)" : await defaultBranch(repo);
   return prompt("fix-conflicts", { id: issue.identifier, branch: issue.branchName, base }).replace(/\s*\n\s*/g, " ");

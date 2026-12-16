@@ -1,0 +1,1 @@
+{{id}}'s branch {{branch}} has conflicts with the local {{base}} branch. Rebase it onto local {{base}} (don't fetch or push), resolve any conflicts, run the project's checks, and leave nothing uncommitted. If a conflict needs a judgment call, ask me first.

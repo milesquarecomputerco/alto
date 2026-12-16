@@ -25,7 +25,12 @@ export type ProjectConfig = {
   briefCommands?: string[];
   /** Shown alone when `demoMode` is on, for recording a walkthrough; hidden when it's off */
   demo?: boolean;
+  /** How this project's work lands, overriding the global `land`: "pr" or "local" */
+  land?: LandMode;
 };
+
+/** How finished work lands: a pushed branch and PR, or (`"local"`) rebased onto the local default branch with `M`, no push or PR. */
+export type LandMode = "pr" | "local";
 
 /** Where `O` and PR rows open a pull request: GitHub, Linear's review page for it, or that review page in a terminal-browser split. */
 export type PrTarget = "github" | "linear" | "terminal";
@@ -87,6 +92,8 @@ export type Config = {
   autoFixConflicts: boolean;
   /** terminal-browser splits (the PR with prTarget "terminal", the worktree preview) open maximized; cmd+shift+option+r opens the PR the other way */
   zoomBrowser: boolean;
+  /** How work lands, unless a project sets its own: "pr" (push, open a PR, `M` merges it) or "local" (no push or PR; `M` rebases the branch onto the local default branch and marks the issue Done) */
+  land: LandMode;
   /** Close an agent's pane (or its tab) once its issue is Done or Canceled */
   autoCloseDone: boolean;
   /** Status icon before each group title (In Progress, Working…); false for a more minimal view */
@@ -138,6 +145,7 @@ const DEFAULT_CONFIG: Config = {
   autoOpenReview: false,
   autoFixConflicts: false,
   zoomBrowser: false,
+  land: "pr",
   autoCloseDone: true,
   groupIcons: true,
   subIssuesOnly: false,

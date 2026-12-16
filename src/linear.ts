@@ -368,6 +368,17 @@ export async function markInProgress(issue: Issue) {
   if (target) await linear().updateIssue(issue.id, { stateId: target.id });
 }
 
+/** Moves the issue to its team's first "completed" state (Done), for work landed without a PR to do it. */
+export async function markDone(issue: Issue) {
+  if (viaMcp()) return mcp.markDone(issue);
+  if (issue.state.type === "completed") return;
+  const team = await linear().team(issue.team);
+  const states = await team.states({ filter: { type: { eq: "completed" } } });
+  const target = [...states.nodes].sort((a, b) => a.position - b.position)[0];
+  if (!target) throw new Error(`${issue.team} has no Done status`);
+  await linear().updateIssue(issue.id, { stateId: target.id });
+}
+
 /** `teams` holds team keys. */
 export type Project = { id: string; name: string; teams: string[] };
 
