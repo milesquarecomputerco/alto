@@ -248,11 +248,13 @@ rex.action{
   end),
 }
 
--- A block running program in the agent's worktree; quitting the program closes it. nil when it isn't installed.
-local function program_layout(program, worktree)
+-- A block running program (with args) in the agent's worktree; quitting the program closes it. nil when it isn't installed.
+local function program_layout(program, worktree, args)
   local path = which(program)
   if not path then return nil end
-  return { block = { flavor = "com.superlogical.terminal.shell", label = program, options = { cwd = worktree, command = { path } } } }
+  local command = { path }
+  for _, a in ipairs(args or {}) do command[#command + 1] = a end
+  return { block = { flavor = "com.superlogical.terminal.shell", label = program, options = { cwd = worktree, command = command } } }
 end
 
 local function split_right(name, ctx, layout)
@@ -277,7 +279,7 @@ rex.action{
   run = with_launch("alto_issue_worktree", function(l, _, ctx)
     local editor = read_config().editor
     if editor or IS_MAC then return spawn((editor or "open") .. " " .. sh_quote(l.worktree)) end
-    local layout = program_layout("nvim", l.worktree)
+    local layout = program_layout("nvim", l.worktree, { "." })
     if not layout then return rex.log("warn", "alto_issue_worktree: set \"editor\" in alto's config, or install nvim") end
     split_right("alto_issue_worktree", ctx, layout)
   end),
