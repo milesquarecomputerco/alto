@@ -1,4 +1,5 @@
 import { Box, Text } from "ink";
+import { muted } from "./theme.tsx";
 
 /** Width of the y-axis gutter: a label like "367.5M", a space, then the axis line. */
 export const Y_AXIS = 9;
@@ -42,7 +43,7 @@ export function Columns({ stacks, colors, height, colW, gap, yLabel }: { stacks:
     const label = r === height - 1 ? yLabel(max) : r === 0 ? "0" : "";
     rows.push(
       <Text key={r} wrap="truncate">
-        <Text color="gray">{label.padStart(Y_AXIS - 2)} </Text>
+        <Text color={muted}>{label.padStart(Y_AXIS - 2)} </Text>
         <Text color={RULE}>│</Text>
         {cum.map((c, col) => {
           const fill = Math.max(0, Math.min(8, (c[c.length - 1] ?? 0) - r * 8));
@@ -71,7 +72,7 @@ export function Legend({ items }: { items: { name: string; color: string; value:
         <Box key={it.name} marginRight={3}>
           <Text color={it.color}>■ </Text>
           <Text>{it.name}</Text>
-          <Text color="gray"> {it.value}</Text>
+          <Text color={muted}> {it.value}</Text>
         </Box>
       ))}
     </Box>

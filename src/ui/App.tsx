@@ -34,7 +34,7 @@ import { backlogRows, cycleLabel, cycleRows, IssueFooter, IssuesList, issueRows,
 import { filterItems, Palette, type PaletteItem } from "./Palette.tsx";
 import { blockName, isClaude, primaryBlock, windowName } from "../names.ts";
 import { type IssueOf, linearRows, pausedTreeRows, SESSIONS_BY, SessionsTree, type SessionsBy, staleRows, statusRows, treeRows } from "./SessionsTree.tsx";
-import { accent, type AgentInfo, COMPACT_W } from "./theme.tsx";
+import { accent, type AgentInfo, COMPACT_W, muted } from "./theme.tsx";
 import { Header } from "./Header.tsx";
 import { KeysOverlay, keysMaxScroll } from "./KeysOverlay.tsx";
 import { CaptureModal, type Draft, dropMention, editDraft, emptyDraft, type FeedbackDraft, mentionAt } from "./CaptureModal.tsx";
@@ -177,7 +177,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
   const catchingUp = useRef<Promise<unknown>>(Promise.resolve());
   const caughtUpDay = useRef("");
 
-  const say = useCallback((text: string, color = "gray") => setFlash({ text, color }), []);
+  const say = useCallback((text: string, color = muted) => setFlash({ text, color }), []);
 
   // Background polls fail transiently, e.g. right after the Mac wakes. Each source reports as "<source>: <error>"
   // only after `minFails` straight failures (network errors) and clears its own report once a poll succeeds.
@@ -1521,7 +1521,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
     }
     if (input === "p") return (say("Jump to session: press 1-9", "cyan"), setMode("jump"));
     if (input === "r") {
-      const note = { text: "Refreshing…", color: "gray" };
+      const note = { text: "Refreshing…", color: muted };
       setFlash(note);
       void Promise.allSettled([
         refreshIssues(),
@@ -1809,30 +1809,30 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
         chipsRight={
           tab === "stats" ? (
             <Text dimColor>
-              by <Text color="gray">{statsGroup}</Text> · s{"   "}chart <Text color="gray">{statsChart ? "on" : "off"}</Text> · c
+              by <Text color={muted}>{statsGroup}</Text> · s{"   "}chart <Text color={muted}>{statsChart ? "on" : "off"}</Text> · c
             </Text>
           ) : tab === "issues" || tab === "backlog" ? (
             <Text>
-              {subsOnly && <Text color="gray">Sub-issues only · F{tab === "backlog" ? "  " : ""}</Text>}
+              {subsOnly && <Text color={muted}>Sub-issues only · F{tab === "backlog" ? "  " : ""}</Text>}
               {/* "scope" tells it from the project chips, which also start at All. */}
               {tab === "backlog" && (
                 <Text dimColor>
-                  scope <Text color="gray">{BACKLOG_SCOPES.find((s) => s.id === backlogScope)!.label}</Text> · v
+                  scope <Text color={muted}>{BACKLOG_SCOPES.find((s) => s.id === backlogScope)!.label}</Text> · v
                 </Text>
               )}
-              {subsOnly && !cycleScope && <Text color="gray">Sub-issues only · F{scopeChip ? "   " : ""}</Text>}
+              {subsOnly && !cycleScope && <Text color={muted}>Sub-issues only · F{scopeChip ? "   " : ""}</Text>}
               {scopeChip && (
                 <Text>
                   <Text color={accent} bold>{scopeChip[0]}</Text>
                   <Text dimColor> · v </Text>
-                  <Text color="gray">{scopeChip[1]}</Text>
+                  <Text color={muted}>{scopeChip[1]}</Text>
                 </Text>
               )}
             </Text>
           ) : tab === "sessions" && (
             <Text dimColor>
-              {claudeOnly && <Text color="gray">Claude only · c  </Text>}
-              by <Text color="gray">{sessionsBy}</Text> · s
+              {claudeOnly && <Text color={muted}>Claude only · c  </Text>}
+              by <Text color={muted}>{sessionsBy}</Text> · s
             </Text>
           )
         }
@@ -1925,13 +1925,13 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
         )}
       </Box>
       {/* Compact: capped at 3 lines (+ border), since footer text wraps at phone width. */}
-      <Box borderStyle="single" borderLeft={false} borderRight={false} borderBottom={false} borderColor="gray" flexDirection="column" height={compact ? 4 : undefined} overflow="hidden">
+      <Box borderStyle="single" borderLeft={false} borderRight={false} borderBottom={false} borderColor={muted} flexDirection="column" height={compact ? 4 : undefined} overflow="hidden">
         {tab === "settings" ? (
           <SettingsFooter row={settingRows[settingsCursor]} />
         ) : tab === "stats" ? (
           <StatsFooter row={sRows[statsCursor]} />
         ) : tab === "log" ? (
-          <Text color="gray">{logCounts ? countsLine(logCounts) : " "}</Text>
+          <Text color={muted}>{logCounts ? countsLine(logCounts) : " "}</Text>
         ) : tab === "today" ? (
           (() => {
             const row = dRows[todayCursor];
@@ -1941,11 +1941,11 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
               return (
                 <Box flexDirection="column">
                   <Text bold>{row.pr.title}</Text>
-                  <Text color="gray">
+                  <Text color={muted}>
                     {row.pr.repo}#{row.pr.number}
                     {row.pr.issue ? ` · ${row.pr.issue}` : ""} · {row.note.text}
                   </Text>
-                  <Text color="gray">{row.pr.url}</Text>
+                  <Text color={muted}>{row.pr.url}</Text>
                 </Box>
               );
             return <Text dimColor>Nothing selected</Text>;
@@ -1955,12 +1955,12 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
         ) : treeRow?.kind === "paused" ? (
           <IssueFooter issue={treeRow.issue} project={treeRow.project} compact={compact} />
         ) : treeRow?.kind === "worktree" ? (
-          <Text color="gray">
+          <Text color={muted}>
             {treeRow.worktree.path}
             {treeRow.worktree.branch ? ` · ${treeRow.worktree.branch}` : " · detached"} · {treeRow.worktree.reason} · x remove
           </Text>
         ) : treeRow && treeRow.kind !== "group" ? (
-          <Text color="gray">
+          <Text color={muted}>
             {treeRow.session.label}
             {treeRow.kind !== "session" ? ` › ${windowName(treeRow.window)}` : ""}
             {(() => {

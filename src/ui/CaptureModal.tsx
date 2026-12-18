@@ -1,5 +1,5 @@
 import { Box, Text } from "ink";
-import { accent, selectedBg } from "./theme.tsx";
+import { accent, selectedBg, muted } from "./theme.tsx";
 
 /** Note being written in the `n` panel; `caret` is an index into `text`. */
 export type Draft = { text: string; caret: number };
@@ -108,7 +108,7 @@ export function CaptureModal({ draft, target, projects, cursor, start, width, fe
           <Box flexDirection="column" marginTop={1}>
             {mention.matches.length ? (
               mention.matches.map((p, i) => (
-                <Text key={p} backgroundColor={i === cursor ? selectedBg : undefined} color={i === cursor ? "white" : "gray"}>
+                <Text key={p} backgroundColor={i === cursor ? selectedBg : undefined} color={i === cursor ? "white" : muted}>
                   {i === cursor ? " › " : "   "}
                   {p}{" "}
                 </Text>
@@ -124,7 +124,7 @@ export function CaptureModal({ draft, target, projects, cursor, start, width, fe
           Sent with: {feedback.context.map(([k, v]) => `${k} ${v}`).join(" · ")}
         </Text>
       ) : (
-        <Text color={start ? "green" : "gray"}>{start ? "◉" : "○"} Start work once filed</Text>
+        <Text color={start ? "green" : muted}>{start ? "◉" : "○"} Start work once filed</Text>
       )}
       <Text dimColor>
         {feedback

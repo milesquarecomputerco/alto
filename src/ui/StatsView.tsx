@@ -3,7 +3,7 @@ import type { Issue } from "../linear.ts";
 import { emptyLine, fmtDuration, fmtTokens, type Line, type Metric, metricValue, OTHER, type Stats } from "../stats.ts";
 import { CACHE_READ_WEIGHT } from "../usage.ts";
 import { Columns, fitColumns, Legend, xAxis } from "./charts.tsx";
-import { accent, fitWidth, scrollOffset, selectedBg, truncate } from "./theme.tsx";
+import { accent, fitWidth, scrollOffset, selectedBg, truncate, muted } from "./theme.tsx";
 
 export const METRICS: { id: Metric; label: string; fmt: (n: number) => string }[] = [
   { id: "tokens", label: "tokens", fmt: fmtTokens },
@@ -56,10 +56,10 @@ export function StatsFooter({ row }: { row?: StatsRow }) {
       <Text bold>
         {row.id ? `${row.id} ` : ""}
         {row.label}
-        {row.id ? <Text color="gray"> · {row.project}</Text> : null}
+        {row.id ? <Text color={muted}> · {row.project}</Text> : null}
       </Text>
-      <Text color="gray">{METRICS.map((m) => `${m.label} ${m.fmt(metricValue(row.line, m.id))}`).join(" · ")}</Text>
-      <Text color="gray">tokens (cache read ×{CACHE_READ_WEIGHT}): {tokenBreakdown(row.line)}</Text>
+      <Text color={muted}>{METRICS.map((m) => `${m.label} ${m.fmt(metricValue(row.line, m.id))}`).join(" · ")}</Text>
+      <Text color={muted}>tokens (cache read ×{CACHE_READ_WEIGHT}): {tokenBreakdown(row.line)}</Text>
     </Box>
   );
 }
@@ -76,7 +76,7 @@ function Tiles({ total, metric }: { total: Line; metric: Metric }) {
             <Text bold color={on ? accent : undefined} dimColor={!on}>
               {m.fmt(metricValue(total, m.id))}
             </Text>
-            <Text color={on ? accent : "gray"} dimColor={!on}>
+            <Text color={on ? accent : muted} dimColor={!on}>
               {m.label}
               {on ? " ▴" : ""}
             </Text>
@@ -101,7 +101,7 @@ function Table({ rows, metric, group, cursor, height, width, colorOf }: TablePro
   return (
     <Box flexDirection="column" height={height}>
       <Text>
-        <Text bold color="gray">
+        <Text bold color={muted}>
           {`  By ${group}`.padEnd(2 + idW + labelW + projW)}
         </Text>
         <Text dimColor>{m.label.padStart(9)}</Text>
@@ -112,10 +112,10 @@ function Table({ rows, metric, group, cursor, height, width, colorOf }: TablePro
         const v = metricValue(r.line, metric);
         return (
           <Box key={r.key} width={width} flexShrink={0} backgroundColor={sel ? selectedBg : undefined}>
-            <Text color={sel ? "white" : "gray"}>{sel ? "› " : "  "}</Text>
-            {byIssue ? <Text color="gray">{r.id!.padEnd(idW)}</Text> : <Text color={colorOf(r.project)}>■ </Text>}
+            <Text color={sel ? "white" : muted}>{sel ? "› " : "  "}</Text>
+            {byIssue ? <Text color={muted}>{r.id!.padEnd(idW)}</Text> : <Text color={colorOf(r.project)}>■ </Text>}
             <Text bold={sel}>{truncate(r.label, labelW - 1).padEnd(byIssue ? labelW : labelW - 2)}</Text>
-            {byIssue && <Text color="gray">{truncate(r.project, projW - 1).padEnd(projW)}</Text>}
+            {byIssue && <Text color={muted}>{truncate(r.project, projW - 1).padEnd(projW)}</Text>}
             <Text>{m.fmt(v).padStart(9)}</Text>
             <Text color={BAR_COLOR}>{"  " + "▇".repeat(Math.round((v / (max || 1)) * barW))}</Text>
           </Box>
@@ -150,7 +150,7 @@ export function StatsView({ stats, rows, metric, group, showChart, cursor, heigh
       {chart && (
         <Box flexDirection="column" flexShrink={0}>
           <Columns stacks={stats.days.map((d) => list.map((s) => valueOf(s.members, d)))} colors={list.map((s) => s.color)} height={chartH} colW={colW} gap={gap} yLabel={m.fmt} />
-          <Text color="gray">{xAxis(stats.days, colW, gap)}</Text>
+          <Text color={muted}>{xAxis(stats.days, colW, gap)}</Text>
           <Legend items={legend} />
           <Text> </Text>
         </Box>
