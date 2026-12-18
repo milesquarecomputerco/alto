@@ -438,6 +438,8 @@ alto agents --json                       # open issue agents and their state
 alto launch SIDE-12 --bg                 # start (or resume) an agent in the background
 alto send SIDE-12 "rebase on main"       # type into its Claude pane
 alto tail SIDE-12 -n 5                   # last turns of its conversation
+alto file "Retry failed uploads" --parent SIDE-12   # file an issue in SIDE-12's team and project
+alto comment SIDE-12 "PR is up"          # comment on an issue (or pipe Markdown in)
 alto pause SIDE-12 / resume SIDE-12
 alto close SIDE-12 --yes / merge SIDE-12 --yes
 ```
@@ -448,6 +450,7 @@ alto close SIDE-12 --yes / merge SIDE-12 --yes
 - Each verb does what its key does in alto: `launch` is enter (resumes a paused or finished issue, focuses an open one), `pause` is `z`, `close` is `X`, `merge` is `M` (with local landing, it lands)
 - `--task "<text>"` replaces the launch prompt; on a resume it's sent as the next message
 - `pause` (on a working or waiting agent), `close` and `merge` ask y/N in a terminal; elsewhere they need `--yes`
+- `file` and `comment` go through alto's own Linear connection, so agents in harnesses without Linear tools can file follow-ups and comment. `file` takes the team and project from `--parent`, else the agent's issue (`ALTO_ISSUE`), else `--team`/`--project`; `-d -` reads the description from stdin
 - On failure: exit code 1, and with `--json`, `{"ok": false, "error": "…"}`
 - alto and these commands share `state.json` under a lockfile, so neither overwrites the other's changes. A pause from the CLI shows in alto within a few seconds
 
@@ -550,7 +553,7 @@ Every prompt alto sends to Claude is a file in [`prompts/`](prompts). Copy one t
 
 **The prompts** in [`prompts/`](prompts):
 
-- **Agents:** `launch` (`launch-checkout` for `worktrees: false`, `launch-folder` for a plain folder, `launch-repos` for a folder of repos), `workflow` (`workflow-local` with local landing), `workflow-style`, `fix-conflicts` (`fix-conflicts-local`)
+- **Agents:** `launch` (`launch-checkout` for `worktrees: false`, `launch-folder` for a plain folder, `launch-repos` for a folder of repos), `launch-alto` (appended to each: alto manages the pane and worktree, and its agent commands), `workflow` (`workflow-local` with local landing), `workflow-style`, `fix-conflicts` (`fix-conflicts-local`)
 - **Setup:** `draft-agents` (drafts a folder of repos' `AGENTS.md`)
 - **Today:** `brief`
 - **Quick capture and feedback:** `capture`, `feedback`

@@ -198,7 +198,8 @@ async function launchPrompt(issue: Issue, name: LaunchPrompt, cwd: string, confi
     vars.description = detail ? detail.description.trim() || "None." : unavailable;
     vars.comments = detail ? formatComments(detail) : unavailable;
   }
-  return prompt(name, vars);
+  // Appended rather than a placeholder, so prompts people customized get it too.
+  return `${prompt(name, vars)}\n\n${prompt("launch-alto", vars)}`;
 }
 
 /**

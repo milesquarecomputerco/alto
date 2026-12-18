@@ -537,6 +537,13 @@ export async function createIssue(d: IssueDraft): Promise<{ id: string; uuid: st
   return { id: issue.identifier, uuid: issue.id, title: issue.title, url: issue.url };
 }
 
+export async function commentOnIssue(identifier: string, body: string) {
+  if (viaMcp()) return mcp.commentOnIssue(identifier, body);
+  const issueId = await issueUuid(identifier);
+  if (!issueId) throw new Error(`Couldn't find ${identifier}`);
+  await linear().createComment({ issueId, body });
+}
+
 /** Creates a project in one team (`alto init`, SIDE-321); returns its name as Linear saved it. */
 export async function createProject(team: { key: string; name: string }, name: string): Promise<string> {
   if (viaMcp()) return mcp.createProject(team, name);

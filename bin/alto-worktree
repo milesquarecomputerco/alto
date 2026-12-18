@@ -9,8 +9,14 @@ repo=$1 path=$2 branch=$3 base=$4
 
 # Only the two branches it needs: a bare `git fetch` pulls every branch (linear-app tracks 13k+).
 # Separate calls, since a branch that isn't on origin yet would fail a combined fetch.
-git -C "$repo" fetch --quiet origin "${base#origin/}" || echo "alto: couldn't fetch ${base#origin/}; using the local copy" >&2
-git -C "$repo" fetch --quiet origin "$branch" 2>/dev/null || true
+if git -C "$repo" remote get-url origin >/dev/null 2>&1; then
+  git -C "$repo" fetch --quiet origin "${base#origin/}" || echo "alto: couldn't fetch ${base#origin/}; using the local copy" >&2
+  git -C "$repo" fetch --quiet origin "$branch" 2>/dev/null || true
+fi
+# A repo that was never pushed has no origin/<default>: branch off the local default branch, else whatever's checked out.
+if ! git -C "$repo" rev-parse --verify --quiet "$base" >/dev/null; then
+  if git -C "$repo" rev-parse --verify --quiet "refs/heads/${base#origin/}" >/dev/null; then base=${base#origin/}; else base=HEAD; fi
+fi
 
 if git -C "$repo" rev-parse --verify --quiet "refs/heads/$branch" >/dev/null; then
   exec git -C "$repo" worktree add "$path" "$branch"

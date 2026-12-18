@@ -447,6 +447,10 @@ export async function createIssue(d: IssueDraft): Promise<{ id: string; uuid: st
   return { id: r.id, uuid: r.uuid, title: r.title, url: r.url };
 }
 
+export async function commentOnIssue(identifier: string, body: string) {
+  await call("save_comment", { issueId: identifier, body });
+}
+
 /** save_project takes team names, not keys. */
 export async function createProject(team: { key: string; name: string }, name: string): Promise<string> {
   const r = await call<{ name: string }>("save_project", { name, addTeams: [team.name] });

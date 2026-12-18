@@ -7,7 +7,7 @@ import { type Config, loadConfig } from "./config.ts";
 import { fetchPRs, mergePRs, withPRs } from "./github.ts";
 import { claudeProjectDir, claudeSessionFor, type LaunchMode, landMode, launch, projectForIssue, resume } from "./launch.ts";
 import { agentBusy, landIssue, landQuestion, LandConflict, planLand } from "./land.ts";
-import { fetchIssue, fetchIssues, isFinished, type Issue, viaMcp } from "./linear.ts";
+import { commentOnIssue, createIssue, fetchIssue, fetchIssues, isFinished, type Issue, issueUuid, viaMcp } from "./linear.ts";
 import { isClaude } from "./names.ts";
 import * as rex from "./rex.ts";
 import { pausedIssues, readState, setPaused } from "./state.ts";
@@ -18,7 +18,7 @@ import { pausedIssues, readState, setPaused } from "./state.ts";
  * asks y/N about asks here too on a terminal; elsewhere it needs --yes.
  */
 
-export const HEADLESS = ["agents", "ls", "send", "launch", "pause", "resume", "close", "merge", "tail"] as const;
+export const HEADLESS = ["agents", "ls", "send", "launch", "pause", "resume", "close", "merge", "tail", "file", "comment"] as const;
 type Verb = (typeof HEADLESS)[number];
 
 const OPTIONS = {
@@ -28,9 +28,28 @@ const OPTIONS = {
   split: { type: "boolean" },
   task: { type: "string" },
   lines: { type: "string", short: "n" },
+  description: { type: "string", short: "d" },
+  parent: { type: "string" },
+  team: { type: "string" },
+  project: { type: "string" },
+  label: { type: "string" },
+  backlog: { type: "boolean" },
 } as const;
 
-type Opts = { json: boolean; yes: boolean; bg: boolean; split: boolean; task?: string; lines?: string };
+type Opts = {
+  json: boolean;
+  yes: boolean;
+  bg: boolean;
+  split: boolean;
+  task?: string;
+  lines?: string;
+  description?: string;
+  parent?: string;
+  team?: string;
+  project?: string;
+  label?: string;
+  backlog?: boolean;
+};
 type Ctx = { opts: Opts; args: string[]; config: Config };
 
 /** A result: `text` for people, `data` merged into the JSON object. */
@@ -137,6 +156,44 @@ async function sendVerb(ctx: Ctx): Promise<Out> {
   await rex.runInBlock(agent.sessionId, agent.block.blockId, text);
   const state = agent.block.status?.state ?? null;
   return { text: `Sent to ${id}${state ? ` (was ${state})` : ""}`, data: { issue: id, state } };
+}
+
+/** Piped-in text with its line breaks, for Markdown bodies. */
+async function stdinText(): Promise<string> {
+  if (process.stdin.isTTY) return "";
+  const chunks: Buffer[] = [];
+  for await (const c of process.stdin) chunks.push(c as Buffer);
+  return Buffer.concat(chunks).toString("utf8").trim();
+}
+
+/**
+ * `alto file "<title>"`: files an issue through alto's Linear connection, so agents in harnesses without Linear tools
+ * can file follow-ups. Team and project come from the parent, else the agent's own issue (ALTO_ISSUE).
+ */
+async function fileVerb(ctx: Ctx): Promise<Out> {
+  const usage = 'file "<title>" [-d "<description>" | -d -] [--parent ID] [--team KEY] [--project NAME] [--label NAME] [--backlog]';
+  const title = ctx.args.join(" ").trim();
+  if (!title) throw new Error(`Usage: alto ${usage}`);
+  const o = ctx.opts;
+  const parent = o.parent?.toUpperCase();
+  const around = parent ?? process.env.ALTO_ISSUE?.toUpperCase();
+  const context = around ? await fetchIssue(around) : undefined;
+  const team = o.team?.toUpperCase() ?? context?.team;
+  if (!team) throw new Error(`No team: pass --team, --parent, or run it from an agent pane alto launched. Usage: alto ${usage}`);
+  const parentId = parent ? await issueUuid(parent) : undefined;
+  if (parent && !parentId) throw new Error(`Couldn't find ${parent}`);
+  const description = o.description === "-" ? await stdinText() : o.description;
+  const issue = await createIssue({ team, project: o.project ?? context?.project ?? null, title, description, label: o.label ?? null, backlog: o.backlog, parentId });
+  return { text: `Filed ${issue.id}: ${issue.title}${issue.url ? `\n${issue.url}` : ""}`, data: { issue: issue.id, title: issue.title, url: issue.url ?? null } };
+}
+
+/** `alto comment <ID> "<text>"`: comments on an issue through alto's Linear connection (Markdown; or pipe it in). */
+async function commentVerb(ctx: Ctx): Promise<Out> {
+  const id = issueArg(ctx, 'comment <ISSUE-ID> "<text>"');
+  const body = ctx.args.slice(1).join(" ").trim() || (await stdinText());
+  if (!body) throw new Error('Usage: alto comment <ISSUE-ID> "<text>" (or pipe the text in)');
+  await commentOnIssue(id, body);
+  return { text: `Commented on ${id}`, data: { issue: id } };
 }
 
 const launchData = (action: string, issue: string, r?: Awaited<ReturnType<typeof launch>>) => ({
@@ -306,6 +363,8 @@ const VERBS: Record<Verb, (ctx: Ctx) => Promise<Out>> = {
   close: closeVerb,
   merge: mergeVerb,
   tail: tailVerb,
+  file: fileVerb,
+  comment: commentVerb,
 };
 
 export const isHeadless = (verb: string | undefined): verb is Verb => HEADLESS.includes(verb as Verb);
