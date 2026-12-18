@@ -8,13 +8,23 @@ A command center for [Rex](https://www.superlogical.com/rex), with Linear as the
 
 ## Requirements
 
-alto runs on **macOS** inside Rex.
+alto runs on **macOS** inside Rex. Linux works too, experimentally: see [Linux](#linux).
 
 - [Rex](https://www.superlogical.com/rex/download) (free), with **Rex → Settings → General → Remote Control** on
 - [Claude Code](https://claude.com/claude-code), signed in. other agents are experimental
 - git and Node 20.12+
 - A Linear account ([free sign-up](https://linear.app/signup)): a personal API key, or a browser sign-in where API keys aren't allowed
 - Optional: [`gh`](https://cli.github.com), signed in. Without it, PR status, Today's PR rows and merging are off
+
+### Linux
+
+Experimental, like the rest of the stack outside macOS. What differs:
+
+- **Rex keys** use `ctrl+alt` where macOS uses `cmd+shift` or `cmd` (see [Keys](#keys))
+- **Links open on the computer showing Rex** through `rex open`, which matters when Rex is attached to a remote server
+- **`alto login`** keeps its tokens in `~/.config/alto/linear-mcp.json`. When the browser is on another computer, the sign-in's `localhost` redirect reaches alto through a Rex forward if a Rex host has the same label as that computer's Rex app (`rex hosts add <label> <endpoint>`); otherwise alto asks you to paste the page's URL
+- **`alto init`** finds folders with `fd` in place of Spotlight
+- **`cmd+shift+e`'s equivalent** opens nvim in a split beside the agent unless `editor` is set
 
 ## Quickstart
 
@@ -141,6 +151,8 @@ The ones you'll use most. `?` in alto lists them all.
 | `cmd+shift+b` | Its worktree's running preview in [terminal-browser](docs/terminal-browser.md), split beside it; `ctrl+g` there sends a picked element to the agent |
 
 The only Rex default these replace is `cmd+t` (New Tab), which still opens a normal tab outside project sessions.
+
+On Linux the same keys are `ctrl+alt` in place of `cmd+shift` and `cmd` (`ctrl+alt+m`, `ctrl+alt+t`, `ctrl+alt+shift+r`): Linux desktops keep Super for the window manager, and Rex's Linux app uses `ctrl+shift`.
 
 </details>
 
@@ -417,7 +429,7 @@ An API key uses Linear's GraphQL API; `alto login` uses Linear's MCP server, a b
 <summary>Details</summary>
 
 - **API key** (`LINEAR_API_KEY` set): alto uses Linear's GraphQL API
-- **`alto login`:** goes through Linear's MCP server (`mcp.linear.app`) with a browser sign-in. Tokens are kept in the macOS Keychain (`alto-linear-mcp`); `alto logout` removes them
+- **`alto login`:** goes through Linear's MCP server (`mcp.linear.app`) with a browser sign-in. Tokens are kept in the macOS Keychain (`alto-linear-mcp`), or on Linux in `~/.config/alto/linear-mcp.json`, readable only by you; `alto logout` removes them
 
 The MCP path is about 2x slower, and loses a few things the MCP doesn't expose:
 
@@ -503,7 +515,7 @@ The first run writes `~/.config/alto/config.json` with an empty `projects` list,
 - **`"captureAutoStart": true`** makes quick capture start work on new issues by default (`tab` still flips it per note). Sub-issues it files aren't started; their parent's agent covers them
 - **`"issuesScope": "cycle"`** starts Issues on your teams' current cycle instead of your own issues (`v` switches for the session). Also in Settings
 - **`"subIssuesOnly": true`** starts Issues and Backlog with sub-issues only (`F` flips it). Each parent is swapped for its open sub-issues assigned to you, flat under their own status; a parent with none, or a paused one, stays as it is
-- **`"editor": "cursor"`** sets what `cmd+shift+e` opens a worktree with (Finder if unset)
+- **`"editor": "cursor"`** sets what `cmd+shift+e` opens a worktree with (Finder if unset; on Linux, nvim in a split beside the agent)
 
 **Feedback (`f`)**
 

@@ -1,5 +1,6 @@
 import { Box, Text } from "ink";
 import { accent } from "./theme.tsx";
+import { rexKey } from "../keys.ts";
 
 type Section = {
   title: string;
@@ -120,21 +121,21 @@ export const KEY_SECTIONS: Section[] = [
     keys: [
       ["ctrl+0", "back to alto"],
       ["homeKeys (config)", "your own keys back to alto"],
-      ["cmd+t", "new tab in project repo"],
+      [rexKey("cmd+t"), "new tab in project repo"],
     ],
   },
   {
     title: "Rex · agent pane",
     keys: [
-      ["cmd+shift+i", "open issue"],
-      ["cmd+shift+r", "open PR"],
-      ["cmd+shift+option+r", "PR split, other zoom"],
-      ["cmd+shift+e", "open worktree in editor"],
-      ["cmd+shift+l", "lazygit in a split"],
-      ["cmd+shift+option+l", "lazygit popup"],
-      ["cmd+shift+b", "preview in a split"],
-      ["cmd+shift+m", "merge PR"],
-      ["cmd+shift+x", "close agent, remove worktree"],
+      [rexKey("cmd+shift+i"), "open issue"],
+      [rexKey("cmd+shift+r"), "open PR"],
+      [rexKey("cmd+shift+option+r"), "PR split, other zoom"],
+      [rexKey("cmd+shift+e"), "open worktree in editor"],
+      [rexKey("cmd+shift+l"), "lazygit in a split"],
+      [rexKey("cmd+shift+option+l"), "lazygit popup"],
+      [rexKey("cmd+shift+b"), "preview in a split"],
+      [rexKey("cmd+shift+m"), "merge PR"],
+      [rexKey("cmd+shift+x"), "close agent, remove worktree"],
     ],
   },
 ];

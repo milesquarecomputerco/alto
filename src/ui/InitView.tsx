@@ -3,7 +3,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Text, useApp, useInput, useWindowSize } from "ink";
-import { execa } from "execa";
+import { openUrl } from "../open.ts";
 import { type Check, runChecks } from "../checks.ts";
 import { AGENTS, CONFIG_PATH, configuredAgentCommand, configuredClaude, EXPERIMENTAL_AGENT_NOTE, expandHome, findBin, type LinearStyle, loadConfig, type ProjectConfig, projectFor, resolveClaude, saveConfig } from "../config.ts";
 import {
@@ -16,6 +16,7 @@ import { draftAgentsFile } from "../launch.ts";
 import { promptTemplate } from "../prompts.ts";
 import { type Draft, editDraft, emptyDraft } from "./CaptureModal.tsx";
 import { accent, scrollOffset, selectedBg, truncate, muted } from "./theme.tsx";
+import { rexKey } from "../keys.ts";
 
 type Step = "welcome" | "checks" | "connect" | "load" | "seed" | "pick" | "repos" | "agentsmd" | "agent" | "style" | "keys" | "first" | "done";
 /** `source`: how the suggested repo was found; shown while the path is still the suggestion. */
@@ -528,7 +529,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
       if (k.return) {
         if (METHODS[method]!.id === "key") return setEnteringKey(true);
         if (METHODS[method]!.id === "signup") {
-          void execa("open", [SIGNUP_URL], { reject: false });
+          void openUrl(SIGNUP_URL);
           setSignupOpened(true);
           return setMethod(METHODS.findIndex((m) => m.id === "browser"));
         }
@@ -1268,7 +1269,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
           </Text>
           <Text>
             {"  "}
-            <Text color={accent}>{"cmd+t".padEnd(18)}</Text>new tab in the current project's repo
+            <Text color={accent}>{rexKey("cmd+t").padEnd(18)}</Text>new tab in the current project's repo
           </Text>
         </Box>
         <Box flexDirection="column" marginTop={1}>

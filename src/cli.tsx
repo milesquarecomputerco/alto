@@ -243,7 +243,14 @@ else if (process.argv[2] === "review-url") {
   const { linearReviewUrl } = await import("./linear.ts");
   const review = await linearReviewUrl(process.argv[3] ?? "").catch(() => undefined);
   if (review) console.log(review);
-} else if (process.argv[2] === "login") await (await import("./linear-mcp.ts")).login();
+} else if (process.argv[2] === "login") {
+  const rl = (await import("node:readline/promises")).createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    await (await import("./linear-mcp.ts")).login(console.log, rl.question(""));
+  } finally {
+    rl.close();
+  }
+}
 else if (process.argv[2] === "logout") {
   await (await import("./linear-mcp.ts")).logout();
   console.log("Signed out of Linear.");

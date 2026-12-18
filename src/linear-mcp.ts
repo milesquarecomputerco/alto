@@ -1,30 +1,46 @@
 // Linear through its MCP server, for workspaces that block personal API keys.
 // alto signs in like any MCP client (OAuth with dynamic client registration), so nothing is set up in Linear.
 import { randomBytes } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { dirname, join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { execa, execaSync } from "execa";
-import { otherHome } from "./config.ts";
+import { CONFIG_PATH, otherHome } from "./config.ts";
+import { openUrl } from "./open.ts";
+import { forwardFromClient } from "./rex.ts";
 import type { SetupData } from "./init.ts";
 import { sortStates, type BacklogScope, type CycleData, type IssueCandidate, type IssueSource, type IssueDetail, type IssueDraft, type IssueEvent, type Issue, type IssueState, type Project } from "./linear.ts";
 
 const SERVER = new URL("https://mcp.linear.app/mcp");
-const PORT = 8787;
+const PORT = 47115;
 const REDIRECT = `http://localhost:${PORT}/callback`;
 // Under a throwaway HOME the Keychain is still the account's, so the login gets its own item.
 const KEYCHAIN = ["-a", otherHome ? `alto:${otherHome}` : "alto", "-s", "alto-linear-mcp"];
 
-// ── Credentials (macOS Keychain) ─────────────────────────────────────────────
+// Off macOS there's no Keychain; the login sits beside the API key's .env, owner-only like it.
+const LOGIN_FILE = join(dirname(CONFIG_PATH), "linear-mcp.json");
+const keychain = process.platform === "darwin";
+
+// ── Credentials (macOS Keychain, or LOGIN_FILE elsewhere) ────────────────────
 
 type Stored = { client?: OAuthClientInformationMixed; tokens?: OAuthTokens; verifier?: string };
 
 let stored: Stored | undefined;
 function load(): Stored {
   if (stored) return stored;
+  if (!keychain) {
+    try {
+      stored = existsSync(LOGIN_FILE) ? (JSON.parse(readFileSync(LOGIN_FILE, "utf8")) as Stored) : {};
+    } catch {
+      stored = {};
+    }
+    return stored;
+  }
   const { stdout, exitCode } = execaSync("security", ["find-generic-password", ...KEYCHAIN, "-w"], { reject: false });
   try {
     stored = exitCode === 0 ? (JSON.parse(Buffer.from(stdout.trim(), "base64").toString()) as Stored) : {};
@@ -36,6 +52,12 @@ function load(): Stored {
 
 function save(patch: Partial<Stored>) {
   stored = { ...load(), ...patch };
+  if (!keychain) {
+    mkdirSync(dirname(LOGIN_FILE), { recursive: true });
+    writeFileSync(LOGIN_FILE, JSON.stringify(stored), { mode: 0o600 });
+    chmodSync(LOGIN_FILE, 0o600);
+    return;
+  }
   // Base64 keeps quoting simple; `security -i` reads the command from stdin so the tokens never show in `ps`.
   const blob = Buffer.from(JSON.stringify(stored)).toString("base64");
   execaSync("security", ["-i"], { input: `add-generic-password -U ${KEYCHAIN.join(" ")} -w ${blob}\n` });
@@ -47,6 +69,7 @@ export function hasLogin() {
 
 export async function logout() {
   stored = {};
+  if (!keychain) return rmSync(LOGIN_FILE, { force: true });
   await execa("security", ["delete-generic-password", ...KEYCHAIN], { reject: false });
 }
 
@@ -105,26 +128,37 @@ class Provider implements OAuthClientProvider {
   }
 }
 
-/** `alto login`: browser sign-in, then one call to confirm it works. */
-export async function login(say: (line: string) => void = console.log) {
+/**
+ * `alto login`: browser sign-in, then one call to confirm it works. `pasted` is the redirect's URL as the person pasted
+ * it, for when their browser is on another computer and can't reach the callback.
+ */
+export async function login(say: (line: string) => void = console.log, pasted?: Promise<string>) {
   let resolveCode!: (code: string) => void;
   let rejectCode!: (e: Error) => void;
   const code = new Promise<string>((res, rej) => ((resolveCode = res), (rejectCode = rej)));
   const provider = new Provider((url) => {
     say(`Opening Linear to sign in. If nothing opens, visit:\n${url}\n`);
-    void execa("open", [url.toString()], { reject: false });
+    if (pasted && !stopForward) say(`If the page after signing in can't connect to localhost, paste its URL here:`);
+    void openUrl(url.toString());
   });
+
+  const callback = (url: URL) => {
+    const got = url.searchParams.get("code");
+    const ok = !!got && provider.checkState(url.searchParams.get("state"));
+    if (ok) resolveCode(got);
+    else rejectCode(new Error(url.searchParams.get("error_description") ?? url.searchParams.get("error") ?? "Sign-in failed: bad callback"));
+    return ok;
+  };
+  void pasted?.then((line) => callback(new URL(line.trim(), REDIRECT)), () => {});
 
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", REDIRECT);
     if (url.pathname !== "/callback") return void res.writeHead(404).end();
-    const got = url.searchParams.get("code");
-    const ok = got && provider.checkState(url.searchParams.get("state"));
+    const ok = callback(url);
     res.writeHead(ok ? 200 : 400, { "content-type": "text/plain" }).end(ok ? "alto is connected to Linear. You can close this tab." : "Sign-in failed. Check the terminal.");
-    if (ok) resolveCode(got);
-    else rejectCode(new Error(url.searchParams.get("error_description") ?? url.searchParams.get("error") ?? "Sign-in failed: bad callback"));
   });
   await new Promise<void>((res, rej) => server.once("error", rej).listen(PORT, "127.0.0.1", res));
+  const stopForward = process.platform === "darwin" ? undefined : await forwardFromClient(PORT).catch(() => undefined);
 
   try {
     const first = new StreamableHTTPClientTransport(SERVER, { authProvider: provider });
@@ -138,6 +172,7 @@ export async function login(say: (line: string) => void = console.log) {
     const { issues } = await call<{ issues: unknown[] }>("list_issues", { assignee: "me", limit: 1 });
     say(`Connected to Linear${issues.length ? "" : " (no issues assigned to you yet)"}.`);
   } finally {
+    stopForward?.();
     server.close();
   }
 }

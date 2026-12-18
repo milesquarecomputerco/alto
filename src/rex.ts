@@ -21,6 +21,22 @@ async function rex(args: string[]): Promise<string> {
 }
 const rexJson = async <T>(args: string[]) => JSON.parse(await rex(args)) as T;
 
+/**
+ * Runs an action on a Rex app. Rex's Linux app turns remote actions away for a moment after a key press, and the key
+ * that asked alto for the action counts, so it's retried for a few seconds.
+ */
+async function appAction(app: string | undefined, action: string, args: object) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await rex([...(app ? ["-C", app] : []), "do", action, "--args", JSON.stringify(args)]);
+    } catch (e) {
+      const typing = ((e as { stderr?: string }).stderr ?? String(e)).includes("The person is typing");
+      if (!typing || attempt >= 15) throw e;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  }
+}
+
 type View = {
   active_window_id: string;
   windows: { window_id: string; label: string; layers: { blocks: { block_id: string; label: string }[] }[] }[];
@@ -170,7 +186,7 @@ export async function jumpTo(sessionId: string, windowId?: string, blockId?: str
   if (windowId) args.window_id = windowId;
   const app = process.env.REX_CLIENT ? undefined : await ownerOf(currentBlock());
   try {
-    await rex([...(app ? ["-C", app] : []), "do", "session.select", "--args", JSON.stringify(args)]);
+    await appAction(app, "session.select", args);
   } catch (e) {
     const msg = (e as { stderr?: string }).stderr ?? String(e);
     if (msg.includes("Remote Control")) throw new Error("Turn on Remote Control in Rex → Settings → General to switch sessions");
@@ -198,7 +214,10 @@ export async function remoteControl(): Promise<"on" | "off" | "no-app"> {
     await rex([...(app ? ["-C", app] : []), "do", "client.update.status", "--json"]);
     return "on";
   } catch (e) {
-    if (((e as { stderr?: string }).stderr ?? String(e)).includes("Remote Control")) return "off";
+    const msg = (e as { stderr?: string }).stderr ?? String(e);
+    if (msg.includes("Remote Control")) return "off";
+    // Rex's Linux app has no updater, so it doesn't offer the probe action; it answering at all means it can be driven.
+    if (msg.includes("does not offer")) return "on";
     throw e;
   }
 }
@@ -240,4 +259,40 @@ export function currentSession(): string | undefined {
     if (exitCode === 0) paneSession = (JSON.parse(stdout) as { session_id?: string }).session_id;
   }
   return paneSession;
+}
+
+/** Opens a URL in the browser of the computer showing alto, which can be another one than alto runs on. */
+export async function openOnClient(url: string) {
+  const { exitCode } = await execa("rex", ["open", url], { reject: false, timeout: 10_000 });
+  if (exitCode === 0) return;
+  // Rex apps older than the server's CLI reject the localhost forward `rex open` asks for with a sign-in link.
+  const app = process.env.REX_CLIENT ? undefined : await ownerOf(currentBlock());
+  await appAction(app, "client.url.open", { url });
+}
+
+/**
+ * Makes `port` on the computer showing alto reach `port` here, for a sign-in whose browser redirects to localhost.
+ * Works through the Rex host labeled like that computer's app; undefined when there's none. Returns its stop.
+ */
+export async function forwardFromClient(port: number): Promise<(() => void) | undefined> {
+  const owner = process.env.REX_CLIENT ?? (await ownerOf(currentBlock()));
+  if (!owner) return undefined;
+  type Client = { client_id: string; info?: { label?: string } };
+  const { clients = [] } = await rexJson<{ clients?: Client[] }>(["client", "ls", "--json"]);
+  const label = clients.find((c) => c.client_id === owner || c.info?.label === owner)?.info?.label;
+  if (!label) return undefined;
+  type Host = { host: { label: string } };
+  const { hosts = [] } = await rexJson<{ hosts?: Host[] }>(["hosts", "--json"]);
+  if (!hosts.some((h) => h.host.label.toLowerCase() === label.toLowerCase())) return undefined;
+
+  const proc = execa("rex", ["-S", label, "forward", "new", "-v", "-R", `${port}:localhost:${port}`], { reject: false, all: true });
+  const listening = await new Promise<boolean>((res) => {
+    proc.all?.on("data", (d: Buffer) => d.toString().includes("forwarding") && res(true));
+    void proc.then(() => res(false));
+    setTimeout(() => res(false), 10_000);
+  });
+  // SIGINT rather than the default SIGTERM: an interrupted forward closes its tunnel block on the host.
+  const stop = () => void proc.kill("SIGINT");
+  if (!listening) return void stop();
+  return stop;
 }

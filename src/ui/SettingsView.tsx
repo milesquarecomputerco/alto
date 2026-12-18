@@ -4,6 +4,7 @@ import { type Draft } from "./CaptureModal.tsx";
 import { Field } from "./InitView.tsx";
 import { BACKLOG_SCOPES } from "../linear.ts";
 import { accent, selectedBg, muted } from "./theme.tsx";
+import { rexKey } from "../keys.ts";
 
 export const PR_TARGETS: { id: PrTarget; label: string }[] = [
   { id: "github", label: "GitHub" },
@@ -24,7 +25,7 @@ export const BROWSER_SPLITS = [
 const PR_HELP: Record<PrTarget, string> = {
   github: "O and PR rows open the PR on GitHub",
   linear: "O and PR rows open Linear's review page; GitHub when Linear hasn't synced the PR",
-  terminal: "O, PR rows and cmd+shift+r open Linear's review page (GitHub until it syncs) in a terminal-browser split beside the agent",
+  terminal: `O, PR rows and ${rexKey("cmd+shift+r")} open Linear's review page (GitHub until it syncs) in a terminal-browser split beside the agent`,
 };
 
 export type SettingRow = {
@@ -98,7 +99,7 @@ export function settingsRows(config: Config): SettingRow[] {
       label: "Browser splits",
       options: BROWSER_SPLITS.map((s) => s.label),
       selected: config.zoomBrowser ? 1 : 0,
-      help: [{ text: "How the PR (with Terminal browser), cmd+shift+b's preview and auto-opened reviews (unless you're in that tab) open. cmd+shift+option+r opens the PR the other way" }],
+      help: [{ text: `How the PR (with Terminal browser), ${rexKey("cmd+shift+b")}'s preview and auto-opened reviews (unless you're in that tab) open. ${rexKey("cmd+shift+option+r")} opens the PR the other way` }],
     },
     {
       id: "scope",

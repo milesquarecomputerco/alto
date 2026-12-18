@@ -121,17 +121,25 @@ end
 
 local function sh_quote(s) return "'" .. (s:gsub("'", "'\\''")) .. "'" end
 
--- Rex's server and the shells it starts don't get Homebrew's PATH (it's set in .zshrc), so add it.
+-- Rex's server and the shells it starts don't get the PATH your shell rc sets, so add where alto, gh and the rest are
+-- usually installed: Homebrew, Linuxbrew, mise and ~/.local/bin.
 -- Rex Lua has no os.execute or io.popen; rex.exec runs an argv and waits.
-local BREW_PATH = "PATH=/opt/homebrew/bin:/usr/local/bin:$PATH; "
+local TOOL_PATH = 'PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:$PATH"; '
+
+local uname = rex.exec{ "uname" }
+local IS_MAC = uname and uname.ok and uname.stdout:match("^Darwin") ~= nil
+
+-- Off macOS the browser is on the computer showing Rex, which can be another one: `rex open` sends links there.
+local OPEN = IS_MAC and "open" or "rex open"
+local BROWSER_ENV = IS_MAC and "" or "BROWSER=rex-open "
 
 -- Runs a shell command in the background so a slow `gh` doesn't block the action.
 local function spawn(cmd)
-  rex.exec{ "/bin/sh", "-c", BREW_PATH .. "(" .. cmd .. ") >/dev/null 2>&1 &" }
+  rex.exec{ "/bin/sh", "-c", TOOL_PATH .. "(" .. cmd .. ") >/dev/null 2>&1 &" }
 end
 
 local function which(program)
-  local r = rex.exec{ "/bin/sh", "-c", BREW_PATH .. "command -v " .. program }
+  local r = rex.exec{ "/bin/sh", "-c", TOOL_PATH .. "command -v " .. program }
   local path = r and r.ok and r.stdout:match("^[^\n]+")
   return path ~= "" and path or nil
 end
@@ -165,7 +173,7 @@ rex.action{
   run = with_launch("alto_issue_open", function(l, launches)
     local url = issue_url(l, launches)
     if not url then return rex.log("warn", "alto_issue_open: no URL recorded for " .. l.issue) end
-    spawn("open " .. sh_quote(url))
+    spawn(OPEN .. " " .. sh_quote(url))
   end),
 }
 
@@ -199,7 +207,7 @@ local function browser_split(name, label, find_url, l, ctx, zoom)
     focus = true,
     layout = { block = { flavor = "com.superlogical.terminal.shell", label = label, options = {
       cwd = l.worktree,
-      command = { "/bin/sh", "-c", BREW_PATH .. BROWSER_SCRIPT .. find_url .. '\n' .. WAIT_FOR_CLIENT .. 'exec terminal-browser open "$url"\n', "sh", l.worktree },
+      command = { "/bin/sh", "-c", TOOL_PATH .. BROWSER_SCRIPT .. find_url .. '\n' .. WAIT_FOR_CLIENT .. 'exec terminal-browser open "$url"\n', "sh", l.worktree },
     } } },
   })
   if err then return rex.log("warn", name .. ": " .. tostring(err)) end
@@ -224,7 +232,7 @@ rex.action{
   run = with_launch("alto_issue_pr", function(l, _, ctx)
     local config = read_config()
     if config.prTarget == "terminal" then return browser_split("alto_issue_pr", "pr", PR_URL, l, ctx, config.zoomBrowser) end
-    spawn("cd " .. sh_quote(l.worktree) .. " && (gh pr view --web || gh browse --branch \"$(git branch --show-current)\")")
+    spawn("cd " .. sh_quote(l.worktree) .. " && (" .. BROWSER_ENV .. "gh pr view --web || " .. BROWSER_ENV .. "gh browse --branch \"$(git branch --show-current)\")")
   end),
 }
 
@@ -240,22 +248,40 @@ rex.action{
   end),
 }
 
+-- A block running program in the agent's worktree; quitting the program closes it. nil when it isn't installed.
+local function program_layout(program, worktree)
+  local path = which(program)
+  if not path then return nil end
+  return { block = { flavor = "com.superlogical.terminal.shell", label = program, options = { cwd = worktree, command = { path } } } }
+end
+
+local function split_right(name, ctx, layout)
+  local _, err = rex.call("session.new_split", {
+    session_id = ctx.session_id,
+    anchor_id = ctx.block_id,
+    direction = "horizontal",
+    side = "after",
+    focus = true,
+    layout = layout,
+  })
+  if err then rex.log("warn", name .. ": " .. tostring(err)) end
+end
+
+-- The "editor" setting, else Finder on macOS. Elsewhere there's no Finder, and the desktop can be another computer
+-- than the worktree's, so nvim opens in a split beside the agent.
 rex.action{
   name = "alto_issue_worktree",
   title = "Alto: Open Issue's Worktree in Editor",
   category = "Alto",
-  keywords = "alto worktree editor cursor finder",
-  run = with_launch("alto_issue_worktree", function(l)
-    spawn((read_config().editor or "open") .. " " .. sh_quote(l.worktree))
+  keywords = "alto worktree editor cursor finder nvim",
+  run = with_launch("alto_issue_worktree", function(l, _, ctx)
+    local editor = read_config().editor
+    if editor or IS_MAC then return spawn((editor or "open") .. " " .. sh_quote(l.worktree)) end
+    local layout = program_layout("nvim", l.worktree)
+    if not layout then return rex.log("warn", "alto_issue_worktree: set \"editor\" in alto's config, or install nvim") end
+    split_right("alto_issue_worktree", ctx, layout)
   end),
 }
-
--- lazygit block in the agent's worktree; quitting lazygit closes it.
-local function lazygit_layout(worktree)
-  local lazygit = which("lazygit")
-  if not lazygit then return nil end
-  return { block = { flavor = "com.superlogical.terminal.shell", label = "lazygit", options = { cwd = worktree, command = { lazygit } } } }
-end
 
 local LAZYGIT_MISSING = ": lazygit isn't installed (brew install lazygit)"
 
@@ -266,17 +292,9 @@ rex.action{
   category = "Alto",
   keywords = "alto lazygit git diff commit split",
   run = with_launch("alto_issue_lazygit", function(l, _, ctx)
-    local layout = lazygit_layout(l.worktree)
+    local layout = program_layout("lazygit", l.worktree)
     if not layout then return rex.log("warn", "alto_issue_lazygit" .. LAZYGIT_MISSING) end
-    local _, err = rex.call("session.new_split", {
-      session_id = ctx.session_id,
-      anchor_id = ctx.block_id,
-      direction = "horizontal",
-      side = "after",
-      focus = true,
-      layout = layout,
-    })
-    if err then rex.log("warn", "alto_issue_lazygit: " .. tostring(err)) end
+    split_right("alto_issue_lazygit", ctx, layout)
   end),
 }
 
@@ -287,7 +305,7 @@ rex.action{
   category = "Alto",
   keywords = "alto lazygit git diff commit float popup",
   run = with_launch("alto_issue_lazygit_float", function(l, _, ctx, window_id)
-    local layout = lazygit_layout(l.worktree)
+    local layout = program_layout("lazygit", l.worktree)
     if not layout then return rex.log("warn", "alto_issue_lazygit_float" .. LAZYGIT_MISSING) end
     -- window_id is required: without it the layer goes nowhere when the action has no active window.
     local _, err = rex.call("session.new_layer", {
@@ -349,8 +367,8 @@ rex.action{
   category = "Alto",
   keywords = "alto merge pull request pr github land rebase",
   run = with_launch("alto_issue_merge", function(l, _, ctx, window_id)
-    local command = l.land == "local" and { "/bin/sh", "-c", BREW_PATH .. LAND_SCRIPT, "sh", l.issue }
-      or { "/bin/sh", "-c", BREW_PATH .. MERGE_SCRIPT, "sh", l.worktree }
+    local command = l.land == "local" and { "/bin/sh", "-c", TOOL_PATH .. LAND_SCRIPT, "sh", l.issue }
+      or { "/bin/sh", "-c", TOOL_PATH .. MERGE_SCRIPT, "sh", l.worktree }
     local _, err = rex.call("session.new_layer", {
       session_id = ctx.session_id,
       window_id = window_id,
@@ -386,23 +404,34 @@ rex.action{
       focus = true,
       layout = { block = { flavor = "com.superlogical.terminal.shell", label = "close", options = {
         cwd = os.getenv("HOME"),
-        command = { "/bin/sh", "-c", BREW_PATH .. CLOSE_SCRIPT, "sh", l.issue, ctx.block_id },
+        command = { "/bin/sh", "-c", TOOL_PATH .. CLOSE_SCRIPT, "sh", l.issue, ctx.block_id },
       } } },
     })
     if err then rex.log("warn", "alto_issue_close: " .. tostring(err)) end
   end),
 }
 
-rex.bind("cmd+shift+m", "alto_issue_merge")
-rex.bind("cmd+shift+x", "alto_issue_close")
-rex.bind("cmd+shift+i", "alto_issue_open")
-rex.bind("cmd+shift+r", "alto_issue_pr")
-rex.bind("cmd+shift+alt+r", "alto_issue_pr_flip")
-rex.bind("cmd+shift+e", "alto_issue_worktree")
-rex.bind("cmd+shift+l", "alto_issue_lazygit")
-rex.bind("cmd+shift+alt+l", "alto_issue_lazygit_float")
-rex.bind("cmd+shift+b", "alto_issue_preview")
-rex.bind("cmd+t", "alto_new_tab")
+local KEYS = {
+  { "cmd+shift+m", "alto_issue_merge" },
+  { "cmd+shift+x", "alto_issue_close" },
+  { "cmd+shift+i", "alto_issue_open" },
+  { "cmd+shift+r", "alto_issue_pr" },
+  { "cmd+shift+alt+r", "alto_issue_pr_flip" },
+  { "cmd+shift+e", "alto_issue_worktree" },
+  { "cmd+shift+l", "alto_issue_lazygit" },
+  { "cmd+shift+alt+l", "alto_issue_lazygit_float" },
+  { "cmd+shift+b", "alto_issue_preview" },
+  { "cmd+t", "alto_new_tab" },
+}
+for _, k in ipairs(KEYS) do
+  rex.bind(k[1], k[2])
+  -- Linux desktops keep Super (cmd) for the window manager (omarchy has Super+T, Super+Shift+M, …) and Rex's Linux
+  -- app uses ctrl+shift, so the same keys also work with ctrl+alt there. Keep in sync with rexKey in src/keys.ts.
+  if not IS_MAC then
+    local key = k[1]:gsub("^cmd%+shift%+alt%+", "ctrl+alt+shift+"):gsub("^cmd%+shift%+", "ctrl+alt+"):gsub("^cmd%+", "ctrl+alt+")
+    rex.bind(key, k[2])
+  end
+end
 rex.bind("ctrl+0", "alto_home")
 -- Opt-in extra keys for alto_home, e.g. "homeKeys": ["cmd+p", "cmd+ctrl+alt+shift+1"] (hyper+1). They can replace Rex's own
 -- shortcuts (cmd+enter is Split Best Fit), and not everyone has Hyper, so none are bound by default. Read at load: run `rex config reload` after a change.
