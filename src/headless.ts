@@ -7,7 +7,7 @@ import { type Config, loadConfig } from "./config.ts";
 import { fetchPRs, mergePRs, withPRs } from "./github.ts";
 import { claudeProjectDir, claudeSessionFor, type LaunchMode, landMode, launch, projectForIssue, resume } from "./launch.ts";
 import { agentBusy, landIssue, landQuestion, LandConflict, planLand } from "./land.ts";
-import { commentOnIssue, createIssue, fetchIssue, fetchIssues, isFinished, type Issue, issueUuid, viaMcp } from "./linear.ts";
+import { commentOnIssue, createIssue, editIssue, fetchIssue, fetchIssues, isFinished, type Issue, issueUuid, viaMcp } from "./linear.ts";
 import { isClaude } from "./names.ts";
 import * as rex from "./rex.ts";
 import { pausedIssues, readState, setPaused } from "./state.ts";
@@ -18,7 +18,7 @@ import { pausedIssues, readState, setPaused } from "./state.ts";
  * asks y/N about asks here too on a terminal; elsewhere it needs --yes.
  */
 
-export const HEADLESS = ["agents", "ls", "send", "launch", "pause", "resume", "close", "merge", "tail", "file", "comment"] as const;
+export const HEADLESS = ["agents", "ls", "send", "launch", "pause", "resume", "close", "merge", "tail", "file", "comment", "edit"] as const;
 type Verb = (typeof HEADLESS)[number];
 
 const OPTIONS = {
@@ -29,6 +29,7 @@ const OPTIONS = {
   task: { type: "string" },
   lines: { type: "string", short: "n" },
   description: { type: "string", short: "d" },
+  title: { type: "string" },
   parent: { type: "string" },
   team: { type: "string" },
   project: { type: "string" },
@@ -44,6 +45,7 @@ type Opts = {
   task?: string;
   lines?: string;
   description?: string;
+  title?: string;
   parent?: string;
   team?: string;
   project?: string;
@@ -194,6 +196,18 @@ async function commentVerb(ctx: Ctx): Promise<Out> {
   if (!body) throw new Error('Usage: alto comment <ISSUE-ID> "<text>" (or pipe the text in)');
   await commentOnIssue(id, body);
   return { text: `Commented on ${id}`, data: { issue: id } };
+}
+
+/** `alto edit <ID> [--title "<title>"] [-d "<description>" | -d -]`: retitles or rescopes an issue through alto's Linear connection. */
+async function editVerb(ctx: Ctx): Promise<Out> {
+  const usage = 'edit <ISSUE-ID> [--title "<title>"] [-d "<description>" | -d -]';
+  const id = issueArg(ctx, usage);
+  const title = ctx.opts.title?.trim();
+  const description = ctx.opts.description === "-" ? await stdinText() : ctx.opts.description;
+  if (!title && description === undefined) throw new Error(`Nothing to change. Usage: alto ${usage}`);
+  await editIssue(id, { title, description });
+  const changed = [title && "title", description !== undefined && "description"].filter(Boolean).join(" and ");
+  return { text: `Updated ${id}'s ${changed}`, data: { issue: id } };
 }
 
 const launchData = (action: string, issue: string, r?: Awaited<ReturnType<typeof launch>>) => ({
@@ -365,6 +379,7 @@ const VERBS: Record<Verb, (ctx: Ctx) => Promise<Out>> = {
   tail: tailVerb,
   file: fileVerb,
   comment: commentVerb,
+  edit: editVerb,
 };
 
 export const isHeadless = (verb: string | undefined): verb is Verb => HEADLESS.includes(verb as Verb);

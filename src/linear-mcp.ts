@@ -447,6 +447,10 @@ export async function createIssue(d: IssueDraft): Promise<{ id: string; uuid: st
   return { id: r.id, uuid: r.uuid, title: r.title, url: r.url };
 }
 
+export async function editIssue(identifier: string, changes: { title?: string; description?: string }) {
+  await call("save_issue", { id: identifier, ...changes });
+}
+
 export async function commentOnIssue(identifier: string, body: string) {
   await call("save_comment", { issueId: identifier, body });
 }

@@ -537,6 +537,13 @@ export async function createIssue(d: IssueDraft): Promise<{ id: string; uuid: st
   return { id: issue.identifier, uuid: issue.id, title: issue.title, url: issue.url };
 }
 
+export async function editIssue(identifier: string, changes: { title?: string; description?: string }) {
+  if (viaMcp()) return mcp.editIssue(identifier, changes);
+  const id = await issueUuid(identifier);
+  if (!id) throw new Error(`Couldn't find ${identifier}`);
+  await linear().updateIssue(id, changes);
+}
+
 export async function commentOnIssue(identifier: string, body: string) {
   if (viaMcp()) return mcp.commentOnIssue(identifier, body);
   const issueId = await issueUuid(identifier);

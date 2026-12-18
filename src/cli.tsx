@@ -203,6 +203,8 @@ Agent commands (for scripts and agents; --json prints one JSON object):
   file "<title>" [-d "<description>" | -d -] [--parent ID] [--label NAME] [--backlog]
                          File an issue in the agent's team and project (or
                          --team/--project); -d - reads the description from stdin
+  edit <ISSUE-ID> [--title "<title>"] [-d "<description>" | -d -]
+                         Retitle an issue or replace its description
   comment <ISSUE-ID> "<text>"
                          Comment on an issue (or pipe the Markdown in)
   pause, close and merge ask y/N like alto; without a terminal they need --yes.
