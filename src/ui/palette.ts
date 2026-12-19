@@ -28,19 +28,20 @@ async function detect() {
     let got = "";
     const done = () => {
       clearTimeout(timer);
-      stdin.off("data", onData);
+      stdin.off("readable", onReadable);
       resolve(got);
     };
-    const onData = (d: Buffer) => {
-      got += d.toString("latin1");
+    // Read the way Ink does: a "data" listener would leave stdin flowing, then paused, and Ink would never hear a key.
+    const onReadable = () => {
+      let d: Buffer | null;
+      while ((d = stdin.read()) !== null) got += d.toString("latin1");
       if (DA1.test(got)) done();
     };
     const timer = setTimeout(done, TIMEOUT_MS);
-    stdin.on("data", onData);
+    stdin.on("readable", onReadable);
     stdout.write(QUERY);
   });
   stdin.setRawMode(false);
-  stdin.pause();
   const typed = reply.replace(REPLIES, "");
   if (typed) stdin.unshift(Buffer.from(typed, "latin1"));
   detected = paletteFrom(reply);
