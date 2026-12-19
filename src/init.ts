@@ -262,6 +262,18 @@ export function findRepos(roots = REPO_ROOTS, cwd = process.cwd()): LocalRepo[] 
   return [...out, ...folders].filter((r, i, all) => all.findIndex((o) => o.path === r.path) === i);
 }
 
+// --no-ignore: a home folder that's a dotfiles repo often ignores everything in it.
+const FD_FLAGS = ["--type", "d", "--ignore-case", "--no-ignore", "--glob", "--absolute-path", "--max-depth", "6", "--exclude", "node_modules"];
+
+/** Folders under home named `name`, case-insensitive: Spotlight on macOS, fd elsewhere. Empty when neither answers. */
+async function foldersNamed(name: string): Promise<string[]> {
+  const r =
+    process.platform === "darwin"
+      ? await execa("mdfind", ["-onlyin", home, `kMDItemFSName == "${name}"c && kMDItemContentType == "public.folder"`], { reject: false, timeout: 5000 })
+      : await execa(findBin("fd") ? "fd" : "fdfind", [...FD_FLAGS, "--", name.replace(/[\\[\]{}*?]/g, "\\$&"), home], { reject: false, timeout: 5000 });
+  return r.stdout.split("\n").map((p) => p.replace(/\/$/, "")).filter(Boolean);
+}
+
 /**
  * Clones anywhere on disk of the GitHub repos the picks' PRs came from, found by folder name with Spotlight. Spotlight
  * doesn't index `.git`, so a hit counts only when its origin matches. Empty when Spotlight is off or finds nothing.
@@ -271,9 +283,7 @@ export async function spotlightRepos(ghRepos: string[], known: LocalRepo[]): Pro
   const hits = await Promise.all(
     [...new Set(ghRepos.map((r) => r.toLowerCase()))].map(async (gh) => {
       const name = gh.split("/")[1]!.replace(/"/g, "");
-      const r = await execa("mdfind", ["-onlyin", home, `kMDItemFSName == "${name}"c && kMDItemContentType == "public.folder"`], { reject: false, timeout: 5000 });
-      return r.stdout
-        .split("\n")
+      return (await foldersNamed(name))
         .filter((p) => p && !have.has(p) && !p.includes("/Library/") && !p.includes("/.") && isDir(join(p, ".git")))
         .map(toRepo)
         .filter((l) => l.origin?.toLowerCase() === gh)
@@ -440,9 +450,7 @@ export async function spotlightFolders(names: string[], known: LocalRepo[]): Pro
   const have = new Set(known.map((r) => r.path));
   const hits = await Promise.all(
     [...new Set(names.map((n) => n.replace(/"/g, "").trim()).filter((n) => n.length >= 3))].map(async (name) => {
-      const r = await execa("mdfind", ["-onlyin", home, `kMDItemFSName == "${name}"c && kMDItemContentType == "public.folder"`], { reject: false, timeout: 5000 });
-      return r.stdout
-        .split("\n")
+      return (await foldersNamed(name))
         .filter((p) => p && !have.has(p) && plainFolder(p))
         .sort((a, b) => a.length - b.length)
         .slice(0, 3)

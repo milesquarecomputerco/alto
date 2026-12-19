@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { execa } from "execa";
+import { openUrl } from "../open.ts";
 import { homedir } from "node:os";
 import { AGENTS, claudeBin, CONFIG_PATH, type Config, type IssuesScope, configuredProjects, findBin, projectFor, resolveClaude, saveConfig } from "../config.ts";
 import { browseAll, cloneRepo, cloneTarget, completePath, fetchSetupData, findPlaces, isFolder, isRepo, groupByTeam, type Pick, pickKey, pickLabel, recommend, suggestRepo, teamTotals, toProject } from "../init.ts";
@@ -894,12 +894,12 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
    */
   const openPr = async (url: string, issueId?: string) => {
     const { prTarget } = config;
-    if (prTarget !== "linear" && prTarget !== "terminal") return void execa("open", [url]);
+    if (prTarget !== "linear" && prTarget !== "terminal") return void openUrl(url);
     const review = await linearReviewUrl(url).catch(() => undefined);
     const warning = review ? undefined : "PR isn't in Linear yet; opened on GitHub";
     if (prTarget === "terminal") return openInPane(review ?? url, `Opening PR #${url.split("/").pop()}`, issueId, warning);
     if (warning) say(warning, "yellow");
-    void execa("open", [review ?? url]);
+    void openUrl(review ?? url);
   };
 
   const openInPane = (url: string, label: string, issueId?: string, warning?: string) => {
@@ -908,7 +908,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
     const agent = issueId ? agents.get(issueId) : undefined;
     const sessionId = agent?.block ? agent.sessionId : rex.currentSession();
     const anchor = agent?.block?.blockId ?? rex.currentBlock();
-    if (!sessionId || !anchor) return void execa("open", [url]);
+    if (!sessionId || !anchor) return void openUrl(url);
     void run(label, async () => {
       const blockId = await rex.splitRun(sessionId, anchor, rex.PR_PANE, rex.browserArgv(bin, url));
       // Splitting beside alto keeps alto's tab in front; an agent's tab has to be brought forward.
@@ -1367,7 +1367,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
       if (key.upArrow || input === "k") return setDetailScroll((s) => Math.max(0, s - 1));
       if (input === " " || key.pageDown) return setDetailScroll((s) => Math.min(max, s + page));
       if (key.pageUp) return setDetailScroll((s) => Math.max(0, s - page));
-      if (input === "o" && detail) return void execa("open", [detail.issue.url]);
+      if (input === "o" && detail) return void openUrl(detail.issue.url);
       if (key.return && detail) return (setMode("normal"), setDetail(null), openIssue(detail.issue, "tab"));
       if (key.escape || input === "i" || input === "q") return (setMode("normal"), setDetail(null));
       return;
@@ -1568,7 +1568,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
       }
       const row = sRows[statsCursor];
       if (!row?.issue) return;
-      if (input === "o") return void execa("open", [row.issue.url]);
+      if (input === "o") return void openUrl(row.issue.url);
       if (key.return) return void openIssue(row.issue, "tab");
       if (input === "S") return void openIssue(row.issue, "split");
       return;
@@ -1613,7 +1613,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
       const row = dRows[todayCursor];
       if (!row || row.kind === "group") return;
       if (row.kind === "pr" && (input === "o" || key.return)) return void openPr(row.pr.url, row.pr.issue);
-      if (input === "o" && row.kind === "issue") return void execa("open", [row.issue.url]);
+      if (input === "o" && row.kind === "issue") return void openUrl(row.issue.url);
       if (input === "i" && row.kind === "issue") return showDetail(row.issue);
       if (row.kind === "issue" && key.return) return void openIssue(row.issue, "tab");
       if (row.kind === "issue" && input === "S") return void openIssue(row.issue, "split");
@@ -1653,7 +1653,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
       if (input === "b") return openIssue(selectedIssue, "tab", false);
       if (input === "A") return pickAgent(selectedIssue);
       if (input === " " || input === "e") return toggleExpanded();
-      if (input === "o") return void execa("open", [selectedIssue.url]);
+      if (input === "o") return void openUrl(selectedIssue.url);
       if (input === "i") return showDetail(selectedIssue);
       if (input === "P") return void pickProject(selectedIssue);
       if (input === "s") return void pickStatus(selectedIssue);
@@ -1709,7 +1709,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
       if (input === "S") return void openIssue(row.issue, "split");
       if (input === "z") return togglePause(row.issue);
       if (input === "X") return closeAndClean(row.issue.identifier);
-      if (input === "o") return void execa("open", [row.issue.url]);
+      if (input === "o") return void openUrl(row.issue.url);
       if (input === "i") return showDetail(row.issue);
       return;
     }
@@ -1754,9 +1754,9 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
     if (input === "o" && row.kind !== "session") {
       const block = row.kind === "window" ? primaryBlock(row.window) : row.block;
       const dev = devOf(block);
-      if (dev) return void (dev.ready ? execa("open", [dev.url]) : (say(`Local app at :${dev.port} is still starting`, "yellow"), execa("open", [dev.url])));
+      if (dev) return void (dev.ready ? openUrl(dev.url) : (say(`Local app at :${dev.port} is still starting`, "yellow"), openUrl(dev.url)));
       const url = issueOf(block)?.issue?.url;
-      return url ? void execa("open", [url]) : say("No local app or issue for this pane", "yellow");
+      return url ? void openUrl(url) : say("No local app or issue for this pane", "yellow");
     }
     if (input === "x" && row.kind !== "session") {
       const isSelf = (row.kind === "block" ? [row.block] : row.window.blocks).some((b) => b.blockId === rex.currentBlock());

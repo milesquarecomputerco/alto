@@ -250,7 +250,20 @@ else if (process.argv[2] === "review-url") {
   const { linearReviewUrl } = await import("./linear.ts");
   const review = await linearReviewUrl(process.argv[3] ?? "").catch(() => undefined);
   if (review) console.log(review);
-} else if (process.argv[2] === "login") await (await import("./linear-mcp.ts")).login();
+} else if (process.argv[2] === "login") {
+  // Not a terminal readline: that would take ctrl+c from the terminal, and pasting a URL needs no line editing.
+  const readline = await import("node:readline");
+  let rl: import("node:readline").Interface | undefined;
+  const readLine = () => new Promise<string>((res) => (rl ??= readline.createInterface({ input: process.stdin, terminal: false })).once("line", res));
+  try {
+    await (await import("./linear-mcp.ts")).login(console.log, readLine);
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exitCode = 1;
+  } finally {
+    rl?.close();
+  }
+}
 else if (process.argv[2] === "logout") {
   await (await import("./linear-mcp.ts")).logout();
   console.log("Signed out of Linear.");
