@@ -24,6 +24,12 @@ async function detect() {
   const { stdin, stdout } = process;
   if (!stdin.isTTY || !stdout.isTTY) return;
   stdin.setRawMode(true);
+  // Ink restores the terminal on a signal only once it's running: until then, do it here.
+  const onSignal = (signal: NodeJS.Signals) => {
+    stdin.setRawMode(false);
+    process.kill(process.pid, signal);
+  };
+  process.once("SIGINT", onSignal).once("SIGTERM", onSignal);
   const reply = await new Promise<string>((resolve) => {
     let got = "";
     const done = () => {
@@ -41,6 +47,7 @@ async function detect() {
     stdin.on("readable", onReadable);
     stdout.write(QUERY);
   });
+  process.off("SIGINT", onSignal).off("SIGTERM", onSignal);
   stdin.setRawMode(false);
   const typed = reply.replace(REPLIES, "");
   if (typed) stdin.unshift(Buffer.from(typed, "latin1"));
