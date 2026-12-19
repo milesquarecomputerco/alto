@@ -169,23 +169,24 @@ async function stdinText(): Promise<string> {
 }
 
 /** `-d -`: an empty read is a forgotten pipe, not a request to clear the description (`-d ""` does that). */
-async function descriptionOpt(d: string | undefined): Promise<string | undefined> {
+async function descriptionOpt(d: string | undefined, verb: "file" | "edit"): Promise<string | undefined> {
   if (d !== "-") return d;
   const text = await stdinText();
-  if (!text) throw new Error('-d - reads the description from stdin, and none was piped in. To clear it, pass -d ""');
+  if (!text) throw new Error(`-d - reads the description from stdin, and none was piped in${verb === "edit" ? '. To clear it, pass -d ""' : ""}`);
   return text;
 }
 
 /** Linear's own not-found errors are written for API callers; an agent needs to know only that the ID is wrong. */
 function notFound(id: string) {
   return (e: unknown): never => {
-    throw /could not find|not found/i.test(String(e)) ? new Error(`Couldn't find ${id}`) : e;
+    throw /could not find issue|entity not found/i.test(String(e)) ? new Error(`Couldn't find ${id}`) : e;
   };
 }
 
 /**
  * `alto file "<title>"`: files an issue through alto's Linear connection, so agents in harnesses without Linear tools
- * can file follow-ups. Team and project come from the parent, else the agent's own issue (ALTO_ISSUE).
+ * can file follow-ups. Team and project come from --team/--project, else the parent, else the agent's own issue (ALTO_ISSUE),
+ * which --team skips.
  */
 async function fileVerb(ctx: Ctx): Promise<Out> {
   const usage = 'file "<title>" [-d "<description>" | -d -] [--parent ID] [--team KEY] [--project NAME] [--label NAME] [--backlog]';
@@ -200,7 +201,7 @@ async function fileVerb(ctx: Ctx): Promise<Out> {
   if (!team) throw new Error(`No team: pass --team, --parent, or run it from an agent pane alto launched. Usage: alto ${usage}`);
   const parentId = parent ? await issueUuid(parent) : undefined;
   if (parent && !parentId) throw new Error(`Couldn't find ${parent}`);
-  const description = await descriptionOpt(o.description);
+  const description = await descriptionOpt(o.description, "file");
   const project = o.project ?? context?.project ?? null;
   const issue = await createIssue({ team, project, title, description, label: o.label ?? null, backlog: o.backlog, parentId });
   const names = { project: `project "${project}"`, label: `label "${o.label}"` };
@@ -225,7 +226,7 @@ async function editVerb(ctx: Ctx): Promise<Out> {
   const usage = 'edit <ISSUE-ID> [--title "<title>"] [-d "<description>" | -d -]';
   const id = issueArg(ctx, usage);
   const title = ctx.opts.title?.trim();
-  const description = await descriptionOpt(ctx.opts.description);
+  const description = await descriptionOpt(ctx.opts.description, "edit");
   if (!title && description === undefined) throw new Error(`Nothing to change. Usage: alto ${usage}`);
   await editIssue(id, { title, description }).catch(notFound(id));
   const changed = [title && "title", description !== undefined && "description"].filter(Boolean).join(" and ");
