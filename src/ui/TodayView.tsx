@@ -2,7 +2,7 @@ import { Box, Text } from "ink";
 import type { PR } from "../github.ts";
 import type { Issue } from "../linear.ts";
 import { linearOrder } from "./IssuesList.tsx";
-import { AgentBadge, type AgentInfo, fitWidth, GroupHeader, selectedBg, truncate, visibleRange, muted } from "./theme.tsx";
+import { AgentBadge, type AgentInfo, fitWidth, GroupHeader, selectedBg, selectedFg, truncate, visibleRange, muted } from "./theme.tsx";
 
 export type TodayRow =
   | { kind: "group"; name: string; count: number }
@@ -116,7 +116,7 @@ export function TodayView({ rows, cursor, height, width, agents, projectOf }: Pr
         const where = whereOf(row, projectOf);
         return (
           <Box key={row.kind === "issue" ? `i-${row.issue.id}` : `p-${row.pr.url}`} width={width} backgroundColor={selected ? selectedBg : undefined}>
-            <Text color={selected ? "white" : muted}>{selected ? "› " : "  "}</Text>
+            <Text color={selected ? selectedFg : muted}>{selected ? "› " : "  "}</Text>
             <Text color={muted}>{id.padEnd(ID_W)}</Text>
             <Text bold={selected}>{truncate(title, titleW - 1).padEnd(titleW)}</Text>
             <Text color={muted}>{truncate(where, WHERE_W - 1).padEnd(WHERE_W)}</Text>

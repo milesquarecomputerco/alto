@@ -3,7 +3,7 @@ import type { Issue } from "../linear.ts";
 import { emptyLine, fmtDuration, fmtTokens, type Line, type Metric, metricValue, OTHER, type Stats } from "../stats.ts";
 import { CACHE_READ_WEIGHT } from "../usage.ts";
 import { Columns, fitColumns, Legend, xAxis } from "./charts.tsx";
-import { accent, fitWidth, scrollOffset, selectedBg, truncate, muted } from "./theme.tsx";
+import { accent, fitWidth, scrollOffset, selectedBg, selectedFg, truncate, muted } from "./theme.tsx";
 
 export const METRICS: { id: Metric; label: string; fmt: (n: number) => string }[] = [
   { id: "tokens", label: "tokens", fmt: fmtTokens },
@@ -112,7 +112,7 @@ function Table({ rows, metric, group, cursor, height, width, colorOf }: TablePro
         const v = metricValue(r.line, metric);
         return (
           <Box key={r.key} width={width} flexShrink={0} backgroundColor={sel ? selectedBg : undefined}>
-            <Text color={sel ? "white" : muted}>{sel ? "› " : "  "}</Text>
+            <Text color={sel ? selectedFg : muted}>{sel ? "› " : "  "}</Text>
             {byIssue ? <Text color={muted}>{r.id!.padEnd(idW)}</Text> : <Text color={colorOf(r.project)}>■ </Text>}
             <Text bold={sel}>{truncate(r.label, labelW - 1).padEnd(byIssue ? labelW : labelW - 2)}</Text>
             {byIssue && <Text color={muted}>{truncate(r.project, projW - 1).padEnd(projW)}</Text>}
