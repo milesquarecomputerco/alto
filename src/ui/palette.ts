@@ -64,24 +64,27 @@ const contrast = (a: Rgb, b: Rgb) => {
   return (hi + 0.05) / (lo + 0.05);
 };
 
+const ALTO_BAR: Rgb = [0x2a, 0x31, 0x42];
+
 /**
- * Secondary text and the selection bar, fitted to the terminal's theme. Some themes make ANSI gray the background
- * color (Solarized dark), which hides "gray" text, and a fixed selection color can clash with the background. Falls
- * back to gray and alto's own bar when the terminal doesn't say.
+ * Secondary text and the selection bar, fitted to the terminal's theme only where alto's defaults fail. Some themes
+ * make ANSI gray the background color (Solarized dark), which hides "gray" text; on a light theme alto's dark bar sits
+ * under dark text. Everywhere else, and when the terminal doesn't say, alto looks as it always has.
  */
 function paletteFrom(reply: string): Palette {
   const fg = color(reply, "10");
   const bg = color(reply, "11");
   if (!fg || !bg) return { muted: "gray" };
-  const bar = mix(bg, fg, 0.12);
+  const light = luminance(bg) > luminance(fg);
+  const bar = light ? mix(bg, fg, 0.12) : ALTO_BAR;
+  const selectedBg = light ? hex(bar) : undefined;
   const gray = color(reply, "4;8");
-  const grayReadable = gray && contrast(gray, bg) >= 3 && contrast(gray, bar) >= 2.5;
-  if (grayReadable) return { muted: "gray", selectedBg: hex(bar) };
-  // As dim as stays readable: start 30% of the way to the background, and step back toward the foreground.
-  let t = 0.3;
-  while (t > 0 && contrast(mix(fg, bg, t), bg) < 3) t -= 0.05;
-  return { muted: hex(mix(fg, bg, Math.max(t, 0))), selectedBg: hex(bar) };
+  if (!gray || contrast(gray, bg) >= 1.5) return { muted: "gray", selectedBg };
+  // The dimmest shade between background and foreground that still reads, on the background and on the bar.
+  let t = 0;
+  while (t < 1 && (contrast(mix(bg, fg, t), bg) < 3 || contrast(mix(bg, fg, t), bar) < 2.5)) t += 0.05;
+  return { muted: hex(mix(bg, fg, Math.min(t, 1))), selectedBg };
 }
 
-/** What detectTerminalPalette found; gray and no bar until it has run, or when the terminal didn't answer. */
+/** What detectTerminalPalette found; gray and alto's bar until it has run, or when the terminal didn't answer. */
 export const terminalPalette = () => detected;
