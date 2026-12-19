@@ -97,7 +97,10 @@ class Provider implements OAuthClientProvider {
     return state === this.expectedState;
   }
   clientInformation() {
-    return load().client;
+    const client = load().client;
+    // A client registered for an older callback port would have its redirect refused: register again.
+    const uris = (client as { redirect_uris?: string[] } | undefined)?.redirect_uris;
+    return uris && !uris.includes(REDIRECT) ? undefined : client;
   }
   saveClientInformation(client: OAuthClientInformationMixed) {
     save({ client });
@@ -129,17 +132,20 @@ class Provider implements OAuthClientProvider {
 }
 
 /**
- * `alto login`: browser sign-in, then one call to confirm it works. `pasted` is the redirect's URL as the person pasted
- * it, for when their browser is on another computer and can't reach the callback.
+ * `alto login`: browser sign-in, then one call to confirm it works. `readLine` reads the redirect's URL as the person
+ * pastes it, for when their browser is on another computer and can't reach the callback.
  */
-export async function login(say: (line: string) => void = console.log, pasted?: Promise<string>) {
+export async function login(say: (line: string) => void = console.log, readLine?: () => Promise<string>) {
   let resolveCode!: (code: string) => void;
   let rejectCode!: (e: Error) => void;
   const code = new Promise<string>((res, rej) => ((resolveCode = res), (rejectCode = rej)));
   const provider = new Provider((url) => {
     say(`Opening Linear to sign in. If nothing opens, visit:\n${url}\n`);
-    if (pasted && !stopForward) say(`If the page after signing in can't connect to localhost, paste its URL here:`);
     void openUrl(url.toString());
+    if (readLine && !stopForward) {
+      say(`If the page after signing in can't connect to localhost, paste its URL here:`);
+      void readPasted(readLine);
+    }
   });
 
   const callback = (url: URL) => {
@@ -149,7 +155,14 @@ export async function login(say: (line: string) => void = console.log, pasted?: 
     else rejectCode(new Error(url.searchParams.get("error_description") ?? url.searchParams.get("error") ?? "Sign-in failed: bad callback"));
     return ok;
   };
-  void pasted?.then((line) => callback(new URL(line.trim(), REDIRECT)), () => {});
+  const readPasted = async (readLine: () => Promise<string>) => {
+    for (;;) {
+      const line = (await readLine()).trim();
+      const url = URL.canParse(line) ? new URL(line) : undefined;
+      if (url?.searchParams.has("code") || url?.searchParams.has("error")) return void callback(url);
+      say("That isn't the page's URL: it starts with http://localhost and has ?code= in it. Paste it again:");
+    }
+  };
 
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", REDIRECT);
@@ -158,6 +171,7 @@ export async function login(say: (line: string) => void = console.log, pasted?: 
     res.writeHead(ok ? 200 : 400, { "content-type": "text/plain" }).end(ok ? "alto is connected to Linear. You can close this tab." : "Sign-in failed. Check the terminal.");
   });
   await new Promise<void>((res, rej) => server.once("error", rej).listen(PORT, "127.0.0.1", res));
+  if (process.platform !== "darwin") say("Starting sign-in…");
   const stopForward = process.platform === "darwin" ? undefined : await forwardFromClient(PORT).catch(() => undefined);
 
   try {

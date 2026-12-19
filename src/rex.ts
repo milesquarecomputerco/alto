@@ -269,8 +269,9 @@ export function currentSession(): string | undefined {
 
 /** Opens a URL in the browser of the computer showing alto, which can be another one than alto runs on. */
 export async function openOnClient(url: string) {
-  const { exitCode } = await execa("rex", ["open", url], { reject: false, timeout: 10_000 });
-  if (exitCode === 0) return;
+  const r = await execa("rex", ["open", url], { reject: false, timeout: 10_000 });
+  // A slow app may still open it: sending it again could open it twice.
+  if (r.exitCode === 0 || r.timedOut || /did not answer/.test(r.stderr)) return;
   // Rex apps older than the server's CLI reject the localhost forward `rex open` asks for with a sign-in link.
   const app = process.env.REX_CLIENT ? undefined : await ownerOf(currentBlock());
   await appAction(app, "client.url.open", { url });

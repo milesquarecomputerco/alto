@@ -244,11 +244,17 @@ else if (process.argv[2] === "review-url") {
   const review = await linearReviewUrl(process.argv[3] ?? "").catch(() => undefined);
   if (review) console.log(review);
 } else if (process.argv[2] === "login") {
-  const rl = (await import("node:readline/promises")).createInterface({ input: process.stdin, output: process.stdout });
+  // Not a terminal readline: that would take ctrl+c from the terminal, and pasting a URL needs no line editing.
+  const readline = await import("node:readline");
+  let rl: import("node:readline").Interface | undefined;
+  const readLine = () => new Promise<string>((res) => (rl ??= readline.createInterface({ input: process.stdin, terminal: false })).once("line", res));
   try {
-    await (await import("./linear-mcp.ts")).login(console.log, rl.question(""));
+    await (await import("./linear-mcp.ts")).login(console.log, readLine);
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exitCode = 1;
   } finally {
-    rl.close();
+    rl?.close();
   }
 }
 else if (process.argv[2] === "logout") {
