@@ -31,7 +31,8 @@ async function appAction(app: string | undefined, action: string, args: object) 
       return await rex([...(app ? ["-C", app] : []), "do", action, "--args", JSON.stringify(args)]);
     } catch (e) {
       const typing = ((e as { stderr?: string }).stderr ?? String(e)).includes("The person is typing");
-      if (!typing || attempt >= 15) throw e;
+      if (!typing) throw e;
+      if (attempt >= 15) throw new Error("Rex is busy with a key press; try again");
       await new Promise((r) => setTimeout(r, 200));
     }
   }
