@@ -142,7 +142,8 @@ export async function login(say: (line: string) => void = console.log, readLine?
   const provider = new Provider((url) => {
     say(`Opening Linear to sign in. If nothing opens, visit:\n${url}\n`);
     void openUrl(url.toString());
-    if (readLine && !stopForward) {
+    // On macOS the browser is on this computer, so the redirect reaches alto.
+    if (readLine && process.platform !== "darwin" && !stopForward) {
       say(`If the page after signing in can't connect to localhost, paste its URL here:`);
       void readPasted(readLine);
     }
