@@ -134,7 +134,8 @@ local TOOL_PATH = IS_MAC and "PATH=/opt/homebrew/bin:/usr/local/bin:$PATH; "
 -- action's shell has no pane to pick the app by, so name the app the key was pressed in.
 local function open_env(ctx)
   if IS_MAC then return "" end
-  return (ctx.client_id and "REX_CLIENT=" .. sh_quote(ctx.client_id) .. " " or "") .. "BROWSER=rex-open "
+  local from_app = ctx.client_id and (ctx.origin == "key" or ctx.origin == "palette")
+  return (from_app and "REX_CLIENT=" .. sh_quote(ctx.client_id) .. " " or "") .. "BROWSER=rex-open "
 end
 local function open_cmd(ctx) return IS_MAC and "open" or open_env(ctx) .. "rex open" end
 
