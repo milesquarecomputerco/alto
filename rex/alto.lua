@@ -121,17 +121,22 @@ end
 
 local function sh_quote(s) return "'" .. (s:gsub("'", "'\\''")) .. "'" end
 
--- Rex's server and the shells it starts don't get the PATH your shell rc sets, so add where alto, gh and the rest are
--- usually installed: Homebrew, Linuxbrew, mise and ~/.local/bin.
 -- Rex Lua has no os.execute or io.popen; rex.exec runs an argv and waits.
-local TOOL_PATH = 'PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:$PATH"; '
-
 local uname = rex.exec{ "uname" }
 local IS_MAC = uname and uname.ok and uname.stdout:match("^Darwin") ~= nil
 
--- Off macOS the browser is on the computer showing Rex, which can be another one: `rex open` sends links there.
-local OPEN = IS_MAC and "open" or "rex open"
-local BROWSER_ENV = IS_MAC and "" or "BROWSER=rex-open "
+-- Rex's server and the shells it starts don't get the PATH your shell rc sets, so add where alto, gh and the rest are
+-- usually installed: Homebrew on macOS; Linuxbrew, mise and ~/.local/bin elsewhere.
+local TOOL_PATH = IS_MAC and "PATH=/opt/homebrew/bin:/usr/local/bin:$PATH; "
+  or 'PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:$PATH"; '
+
+-- Off macOS the browser is on the computer showing Rex, which can be another one: `rex open` sends links there. The
+-- action's shell has no pane to pick the app by, so name the app the key was pressed in.
+local function open_env(ctx)
+  if IS_MAC then return "" end
+  return (ctx.client_id and "REX_CLIENT=" .. sh_quote(ctx.client_id) .. " " or "") .. "BROWSER=rex-open "
+end
+local function open_cmd(ctx) return IS_MAC and "open" or open_env(ctx) .. "rex open" end
 
 -- Runs a shell command in the background so a slow `gh` doesn't block the action.
 local function spawn(cmd)
@@ -170,10 +175,10 @@ rex.action{
   title = "Alto: Open Issue in Linear",
   category = "Alto",
   keywords = "alto linear issue open",
-  run = with_launch("alto_issue_open", function(l, launches)
+  run = with_launch("alto_issue_open", function(l, launches, ctx)
     local url = issue_url(l, launches)
     if not url then return rex.log("warn", "alto_issue_open: no URL recorded for " .. l.issue) end
-    spawn(OPEN .. " " .. sh_quote(url))
+    spawn(open_cmd(ctx) .. " " .. sh_quote(url))
   end),
 }
 
@@ -232,7 +237,7 @@ rex.action{
   run = with_launch("alto_issue_pr", function(l, _, ctx)
     local config = read_config()
     if config.prTarget == "terminal" then return browser_split("alto_issue_pr", "pr", PR_URL, l, ctx, config.zoomBrowser) end
-    spawn("cd " .. sh_quote(l.worktree) .. " && (" .. BROWSER_ENV .. "gh pr view --web || " .. BROWSER_ENV .. "gh browse --branch \"$(git branch --show-current)\")")
+    spawn("cd " .. sh_quote(l.worktree) .. " && (" .. open_env(ctx) .. "gh pr view --web || " .. open_env(ctx) .. "gh browse --branch \"$(git branch --show-current)\")")
   end),
 }
 

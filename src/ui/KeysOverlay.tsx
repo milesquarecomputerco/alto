@@ -20,7 +20,7 @@ export const KEY_SECTIONS: Section[] = [
       ["n", "new issue (quick capture; reopens a failed one)"],
       ["tab (in n)", "also start it in background"],
       ["@ (in n)", "pick project"],
-      ["⌥←→ ^w ^u (in n)", "word jump, delete"],
+      [`${process.platform === "darwin" ? "⌥" : "alt+"}←→ ^w ^u (in n)`, "word jump, delete"],
       ["f", "feedback about alto, to its maintainer"],
       ["r", "refresh"],
       ["U", "update alto, when a new version is out"],

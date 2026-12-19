@@ -33,6 +33,7 @@ async function rex(): Promise<Check> {
   const rc = await remoteControl().catch((e: Error) => e);
   if (rc === "no-app") return { name, ok: false, required: true, detail: "the Rex app isn't open" };
   if (rc === "off") return { name, ok: false, required: true, detail: "Remote Control is off: in Rex, turn on Settings → General → Remote Control" };
+  if (rc === "unknown") return { name, ok: true, required: true, detail: "answering (this Rex app can't report Remote Control: if jumps fail, turn it on in the host's settings)" };
   if (rc instanceof Error) return { name, ok: false, required: true, detail: `can't reach the Rex app: ${rc.message.split("\n")[0]}` };
   return { name, ok: true, required: true, detail: "answering" };
 }

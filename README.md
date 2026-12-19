@@ -23,7 +23,7 @@ Experimental, like the rest of the stack outside macOS. What differs:
 - **Rex keys** use `ctrl+alt` where macOS uses `cmd+shift` or `cmd` (see [Keys](#keys))
 - **Links open on the computer showing Rex** through `rex open`, which matters when Rex is attached to a remote server
 - **`alto login`** keeps its tokens in `~/.config/alto/linear-mcp.json`. When the browser is on another computer, the sign-in's `localhost` redirect reaches alto through a Rex forward if a Rex host has the same label as that computer's Rex app (`rex hosts add <label> <endpoint>`); otherwise alto asks you to paste the page's URL
-- **`alto init`** finds folders with `fd` in place of Spotlight
+- **`alto init`** finds folders with `fd` (`fdfind` on Debian and Ubuntu) in place of Spotlight, up to 6 levels under your home folder
 - **`cmd+shift+e`'s equivalent** opens nvim in a split beside the agent unless `editor` is set
 
 ## Quickstart

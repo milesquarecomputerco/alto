@@ -189,17 +189,22 @@ export async function jumpTo(sessionId: string, windowId?: string, blockId?: str
     await appAction(app, "session.select", args);
   } catch (e) {
     const msg = (e as { stderr?: string }).stderr ?? String(e);
-    if (msg.includes("Remote Control")) throw new Error("Turn on Remote Control in Rex → Settings → General to switch sessions");
+    if (/remote control/i.test(msg)) throw new Error(REMOTE_CONTROL_OFF);
     throw e;
   }
   if (blockId && !(await otherPaneZoomed(sessionId, windowId, blockId))) await rex(["block", "focus", blockId, "-s", sessionId]).catch(() => {});
 }
 
+// Rex on macOS has the switch in Settings → General; Rex Rune has one per host.
+const REMOTE_CONTROL_OFF =
+  process.platform === "darwin" ? "Turn on Remote Control in Rex → Settings → General to switch sessions" : "Turn on Remote Control for this host in Rex Rune's settings to switch sessions";
+
 /**
  * Whether Rex lets alto drive the app, as jumps need. `rex ls` answers with Remote Control off, so this runs a
- * read-only app action on the app a jump would use. `no-app` when no Rex app is connected.
+ * read-only app action on the app a jump would use. `no-app` when no Rex app is connected; `unknown` when the app has
+ * no read-only action to try (Rex Rune).
  */
-export async function remoteControl(): Promise<"on" | "off" | "no-app"> {
+export async function remoteControl(): Promise<"on" | "off" | "no-app" | "unknown"> {
   let app: string | undefined;
   if (!process.env.REX_CLIENT) {
     app = await ownerOf(currentBlock());
@@ -215,9 +220,9 @@ export async function remoteControl(): Promise<"on" | "off" | "no-app"> {
     return "on";
   } catch (e) {
     const msg = (e as { stderr?: string }).stderr ?? String(e);
-    if (msg.includes("Remote Control")) return "off";
-    // Rex's Linux app has no updater, so it doesn't offer the probe action; it answering at all means it can be driven.
-    if (msg.includes("does not offer")) return "on";
+    if (/remote control/i.test(msg)) return "off";
+    // Rex Rune has no updater, so it doesn't offer the probe, and the CLI refuses from the app's action list without asking it.
+    if (msg.includes("does not offer")) return "unknown";
     throw e;
   }
 }

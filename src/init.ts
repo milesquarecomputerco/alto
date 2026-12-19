@@ -262,12 +262,15 @@ export function findRepos(roots = REPO_ROOTS, cwd = process.cwd()): LocalRepo[] 
   return [...out, ...folders].filter((r, i, all) => all.findIndex((o) => o.path === r.path) === i);
 }
 
+// --no-ignore: a home folder that's a dotfiles repo often ignores everything in it.
+const FD_FLAGS = ["--type", "d", "--ignore-case", "--no-ignore", "--glob", "--absolute-path", "--max-depth", "6", "--exclude", "node_modules"];
+
 /** Folders under home named `name`, case-insensitive: Spotlight on macOS, fd elsewhere. Empty when neither answers. */
 async function foldersNamed(name: string): Promise<string[]> {
   const r =
     process.platform === "darwin"
       ? await execa("mdfind", ["-onlyin", home, `kMDItemFSName == "${name}"c && kMDItemContentType == "public.folder"`], { reject: false, timeout: 5000 })
-      : await execa("fd", ["--type", "d", "--ignore-case", "--glob", "--absolute-path", "--max-depth", "6", "--exclude", "node_modules", name, home], { reject: false, timeout: 5000 });
+      : await execa(findBin("fd") ? "fd" : "fdfind", [...FD_FLAGS, "--", name.replace(/[\\[\]{}*?]/g, "\\$&"), home], { reject: false, timeout: 5000 });
   return r.stdout.split("\n").map((p) => p.replace(/\/$/, "")).filter(Boolean);
 }
 
