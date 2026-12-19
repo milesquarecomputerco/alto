@@ -68,7 +68,7 @@ const ALTO_BAR: Rgb = [0x2a, 0x31, 0x42];
 
 /**
  * Secondary text and the selection bar, fitted to the terminal's theme only where alto's defaults fail. Some themes
- * make ANSI gray the background color (Solarized dark), which hides "gray" text; on a light theme alto's dark bar sits
+ * make ANSI gray the background color, which hides "gray" text; on a light theme alto's dark bar sits
  * under dark text. Everywhere else, and when the terminal doesn't say, alto looks as it always has.
  */
 function paletteFrom(reply: string): Palette {
@@ -79,7 +79,8 @@ function paletteFrom(reply: string): Palette {
   const bar = light ? mix(bg, fg, 0.12) : ALTO_BAR;
   const selectedBg = light ? hex(bar) : undefined;
   const gray = color(reply, "4;8");
-  if (!gray || contrast(gray, bg) >= 1.5) return { muted: "gray", selectedBg };
+  // Gray is wrong when it vanishes (Solarized dark) or outweighs the text it's meant to sit under (Solarized light).
+  if (!gray || (contrast(gray, bg) >= 1.5 && contrast(gray, bg) <= contrast(fg, bg))) return { muted: "gray", selectedBg };
   // The dimmest shade between background and foreground that still reads, on the background and on the bar.
   let t = 0;
   while (t < 1 && (contrast(mix(bg, fg, t), bg) < 3 || contrast(mix(bg, fg, t), bar) < 2.5)) t += 0.05;
