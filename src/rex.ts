@@ -156,6 +156,16 @@ export async function closeWindow(sessionId: string, windowId: string) {
   await rex(["window", "close", "-s", sessionId, windowId]);
 }
 
+/**
+ * Closes a tab, and its session too when that was the last tab: Rex keeps empty sessions, and alto recreates a
+ * project's session on its next launch. Checks the live session, so one that gained a tab (or holds alto) stays.
+ */
+export async function closeWindowAndEmptySession(sessionId: string, windowId: string) {
+  await closeWindow(sessionId, windowId);
+  const view = await rexJson<Partial<View>>(["api", "call", "session.view", "-s", sessionId]).catch(() => undefined);
+  if (view && !view.windows?.length) await rex(["kill", sessionId]).catch(() => {});
+}
+
 export async function closeBlock(sessionId: string, blockId: string) {
   await rex(["block", "close", "-s", sessionId, blockId]);
 }

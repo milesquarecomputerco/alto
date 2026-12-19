@@ -6,7 +6,7 @@ import { teardownWorktree } from "./devservers.ts";
 import { branchOf, defaultBranch, git } from "./launch.ts";
 import { fetchStateTypes, isFinished } from "./linear.ts";
 import { childRepos, projectKind } from "./repos.ts";
-import { closeBlock, closeWindow, currentBlock, PR_PANE, type RexBlock, type RexSession } from "./rex.ts";
+import { closeBlock, closeWindowAndEmptySession, currentBlock, PR_PANE, type RexBlock, type RexSession } from "./rex.ts";
 import { type Launch, markClosed, readState, updateState } from "./state.ts";
 
 const MARKER = "/.claude/worktrees/";
@@ -288,7 +288,7 @@ export function closePrompt(issue: string, agentState: string | undefined, ws: I
 
 /**
  * Manual close: shuts every pane open in the issue's worktree (agent, dev server, lazygit) plus the agent's own pane and its PR pane,
- * then removes the worktree, keeping the branch when it has unmerged commits. A tab whose panes all close goes with them.
+ * then removes the worktree, keeping the branch when it has unmerged commits. A tab whose panes all close goes with them, and a session whose tabs all close.
  * Never touches alto's own pane. The conversation stays resumable: resume rebuilds the worktree.
  */
 export async function closeIssue(config: Config, tree: RexSession[], issue: string, agentBlock: string | undefined, ws: IssueWorktree[]): Promise<string> {
@@ -302,7 +302,7 @@ export async function closeIssue(config: Config, tree: RexSession[], issue: stri
       const blocks = win.blocks.filter((b) => closing(b) || (hasAgent && b.label === PR_PANE && b.blockId !== self));
       if (!blocks.length) continue;
       if (blocks.some((b) => b.blockId === self)) throw new Error(`alto's own pane is in ${issue}'s worktree`);
-      if (blocks.length === win.blocks.length) await closeWindow(s.sessionId, win.windowId);
+      if (blocks.length === win.blocks.length) await closeWindowAndEmptySession(s.sessionId, win.windowId);
       else for (const b of blocks) await closeBlock(s.sessionId, b.blockId);
       panes += blocks.length;
     }

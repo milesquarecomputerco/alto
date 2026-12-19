@@ -233,7 +233,7 @@ When an issue goes Done, alto closes its agent and cleans up the worktree, keepi
 
 - When an issue goes Done or Canceled in Linear (say, its PR merged), alto closes its agent's pane within about 10 seconds (30 with `alto login` instead of an API key)
 - Works wherever you merged: Linear, GitHub or `cmd+shift+m`
-- If the agent was the tab's only pane, the whole tab closes
+- If the agent was the tab's only pane, the whole tab closes, and the session too if that was its last tab
 - Agents still working or waiting on you stay open until they settle
 - Off: `"autoCloseDone": false`
 
