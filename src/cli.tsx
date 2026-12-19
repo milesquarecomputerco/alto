@@ -200,7 +200,7 @@ Agent commands (for scripts and agents; --json prints one JSON object):
                          Close an issue's agent and clean up its worktree
   merge <ISSUE-ID>       Merge the issue's PRs
   tail <ISSUE-ID> [-n N] Print the last N turns of the agent's conversation
-  file "<title>" [-d "<description>" | -d -] [--parent ID] [--label NAME] [--backlog]
+  file "<title>" [-d "<description>" | -d -] [--parent ID] [--team KEY] [--project NAME] [--label NAME] [--backlog]
                          File an issue in the agent's team and project (or
                          --team/--project); -d - reads the description from stdin
   edit <ISSUE-ID> [--title "<title>"] [-d "<description>" | -d -]

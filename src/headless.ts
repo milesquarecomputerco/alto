@@ -168,6 +168,21 @@ async function stdinText(): Promise<string> {
   return Buffer.concat(chunks).toString("utf8").trim();
 }
 
+/** `-d -`: an empty read is a forgotten pipe, not a request to clear the description (`-d ""` does that). */
+async function descriptionOpt(d: string | undefined): Promise<string | undefined> {
+  if (d !== "-") return d;
+  const text = await stdinText();
+  if (!text) throw new Error('-d - reads the description from stdin, and none was piped in. To clear it, pass -d ""');
+  return text;
+}
+
+/** Linear's own not-found errors are written for API callers; an agent needs to know only that the ID is wrong. */
+function notFound(id: string) {
+  return (e: unknown): never => {
+    throw /could not find|not found/i.test(String(e)) ? new Error(`Couldn't find ${id}`) : e;
+  };
+}
+
 /**
  * `alto file "<title>"`: files an issue through alto's Linear connection, so agents in harnesses without Linear tools
  * can file follow-ups. Team and project come from the parent, else the agent's own issue (ALTO_ISSUE).
@@ -178,13 +193,14 @@ async function fileVerb(ctx: Ctx): Promise<Out> {
   if (!title) throw new Error(`Usage: alto ${usage}`);
   const o = ctx.opts;
   const parent = o.parent?.toUpperCase();
-  const around = parent ?? process.env.ALTO_ISSUE?.toUpperCase();
-  const context = around ? await fetchIssue(around) : undefined;
+  // --team means the agent is filing elsewhere, so its own issue no longer says where.
+  const around = parent ?? (o.team ? undefined : process.env.ALTO_ISSUE?.toUpperCase());
+  const context = around ? await fetchIssue(around).catch(notFound(around)) : undefined;
   const team = o.team?.toUpperCase() ?? context?.team;
   if (!team) throw new Error(`No team: pass --team, --parent, or run it from an agent pane alto launched. Usage: alto ${usage}`);
   const parentId = parent ? await issueUuid(parent) : undefined;
   if (parent && !parentId) throw new Error(`Couldn't find ${parent}`);
-  const description = o.description === "-" ? await stdinText() : o.description;
+  const description = await descriptionOpt(o.description);
   const issue = await createIssue({ team, project: o.project ?? context?.project ?? null, title, description, label: o.label ?? null, backlog: o.backlog, parentId });
   return { text: `Filed ${issue.id}: ${issue.title}${issue.url ? `\n${issue.url}` : ""}`, data: { issue: issue.id, title: issue.title, url: issue.url ?? null } };
 }
@@ -194,7 +210,7 @@ async function commentVerb(ctx: Ctx): Promise<Out> {
   const id = issueArg(ctx, 'comment <ISSUE-ID> "<text>"');
   const body = ctx.args.slice(1).join(" ").trim() || (await stdinText());
   if (!body) throw new Error('Usage: alto comment <ISSUE-ID> "<text>" (or pipe the text in)');
-  await commentOnIssue(id, body);
+  await commentOnIssue(id, body).catch(notFound(id));
   return { text: `Commented on ${id}`, data: { issue: id } };
 }
 
@@ -203,9 +219,9 @@ async function editVerb(ctx: Ctx): Promise<Out> {
   const usage = 'edit <ISSUE-ID> [--title "<title>"] [-d "<description>" | -d -]';
   const id = issueArg(ctx, usage);
   const title = ctx.opts.title?.trim();
-  const description = ctx.opts.description === "-" ? await stdinText() : ctx.opts.description;
+  const description = await descriptionOpt(ctx.opts.description);
   if (!title && description === undefined) throw new Error(`Nothing to change. Usage: alto ${usage}`);
-  await editIssue(id, { title, description });
+  await editIssue(id, { title, description }).catch(notFound(id));
   const changed = [title && "title", description !== undefined && "description"].filter(Boolean).join(" and ");
   return { text: `Updated ${id}'s ${changed}`, data: { issue: id } };
 }
