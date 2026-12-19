@@ -440,19 +440,19 @@ export async function createIssue(d: IssueDraft): Promise<CreatedIssue> {
   const base = { team: d.team, title: d.title, description: d.description || undefined, assignee: "me", state: d.backlog ? "backlog" : "unstarted", parentId: d.parentId };
   const given: CreatedIssue["dropped"] = [...(d.project ? (["project"] as const) : []), ...(d.label ? (["label"] as const) : [])];
   // An unknown project or label name fails the whole call, where the API path skips just that field. Match it by
-  // dropping one field at a time, then both, so a typo in one doesn't cost the other.
-  const tries = [given, ...given.map((f) => given.filter((g) => g !== f)), ...(given.length > 1 ? [[]] : [])];
-  let failure: unknown;
-  for (const keep of tries) {
+  // dropping the field Linear names and trying again; any other failure is thrown as is, since save_issue isn't idempotent.
+  let keep = given;
+  for (;;) {
     const extras = { ...(keep.includes("project") && { project: d.project }), ...(keep.includes("label") && { labels: [d.label] }) };
     try {
       const r = await call<Raw>("save_issue", { ...base, ...extras });
       return { id: r.id, uuid: r.uuid, title: r.title, url: r.url, dropped: given.filter((f) => !keep.includes(f)) };
     } catch (e) {
-      failure ??= e;
+      const unknown = keep.find((f) => new RegExp(`could not find ${f} "`, "i").test(String(e)));
+      if (!unknown) throw e;
+      keep = keep.filter((f) => f !== unknown);
     }
   }
-  throw failure;
 }
 
 export async function editIssue(identifier: string, changes: { title?: string; description?: string }) {
