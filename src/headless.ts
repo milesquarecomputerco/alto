@@ -201,8 +201,14 @@ async function fileVerb(ctx: Ctx): Promise<Out> {
   const parentId = parent ? await issueUuid(parent) : undefined;
   if (parent && !parentId) throw new Error(`Couldn't find ${parent}`);
   const description = await descriptionOpt(o.description);
-  const issue = await createIssue({ team, project: o.project ?? context?.project ?? null, title, description, label: o.label ?? null, backlog: o.backlog, parentId });
-  return { text: `Filed ${issue.id}: ${issue.title}${issue.url ? `\n${issue.url}` : ""}`, data: { issue: issue.id, title: issue.title, url: issue.url ?? null } };
+  const project = o.project ?? context?.project ?? null;
+  const issue = await createIssue({ team, project, title, description, label: o.label ?? null, backlog: o.backlog, parentId });
+  const names = { project: `project "${project}"`, label: `label "${o.label}"` };
+  const dropped = issue.dropped.length ? `\nFiled without ${issue.dropped.map((f) => names[f]).join(" or ")}: not found in ${team}` : "";
+  return {
+    text: `Filed ${issue.id}: ${issue.title}${issue.url ? `\n${issue.url}` : ""}${dropped}`,
+    data: { issue: issue.id, title: issue.title, url: issue.url ?? null, dropped: issue.dropped },
+  };
 }
 
 /** `alto comment <ID> "<text>"`: comments on an issue through alto's Linear connection (Markdown; or pipe it in). */

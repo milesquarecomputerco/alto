@@ -198,8 +198,12 @@ async function launchPrompt(issue: Issue, name: LaunchPrompt, cwd: string, confi
     vars.description = detail ? detail.description.trim() || "None." : unavailable;
     vars.comments = detail ? formatComments(detail) : unavailable;
   }
-  // Appended rather than a placeholder, so prompts people customized get it too.
-  return `${prompt(name, vars)}\n\n${prompt("launch-alto", vars)}`;
+  return withAltoNote(prompt(name, vars), issue);
+}
+
+/** Appended rather than a placeholder, so prompts people customized, and `--task` prompts, get it too. */
+function withAltoNote(text: string, issue: Issue) {
+  return `${text}\n\n${prompt("launch-alto", { id: issue.identifier, alto: altoCommand() })}`;
 }
 
 /**
@@ -219,7 +223,7 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode, foc
   if (useWorktree) await excludeWorktreesDir(repo).catch(() => {});
   const [create, text] = await Promise.all([
     fresh ? worktreeAddCommand(repo, cwd, issue) : undefined,
-    task ?? launchPrompt(issue, kind === "repos" ? "launch-repos" : !isGit ? "launch-folder" : useWorktree ? "launch" : "launch-checkout", cwd, config, project),
+    task ? withAltoNote(task, issue) : launchPrompt(issue, kind === "repos" ? "launch-repos" : !isGit ? "launch-folder" : useWorktree ? "launch" : "launch-checkout", cwd, config, project),
   ]);
   const agent = config.agentCommand.replace("{prompt}", () => promptArg(issue.identifier, text));
   // Pin the Claude session ID so the issue can be resumed after it's finished and its tab closed.

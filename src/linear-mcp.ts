@@ -10,7 +10,7 @@ import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } fr
 import { execa, execaSync } from "execa";
 import { otherHome } from "./config.ts";
 import type { SetupData } from "./init.ts";
-import { sortStates, type BacklogScope, type CycleData, type IssueCandidate, type IssueSource, type IssueDetail, type IssueDraft, type IssueEvent, type Issue, type IssueState, type Project } from "./linear.ts";
+import { sortStates, type BacklogScope, type CycleData, type IssueCandidate, type IssueSource, type IssueDetail, type CreatedIssue, type IssueDraft, type IssueEvent, type Issue, type IssueState, type Project } from "./linear.ts";
 
 const SERVER = new URL("https://mcp.linear.app/mcp");
 const PORT = 8787;
@@ -436,15 +436,23 @@ export async function issueUuid(identifier: string): Promise<string | undefined>
   return call<{ uuid: string }>("get_issue", { id: identifier, fields: ["uuid"] }).then((r) => r.uuid, () => undefined);
 }
 
-export async function createIssue(d: IssueDraft): Promise<{ id: string; uuid: string; title: string; url?: string }> {
+export async function createIssue(d: IssueDraft): Promise<CreatedIssue> {
   const base = { team: d.team, title: d.title, description: d.description || undefined, assignee: "me", state: d.backlog ? "backlog" : "unstarted", parentId: d.parentId };
-  const extras = { ...(d.project && { project: d.project }), ...(d.label && { labels: [d.label] }) };
-  // The API path drops unknown project/label names; match that by retrying without them.
-  const r = await call<Raw>("save_issue", { ...base, ...extras }).catch((e) => {
-    if (!Object.keys(extras).length) throw e;
-    return call<Raw>("save_issue", base);
-  });
-  return { id: r.id, uuid: r.uuid, title: r.title, url: r.url };
+  const given: CreatedIssue["dropped"] = [...(d.project ? (["project"] as const) : []), ...(d.label ? (["label"] as const) : [])];
+  // An unknown project or label name fails the whole call, where the API path skips just that field. Match it by
+  // dropping one field at a time, then both, so a typo in one doesn't cost the other.
+  const tries = [given, ...given.map((f) => given.filter((g) => g !== f)), ...(given.length > 1 ? [[]] : [])];
+  let failure: unknown;
+  for (const keep of tries) {
+    const extras = { ...(keep.includes("project") && { project: d.project }), ...(keep.includes("label") && { labels: [d.label] }) };
+    try {
+      const r = await call<Raw>("save_issue", { ...base, ...extras });
+      return { id: r.id, uuid: r.uuid, title: r.title, url: r.url, dropped: given.filter((f) => !keep.includes(f)) };
+    } catch (e) {
+      failure ??= e;
+    }
+  }
+  throw failure;
 }
 
 export async function editIssue(identifier: string, changes: { title?: string; description?: string }) {

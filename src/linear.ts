@@ -488,6 +488,8 @@ export async function issueUuid(identifier: string): Promise<string | undefined>
 }
 
 export type IssueDraft = { team: string; project?: string | null; title: string; description?: string; label?: string | null; backlog?: boolean; parentId?: string };
+/** `dropped`: the draft's project or label, when the team has none by that name and the issue was filed without it. */
+export type CreatedIssue = { id: string; uuid: string; title: string; url?: string; dropped: ("project" | "label")[] };
 
 type Meta = {
   viewerId: string;
@@ -516,25 +518,28 @@ function teamMeta(): Promise<Meta> {
 }
 
 /** Creates an issue assigned to me, in Todo (or Backlog). Unknown project/label names are dropped. */
-export async function createIssue(d: IssueDraft): Promise<{ id: string; uuid: string; title: string; url?: string }> {
+export async function createIssue(d: IssueDraft): Promise<CreatedIssue> {
   if (viaMcp()) return mcp.createIssue(d);
   const m = await teamMeta();
   const team = m.teams.find((t) => t.key === d.team);
   if (!team) throw new Error(`Couldn't create issue: unknown team ${d.team}`);
   const state = team.states.filter((s) => s.type === (d.backlog ? "backlog" : "unstarted")).sort((a, b) => a.position - b.position)[0];
+  const projectId = team.projects.find((p) => p.name === d.project)?.id;
+  const labelIds = d.label ? team.labels.filter((l) => l.name === d.label).map((l) => l.id) : undefined;
   const res = await linear().createIssue({
     teamId: team.id,
     title: d.title,
     description: d.description || undefined,
-    projectId: team.projects.find((p) => p.name === d.project)?.id,
-    labelIds: d.label ? team.labels.filter((l) => l.name === d.label).map((l) => l.id) : undefined,
+    projectId,
+    labelIds,
     assigneeId: m.viewerId,
     stateId: state?.id,
     parentId: d.parentId,
   });
   const issue = await res.issue;
   if (!issue) throw new Error("Couldn't create issue: Linear returned no issue");
-  return { id: issue.identifier, uuid: issue.id, title: issue.title, url: issue.url };
+  const dropped: CreatedIssue["dropped"] = [...(d.project && !projectId ? (["project"] as const) : []), ...(d.label && !labelIds?.length ? (["label"] as const) : [])];
+  return { id: issue.identifier, uuid: issue.id, title: issue.title, url: issue.url, dropped };
 }
 
 export async function editIssue(identifier: string, changes: { title?: string; description?: string }) {
