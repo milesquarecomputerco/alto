@@ -1,9 +1,13 @@
 import { Box, Text } from "ink";
 import type { RexBlock } from "../rex.ts";
+import { terminalPalette } from "./palette.ts";
 
 export const accent = "#7aa2f7";
+const palette = terminalPalette();
+/** Secondary text: ANSI gray unless the terminal's theme makes it unreadable. */
+export const muted = palette.muted;
 /** Full-row selection bar; subtle so colored columns stay readable. */
-export const selectedBg = "#2a3142";
+export const selectedBg = palette.selectedBg ?? "#2a3142";
 
 export type AgentInfo = { block?: RexBlock; sessionId?: string; windowId?: string };
 
@@ -37,20 +41,20 @@ const AGENT_GLYPHS: Record<string, Glyph & { label: string }> = {
   blocked: { char: "◆", color: "magenta", label: "needs input" },
   done: { char: "◉", color: accent, label: "replied" }, // not "done"/"review": those are Linear statuses; not green: reads as In Review
   error: { char: "✗", color: "red", label: "error" },
-  idle: { char: "○", color: "gray", label: "idle" },
+  idle: { char: "○", color: muted, label: "idle" },
 };
 
 /** Fits the widest badge ("◆ needs input") plus a 1-char gap so labels never wrap. */
 export const BADGE_W = Math.max(...Object.values(AGENT_GLYPHS).map((g) => g.char.length + 1 + g.label.length)) + 1;
 
 /** Icon for an agent status; unknown or missing → open/other. */
-export const agentGlyph = (state?: string): Glyph => AGENT_GLYPHS[state ?? ""] ?? { char: "○", color: "gray" };
+export const agentGlyph = (state?: string): Glyph => AGENT_GLYPHS[state ?? ""] ?? { char: "○", color: muted };
 
 export function AgentBadge({ agent }: { agent?: AgentInfo }) {
   if (!agent?.block) return <Text> </Text>;
   const s = agent.block.status?.state;
   const g = AGENT_GLYPHS[s ?? ""];
-  return <Text color={g?.color ?? "gray"}>{g ? `${g.char} ${g.label}` : "○ open"}</Text>;
+  return <Text color={g?.color ?? muted}>{g ? `${g.char} ${g.label}` : "○ open"}</Text>;
 }
 
 /** Just the agent's icon, for compact rows. */
@@ -64,14 +68,14 @@ export function AgentGlyph({ agent }: { agent?: AgentInfo }) {
 export const COMPACT_W = 70;
 
 /** Icon for the Paused section in Issues and Sessions. */
-export const PAUSED_GLYPH: Glyph = { char: "‖", color: "gray" };
+export const PAUSED_GLYPH: Glyph = { char: "‖", color: muted };
 /** Cycle scope's Unassigned group: no status glyph fits it, and one keeps its title in line with the others. */
-export const UNASSIGNED_GLYPH: Glyph = { char: "◇", color: "gray" };
+export const UNASSIGNED_GLYPH: Glyph = { char: "◇", color: muted };
 /** Cycle scope's Not in alto group: issues in projects alto doesn't cover. */
-export const OUTSIDE_GLYPH: Glyph = { char: "⊘", color: "gray" };
+export const OUTSIDE_GLYPH: Glyph = { char: "⊘", color: muted };
 
 /** Section title; `gap` adds a blank line above (skipped at the top of the list). */
-export function GroupHeader({ name, count, glyph, color = "gray", hint, gap }: { name: string; count: number; glyph?: Glyph; color?: string; hint?: string; gap: boolean }) {
+export function GroupHeader({ name, count, glyph, color = muted, hint, gap }: { name: string; count: number; glyph?: Glyph; color?: string; hint?: string; gap: boolean }) {
   return (
     <Box marginTop={gap ? 1 : 0}>
       <Text>{"  "}</Text>

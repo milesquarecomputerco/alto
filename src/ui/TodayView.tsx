@@ -2,7 +2,7 @@ import { Box, Text } from "ink";
 import type { PR } from "../github.ts";
 import type { Issue } from "../linear.ts";
 import { linearOrder } from "./IssuesList.tsx";
-import { AgentBadge, type AgentInfo, fitWidth, GroupHeader, selectedBg, truncate, visibleRange } from "./theme.tsx";
+import { AgentBadge, type AgentInfo, fitWidth, GroupHeader, selectedBg, truncate, visibleRange, muted } from "./theme.tsx";
 
 export type TodayRow =
   | { kind: "group"; name: string; count: number }
@@ -26,7 +26,7 @@ function prNote(pr: PR): { text: string; color: string } {
   if (pr.conflicts) return { text: "✗ merge conflicts", color: "red" };
   if (pr.checks === "FAILURE" || pr.checks === "ERROR") return { text: "✗ checks failing", color: "red" };
   if (pr.review === "CHANGES_REQUESTED") return { text: "changes requested", color: "red" };
-  if (pr.isDraft) return { text: "draft", color: "gray" };
+  if (pr.isDraft) return { text: "draft", color: muted };
   if (pr.checks === "PENDING" || pr.checks === "EXPECTED") return { text: "checks running", color: "yellow" };
   return { text: "✓ ready", color: "green" };
 }
@@ -110,16 +110,16 @@ export function TodayView({ rows, cursor, height, width, agents, projectOf }: Pr
       {rows.slice(offset, end).map((row, i) => {
         const selected = offset + i === cursor;
         if (row.kind === "group")
-          return <GroupHeader key={`g-${row.name}`} name={row.name} count={row.count} color={row.name === "Needs you" ? "magenta" : "gray"} gap={i > 0} />;
+          return <GroupHeader key={`g-${row.name}`} name={row.name} count={row.count} color={row.name === "Needs you" ? "magenta" : muted} gap={i > 0} />;
         const id = row.kind === "issue" ? row.issue.identifier : `#${row.pr.number}`;
         const title = row.kind === "issue" ? row.issue.title : row.pr.title;
         const where = whereOf(row, projectOf);
         return (
           <Box key={row.kind === "issue" ? `i-${row.issue.id}` : `p-${row.pr.url}`} width={width} backgroundColor={selected ? selectedBg : undefined}>
-            <Text color={selected ? "white" : "gray"}>{selected ? "› " : "  "}</Text>
-            <Text color="gray">{id.padEnd(ID_W)}</Text>
+            <Text color={selected ? "white" : muted}>{selected ? "› " : "  "}</Text>
+            <Text color={muted}>{id.padEnd(ID_W)}</Text>
             <Text bold={selected}>{truncate(title, titleW - 1).padEnd(titleW)}</Text>
-            <Text color="gray">{truncate(where, WHERE_W - 1).padEnd(WHERE_W)}</Text>
+            <Text color={muted}>{truncate(where, WHERE_W - 1).padEnd(WHERE_W)}</Text>
             <Box width={NOTE_W}>
               {row.note ? <Text color={row.note.color}>{row.note.text}</Text> : <AgentBadge agent={row.kind === "issue" ? agents.get(row.issue.identifier) : undefined} />}
             </Box>

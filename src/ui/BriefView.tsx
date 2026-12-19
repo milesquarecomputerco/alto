@@ -1,5 +1,5 @@
 import { Box, Text } from "ink";
-import { accent } from "./theme.tsx";
+import { accent, muted } from "./theme.tsx";
 
 type Line = { text: string; style: "h1" | "h2" | "h3" | "body" | "dek" | "blank"; indent: number };
 
@@ -82,7 +82,7 @@ export function BriefView({ lines, offset, height, status }: Props) {
             {l.text}
           </Text>
         ) : l.style === "h2" ? (
-          <Text key={i} bold color="gray">
+          <Text key={i} bold color={muted}>
             {l.text}
           </Text>
         ) : l.style === "h3" ? (

@@ -15,7 +15,7 @@ import { login } from "../linear-mcp.ts";
 import { draftAgentsFile } from "../launch.ts";
 import { promptTemplate } from "../prompts.ts";
 import { type Draft, editDraft, emptyDraft } from "./CaptureModal.tsx";
-import { accent, scrollOffset, selectedBg, truncate } from "./theme.tsx";
+import { accent, scrollOffset, selectedBg, truncate, muted } from "./theme.tsx";
 
 type Step = "welcome" | "checks" | "connect" | "load" | "seed" | "pick" | "repos" | "agentsmd" | "agent" | "style" | "keys" | "first" | "done";
 /** `source`: how the suggested repo was found; shown while the path is still the suggestion. */
@@ -105,7 +105,7 @@ function CheckRow({ c, on, width }: { c: Check; on?: boolean; width: number }) {
       {!c.ok && c.fix && (
         <Box>
           {indent}
-          <Text color={on ? accent : "gray"}>$ {c.fix}</Text>
+          <Text color={on ? accent : muted}>$ {c.fix}</Text>
         </Box>
       )}
     </Box>
@@ -814,7 +814,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
                           <Field d={claudeEdit} on placeholder="/path/to/claude" />
                         </Text>
                       ) : (
-                        <Text color={i === cursorAt ? accent : "gray"}>Installed elsewhere or through a wrapper? p sets its path</Text>
+                        <Text color={i === cursorAt ? accent : muted}>Installed elsewhere or through a wrapper? p sets its path</Text>
                       )}
                     </Box>
                   )}
@@ -932,7 +932,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
             return (
               <Box key={l.path} backgroundColor={on ? selectedBg : undefined} width={width - 2}>
                 <Text color={on ? accent : undefined}>{on ? "› " : "  "}</Text>
-                <Text color={picked ? accent : "gray"}>{picked ? "[x] " : "[ ] "}</Text>
+                <Text color={picked ? accent : muted}>{picked ? "[x] " : "[ ] "}</Text>
                 <Box width={nameW}>
                   {on && renaming ? <Field d={renaming} on /> : <Text bold={on}>{truncate(nameOf(l), nameW - 1)}</Text>}
                 </Box>
@@ -1006,12 +1006,12 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
             return (
               <Box key={pickKey(p)} backgroundColor={on ? selectedBg : undefined} width={width - 2}>
                 <Text color={on ? accent : undefined}>{on ? "› " : "  "}</Text>
-                <Text color={picked ? accent : "gray"}>{picked ? "[x] " : "[ ] "}</Text>
+                <Text color={picked ? accent : muted}>{picked ? "[x] " : "[ ] "}</Text>
                 <Box width={labelW}>
                   <Text bold={on}>{truncate(pickLabel(p, listTeams), labelW - 1)}</Text>
                 </Box>
                 <Text dimColor>{counts(p).padEnd(countW)}</Text>
-                {cycleTeams.has(p.team) && <Text color="gray">cycles</Text>}
+                {cycleTeams.has(p.team) && <Text color={muted}>cycles</Text>}
               </Box>
             );
           })}
@@ -1129,7 +1129,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
             return (
               <Box key={o.folder} backgroundColor={on ? selectedBg : undefined} width={width - 2}>
                 <Text color={on ? accent : undefined}>{on ? "› " : "  "}</Text>
-                <Text color={o.on ? accent : "gray"}>{o.on ? "[x] " : "[ ] "}</Text>
+                <Text color={o.on ? accent : muted}>{o.on ? "[x] " : "[ ] "}</Text>
                 <Text bold={on}>{truncate(o.folder, Math.max(20, width - 34 - o.session.length))}</Text>
                 <Text dimColor>{o.on ? `  drafts in a tab of ${o.session}` : ""}</Text>
               </Box>
@@ -1165,15 +1165,15 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
             const on = i === agent;
             return (
               <Box key={r.label} width={width - 2}>
-                <Text color={on ? accent : r.installed ? undefined : "gray"}>{on ? "(•) " : "( ) "}</Text>
+                <Text color={on ? accent : r.installed ? undefined : muted}>{on ? "(•) " : "( ) "}</Text>
                 <Box width={28}>
-                  <Text bold={on} color={on ? accent : r.installed ? undefined : "gray"}>
+                  <Text bold={on} color={on ? accent : r.installed ? undefined : muted}>
                     {r.label}
                   </Text>
-                  {r.experimental && <Text color="gray"> experimental</Text>}
+                  {r.experimental && <Text color={muted}> experimental</Text>}
                 </Box>
                 <Box width={15}>
-                  <Text color={r.installed ? "green" : "gray"}>{r.installed ? "installed" : "not installed"}</Text>
+                  <Text color={r.installed ? "green" : muted}>{r.installed ? "installed" : "not installed"}</Text>
                 </Box>
                 <Text dimColor>{r.installed ? truncate(r.note, width - 50) : ""}</Text>
               </Box>
@@ -1225,7 +1225,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
           })}
         </Box>
         {text && (
-          <Box flexDirection="column" marginTop={1} borderStyle="round" borderColor="gray" paddingX={1} width={width - 2}>
+          <Box flexDirection="column" marginTop={1} borderStyle="round" borderColor={muted} paddingX={1} width={width - 2}>
             {lines.slice(0, height).map((l, i) =>
               l.startsWith("#") ? (
                 <Text key={i} bold>

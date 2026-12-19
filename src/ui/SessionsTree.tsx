@@ -5,7 +5,7 @@ import type { Issue } from "../linear.ts";
 import { blockName, isClaude, primaryBlock, windowName } from "../names.ts";
 import type { RexBlock, RexSession, RexWindow } from "../rex.ts";
 import { linearOrder, stateRank } from "./IssuesList.tsx";
-import { AgentBadge, AgentGlyph, agentGlyph, BADGE_W, type Glyph, GroupHeader, PAUSED_GLYPH, selectedBg, stateGlyph, truncate, visibleRange } from "./theme.tsx";
+import { AgentBadge, AgentGlyph, agentGlyph, BADGE_W, type Glyph, GroupHeader, PAUSED_GLYPH, selectedBg, stateGlyph, truncate, visibleRange, muted } from "./theme.tsx";
 
 /** `flat` rows belong to the grouped views: no tab number, session shown in its own column. */
 export type TreeRow =
@@ -26,7 +26,7 @@ export type PaneIssue = { identifier: string; issue?: Issue };
 export type IssueOf = (b?: RexBlock) => PaneIssue | undefined;
 
 /** For groups with no status of their own (Other, No issue), so titles still line up. */
-const NO_GLYPH: Glyph = { char: "·", color: "gray" };
+const NO_GLYPH: Glyph = { char: "·", color: muted };
 
 const STATUS_GROUPS = [
   { state: "blocked", name: "Needs input" },
@@ -137,7 +137,7 @@ function LinearCell({ pane }: { pane?: PaneIssue }) {
   if (!pane) return <Text> </Text>;
   return (
     <Text>
-      <Text color="gray">{pane.identifier.padEnd(10)}</Text>
+      <Text color={muted}>{pane.identifier.padEnd(10)}</Text>
       <Text dimColor>{truncate(pane.issue?.state.name ?? "?", LINEAR_W - 11)}</Text>
     </Text>
   );
@@ -194,7 +194,7 @@ export function SessionsTree({ rows, cursor, height, width, showSession, issueOf
               <Box flexGrow={1} />
               {showSession && (
                 <Box width={SESSION_W}>
-                  <Text color="gray">{truncate(row.project, SESSION_W - 1)}</Text>
+                  <Text color={muted}>{truncate(row.project, SESSION_W - 1)}</Text>
                 </Box>
               )}
               <Box width={LINEAR_W}>
@@ -228,7 +228,7 @@ export function SessionsTree({ rows, cursor, height, width, showSession, issueOf
               <Box flexGrow={1} />
               {showSession && (
                 <Box width={SESSION_W}>
-                  <Text color="gray">{truncate(w.project, SESSION_W - 1)}</Text>
+                  <Text color={muted}>{truncate(w.project, SESSION_W - 1)}</Text>
                 </Box>
               )}
               {devOf && <Box width={DEV_W} />}
@@ -285,7 +285,7 @@ export function SessionsTree({ rows, cursor, height, width, showSession, issueOf
             <Box flexGrow={1} />
             {row.flat && showSession && (
               <Box width={SESSION_W}>
-                <Text color="gray">{truncate(row.session.label, SESSION_W - 1)}</Text>
+                <Text color={muted}>{truncate(row.session.label, SESSION_W - 1)}</Text>
               </Box>
             )}
             {devOf && (

@@ -1,6 +1,6 @@
 import { Box, Text } from "ink";
 import type { ReactNode } from "react";
-import { accent } from "./theme.tsx";
+import { accent, muted } from "./theme.tsx";
 
 type Props<T extends string> = {
   tabs: { id: T; label: string }[];
@@ -27,8 +27,8 @@ export function Header<T extends string>({ tabs, tab, width, right, chips, chip,
       <Box>
         <Text color={accent} bold wrap="truncate-end">
           <Text dimColor>{i + 1}</Text> {tabs[i]?.label}
-          {issuesScope ? <Text color="gray" bold={false}> · {issuesScope}</Text> : null}
-          {chips && chip ? <Text color="gray" bold={false}> · {chip}</Text> : null}
+          {issuesScope ? <Text color={muted} bold={false}> · {issuesScope}</Text> : null}
+          {chips && chip ? <Text color={muted} bold={false}> · {chip}</Text> : null}
         </Text>
         <Box flexGrow={1} />
         {right}
@@ -40,7 +40,7 @@ export function Header<T extends string>({ tabs, tab, width, right, chips, chip,
       <Box>
         {tabs.map((t, i) => (
           <Box key={t.id} marginRight={3}>
-            <Text color={tab === t.id ? accent : "gray"} bold={tab === t.id}>
+            <Text color={tab === t.id ? accent : muted} bold={tab === t.id}>
               <Text dimColor={tab !== t.id}>{i + 1}</Text> {t.label}
             </Text>
           </Box>
@@ -53,7 +53,7 @@ export function Header<T extends string>({ tabs, tab, width, right, chips, chip,
         <Box>
           {chips.map((c) => (
             <Box key={c} marginRight={2}>
-              <Text color={c === chip ? accent : "gray"} bold={c === chip}>
+              <Text color={c === chip ? accent : muted} bold={c === chip}>
                 {c}
               </Text>
             </Box>

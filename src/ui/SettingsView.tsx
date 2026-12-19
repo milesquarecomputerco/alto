@@ -3,7 +3,7 @@ import { AGENTS, claudeBin, type Config, EXPERIMENTAL_AGENT_NOTE, findBin, type 
 import { type Draft } from "./CaptureModal.tsx";
 import { Field } from "./InitView.tsx";
 import { BACKLOG_SCOPES } from "../linear.ts";
-import { accent, selectedBg } from "./theme.tsx";
+import { accent, selectedBg, muted } from "./theme.tsx";
 
 export const PR_TARGETS: { id: PrTarget; label: string }[] = [
   { id: "github", label: "GitHub" },
@@ -44,12 +44,12 @@ export function settingsRows(config: Config): SettingRow[] {
   const preset = AGENTS[agent];
   const agentHelp: SettingRow["help"] = [{ text: `Runs: ${config.agentCommand}` }];
   if (preset && !(preset.bin === "claude" ? resolveClaude(claudeBin(config)) : findBin(preset.bin))) agentHelp.push({ text: `${preset.bin} isn't on your PATH`, color: "yellow" });
-  if (preset?.bin !== "claude") agentHelp.push({ text: EXPERIMENTAL_AGENT_NOTE, color: "gray" });
+  if (preset?.bin !== "claude") agentHelp.push({ text: EXPERIMENTAL_AGENT_NOTE, color: muted });
   const claude = resolveClaude(claudeBin(config));
   const claudeHelp: SettingRow["help"] = [
     { text: "The Claude Code CLI that agents, capture, the brief and logs run. Enter to edit; empty means claude on your PATH" },
     claude ? { text: `Found: ${claude}` } : { text: `${config.claudePath} not found`, color: "yellow" },
-    { text: "An alias won't work: use the file it runs (`type claude` shows it)", color: "gray" },
+    { text: "An alias won't work: use the file it runs (`type claude` shows it)", color: muted },
   ];
   const pr = PR_TARGETS.findIndex((t) => t.id === config.prTarget);
   const prHelp: SettingRow["help"] = [{ text: PR_HELP[config.prTarget] ?? PR_HELP.github }];
@@ -65,9 +65,9 @@ export function settingsRows(config: Config): SettingRow[] {
     config.land === "local"
       ? { text: "Agents commit on the issue's branch without pushing or opening a PR. M rebases the branch onto your local default branch and marks the issue Done" }
       : { text: "Agents push the issue's branch and open a PR. M merges it" },
-    { text: "Applies to agents launched or resumed from now on. Local needs a worktree in a single repo; other projects keep PRs", color: "gray" },
+    { text: "Applies to agents launched or resumed from now on. Local needs a worktree in a single repo; other projects keep PRs", color: muted },
   ];
-  if (overrides.length) landHelp.push({ text: `Set per project in config.json ("land"): ${overrides.join(", ")}`, color: "gray" });
+  if (overrides.length) landHelp.push({ text: `Set per project in config.json ("land"): ${overrides.join(", ")}`, color: muted });
   const demos = config.projects.filter((p) => p.demo).map((p) => p.session);
   const demoHelp: SettingRow["help"] = [{ text: "On: Issues, Backlog, Sessions and Today show only projects marked \"demo\": true in config.json. Off: they hide them" }];
   demoHelp.push(demos.length ? { text: `Demo projects: ${demos.join(", ")}` } : { text: "No project is marked \"demo\": true", color: "yellow" });
@@ -90,7 +90,7 @@ export function settingsRows(config: Config): SettingRow[] {
       selected: config.autoFixConflicts ? 1 : 0,
       help: [
         { text: "When one of your open PRs has merge conflicts, have its issue's agent merge the default branch in and fix them, like C" },
-        { text: "Once per conflict. No agent open: starts one in a background tab. Skips paused issues and agents waiting on you", color: "gray" },
+        { text: "Once per conflict. No agent open: starts one in a background tab. Skips paused issues and agents waiting on you", color: muted },
       ],
     },
     {
@@ -107,7 +107,7 @@ export function settingsRows(config: Config): SettingRow[] {
       selected: config.issuesScope === "cycle" ? 1 : 0,
       help: [
         { text: "Mine: issues assigned to you. Cycle: your teams' current cycle, everyone's issues, unassigned first" },
-        { text: "v in Issues switches for this session. Teams without cycles stay on Mine", color: "gray" },
+        { text: "v in Issues switches for this session. Teams without cycles stay on Mine", color: muted },
       ],
     },
     {
@@ -117,7 +117,7 @@ export function settingsRows(config: Config): SettingRow[] {
       selected: BACKLOG_SCOPES.findIndex((s) => s.id === config.backlogScope),
       help: [
         { text: "Whose backlog issues Backlog starts on: assigned to you, unassigned, or everyone's in your configured teams and projects" },
-        { text: "v in Backlog switches it for the session. enter or b on an issue that isn't yours assigns it to you first", color: "gray" },
+        { text: "v in Backlog switches it for the session. enter or b on an issue that isn't yours assigns it to you first", color: muted },
       ],
     },
     { id: "demo", label: "Demo mode", options: ["Off", "On"], selected: config.demoMode ? 1 : 0, help: demoHelp },
@@ -142,7 +142,7 @@ export function SettingsView({ rows, cursor, width, projects, editing }: { rows:
             {r.text !== undefined && (on && editing ? <Field d={editing} on placeholder="claude" /> : <Text color={accent}>{r.text}</Text>)}
             {r.options.map((o, j) => (
               <Box key={o} marginRight={3}>
-                <Text color={j === r.selected ? accent : "gray"} bold={j === r.selected}>
+                <Text color={j === r.selected ? accent : muted} bold={j === r.selected}>
                   {j === r.selected ? "● " : "○ "}
                   {o}
                 </Text>
@@ -177,7 +177,7 @@ export function SettingsFooter({ row }: { row?: SettingRow }) {
   return (
     <Box flexDirection="column">
       {row.help.map((h) => (
-        <Text key={h.text} color={h.color ?? "gray"}>
+        <Text key={h.text} color={h.color ?? muted}>
           {h.text}
         </Text>
       ))}

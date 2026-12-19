@@ -1,6 +1,6 @@
 import { Box, Text } from "ink";
 import type { Cycle, Issue } from "../linear.ts";
-import { accent, AgentBadge, AgentGlyph, type AgentInfo, BADGE_W, fitWidth, fmtDate, type Glyph, GroupHeader, PAUSED_GLYPH, OUTSIDE_GLYPH, selectedBg, UNASSIGNED_GLYPH, stateGlyph, truncate, visibleRange } from "./theme.tsx";
+import { accent, AgentBadge, AgentGlyph, type AgentInfo, BADGE_W, fitWidth, fmtDate, type Glyph, GroupHeader, PAUSED_GLYPH, OUTSIDE_GLYPH, selectedBg, UNASSIGNED_GLYPH, stateGlyph, truncate, visibleRange, muted } from "./theme.tsx";
 
 export type IssueRow =
   /** `hint` follows the count, e.g. how to open the collapsed Paused section. */
@@ -126,7 +126,7 @@ const assigneeLabel = (i: Issue) => (i.mine ? "me" : i.assignee ? i.assignee.spl
 function Gutter({ selected, marked }: { selected: boolean; marked: boolean }) {
   return (
     <Text>
-      <Text color={selected ? "white" : "gray"}>{selected ? "›" : " "}</Text>
+      <Text color={selected ? "white" : muted}>{selected ? "›" : " "}</Text>
       <Text color={accent}>{marked ? "●" : " "}</Text>
     </Text>
   );
@@ -160,7 +160,7 @@ export function IssuesList({ rows, cursor, height, width, agents, projectOf, sho
               <Gutter selected={selected} marked={marked.has(issue.identifier)} />
               {/* Sub-issues lead with their status icon, so they read as nested. */}
               {parent ? <StateGlyph state={issue.state} /> : null}
-              <Text color="gray">{issue.identifier.padEnd(idW)}</Text>
+              <Text color={muted}>{issue.identifier.padEnd(idW)}</Text>
               <Text bold={selected} dimColor={done && !selected}>
                 {truncate(issue.title, compactTitleW - 1 - (parent ? 2 : 0))}
               </Text>
@@ -174,11 +174,11 @@ export function IssuesList({ rows, cursor, height, width, agents, projectOf, sho
               <Gutter selected={selected} marked={marked.has(issue.identifier)} />
               <Text>{" ".repeat(EXPANDER_W)}</Text>
               <StateGlyph state={issue.state} />
-              <Text color="gray">{issue.identifier.padEnd(idW)}</Text>
+              <Text color={muted}>{issue.identifier.padEnd(idW)}</Text>
               <Text bold={selected} dimColor={done && !selected}>
                 {truncate(issue.title, titleW - 3).padEnd(titleW - 2)}
               </Text>
-              {showAssignee && <Text color="gray">{truncate(assigneeLabel(issue), assigneeW - 1).padEnd(assigneeW)}</Text>}
+              {showAssignee && <Text color={muted}>{truncate(assigneeLabel(issue), assigneeW - 1).padEnd(assigneeW)}</Text>}
               {showProject && <Text>{" ".repeat(projectW)}</Text>}
               <Text dimColor>{truncate(issue.state.name, META_W - 1).padEnd(META_W)}</Text>
               <Box width={BADGE_W}>
@@ -195,10 +195,10 @@ export function IssuesList({ rows, cursor, height, width, agents, projectOf, sho
           <Box key={issue.id} width={width} backgroundColor={selected ? selectedBg : undefined}>
             <Gutter selected={selected} marked={marked.has(issue.identifier)} />
             <Text dimColor>{issue.children.length ? (expanded.has(issue.id) ? "▾ " : "▸ ") : "  "}</Text>
-            <Text color="gray">{issue.identifier.padEnd(idW)}</Text>
+            <Text color={muted}>{issue.identifier.padEnd(idW)}</Text>
             <Text bold={selected}>{truncate(issue.title, titleW - 1).padEnd(titleW)}</Text>
-            {showAssignee && <Text color="gray">{truncate(assigneeLabel(issue), assigneeW - 1).padEnd(assigneeW)}</Text>}
-            {showProject && <Text color="gray">{truncate(projectOf(issue), projectW - 1).padEnd(projectW)}</Text>}
+            {showAssignee && <Text color={muted}>{truncate(assigneeLabel(issue), assigneeW - 1).padEnd(assigneeW)}</Text>}
+            {showProject && <Text color={muted}>{truncate(projectOf(issue), projectW - 1).padEnd(projectW)}</Text>}
             <Text dimColor>{truncate(meta, META_W - 1).padEnd(META_W)}</Text>
             <Box width={BADGE_W}>
               <AgentBadge agent={agents.get(issue.identifier)} />
@@ -225,10 +225,10 @@ export function IssueFooter({ issue, agent, project, compact }: { issue?: Issue;
   return (
     <Box flexDirection="column">
       <Text bold wrap="truncate-end">{issue.title}</Text>
-      <Text color="gray" wrap="truncate-end">
+      <Text color={muted} wrap="truncate-end">
         {parts.filter(Boolean).join(" · ")}
       </Text>
-      <Text color="gray" wrap="truncate-end">
+      <Text color={muted} wrap="truncate-end">
         {agent?.block
           ? `agent: ${status?.state ?? "open"}${status?.msg ? ` — ${status.msg}` : ""}`
           : issue.prUrls[0]
