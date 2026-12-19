@@ -75,7 +75,11 @@ function paletteFrom(reply: string): Palette {
   const bar = mix(bg, fg, 0.12);
   const gray = color(reply, "4;8");
   const grayReadable = gray && contrast(gray, bg) >= 3 && contrast(gray, bar) >= 2.5;
-  return { muted: grayReadable ? "gray" : hex(mix(fg, bg, 0.3)), selectedBg: hex(bar) };
+  if (grayReadable) return { muted: "gray", selectedBg: hex(bar) };
+  // As dim as stays readable: start 30% of the way to the background, and step back toward the foreground.
+  let t = 0.3;
+  while (t > 0 && contrast(mix(fg, bg, t), bg) < 3) t -= 0.05;
+  return { muted: hex(mix(fg, bg, Math.max(t, 0))), selectedBg: hex(bar) };
 }
 
 /** What detectTerminalPalette found; gray and no bar until it has run, or when the terminal didn't answer. */
