@@ -1,6 +1,6 @@
 import { Box, Text } from "ink";
 import type { Cycle, Issue } from "../linear.ts";
-import { accent, AgentBadge, AgentGlyph, type AgentInfo, BADGE_W, fitWidth, fmtDate, type Glyph, GroupHeader, PAUSED_GLYPH, OUTSIDE_GLYPH, selectedBg, UNASSIGNED_GLYPH, stateGlyph, truncate, visibleRange, muted } from "./theme.tsx";
+import { accent, AgentBadge, AgentGlyph, type AgentInfo, BADGE_W, fitWidth, fmtDate, type Glyph, GroupHeader, PAUSED_GLYPH, OUTSIDE_GLYPH, selectedBg, selectedFg, UNASSIGNED_GLYPH, stateGlyph, truncate, visibleRange, muted } from "./theme.tsx";
 
 export type IssueRow =
   /** `hint` follows the count, e.g. how to open the collapsed Paused section. */
@@ -126,7 +126,7 @@ const assigneeLabel = (i: Issue) => (i.mine ? "me" : i.assignee ? i.assignee.spl
 function Gutter({ selected, marked }: { selected: boolean; marked: boolean }) {
   return (
     <Text>
-      <Text color={selected ? "white" : muted}>{selected ? "›" : " "}</Text>
+      <Text color={selected ? selectedFg : muted}>{selected ? "›" : " "}</Text>
       <Text color={accent}>{marked ? "●" : " "}</Text>
     </Text>
   );

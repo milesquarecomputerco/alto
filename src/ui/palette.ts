@@ -1,30 +1,49 @@
-import { execFileSync } from "node:child_process";
-
 type Rgb = [number, number, number];
+type Palette = { muted: string; selectedBg?: string };
 
-// Asks the terminal for its foreground, background and ANSI gray (color 8), then for its device attributes, which
-// every terminal answers, so the read stops as soon as the replies are in. Each read waits at most 0.3s.
-const QUERY = String.raw`
-exec 3>&1 </dev/tty >/dev/tty 2>/dev/null || exit 0
-saved=$(stty -g) || exit 0
-trap 'stty "$saved"' EXIT
-stty raw -echo min 0 time 3
-printf '\033]10;?\033\\\033]11;?\033\\\033]4;8;?\033\\\033[c'
-reply=
-while chunk=$(dd bs=512 count=1 2>/dev/null) && [ -n "$chunk" ]; do
-  reply="$reply$chunk"
-  case "$reply" in *'[?'*c) break ;; esac
-done
-printf '%s' "$reply" >&3
-`;
+// Foreground, background and ANSI gray (color 8), then device attributes (DA1), which every terminal answers, and
+// answers last: once its reply is in, so are the others.
+const QUERY = "\x1b]10;?\x1b\\\x1b]11;?\x1b\\\x1b]4;8;?\x1b\\\x1b[c";
+const DA1 = /\x1b\[\?[\d;]*c/;
+const REPLIES = /\x1b\](?:10|11|4;8);[^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[\?[\d;]*c/g;
+// Only a terminal that answers nothing waits this long.
+const TIMEOUT_MS = 500;
 
-function query(): string {
-  if (!process.stdin.isTTY || !process.stdout.isTTY) return "";
-  try {
-    return execFileSync("/bin/sh", ["-c", QUERY], { stdio: ["ignore", "pipe", "ignore"], timeout: 2000 }).toString("latin1");
-  } catch {
-    return "";
-  }
+let detected: Palette = { muted: "gray" };
+
+/**
+ * Asks the terminal for its colors, before Ink starts reading input. Keys typed meanwhile go back on stdin for Ink.
+ * Only the TUI calls it: a command that prints and exits would leave a late reply for the shell to read.
+ */
+export function detectTerminalPalette() {
+  return (detecting ??= detect());
+}
+let detecting: Promise<void> | undefined;
+
+async function detect() {
+  const { stdin, stdout } = process;
+  if (!stdin.isTTY || !stdout.isTTY) return;
+  stdin.setRawMode(true);
+  const reply = await new Promise<string>((resolve) => {
+    let got = "";
+    const done = () => {
+      clearTimeout(timer);
+      stdin.off("data", onData);
+      resolve(got);
+    };
+    const onData = (d: Buffer) => {
+      got += d.toString("latin1");
+      if (DA1.test(got)) done();
+    };
+    const timer = setTimeout(done, TIMEOUT_MS);
+    stdin.on("data", onData);
+    stdout.write(QUERY);
+  });
+  stdin.setRawMode(false);
+  stdin.pause();
+  const typed = reply.replace(REPLIES, "");
+  if (typed) stdin.unshift(Buffer.from(typed, "latin1"));
+  detected = paletteFrom(reply);
 }
 
 function color(reply: string, osc: string): Rgb | undefined {
@@ -49,8 +68,7 @@ const contrast = (a: Rgb, b: Rgb) => {
  * color (Solarized dark), which hides "gray" text, and a fixed selection color can clash with the background. Falls
  * back to gray and alto's own bar when the terminal doesn't say.
  */
-export function terminalPalette(): { muted: string; selectedBg?: string } {
-  const reply = query();
+function paletteFrom(reply: string): Palette {
   const fg = color(reply, "10");
   const bg = color(reply, "11");
   if (!fg || !bg) return { muted: "gray" };
@@ -59,3 +77,6 @@ export function terminalPalette(): { muted: string; selectedBg?: string } {
   const grayReadable = gray && contrast(gray, bg) >= 3 && contrast(gray, bar) >= 2.5;
   return { muted: grayReadable ? "gray" : hex(mix(fg, bg, 0.3)), selectedBg: hex(bar) };
 }
+
+/** What detectTerminalPalette found; gray and no bar until it has run, or when the terminal didn't answer. */
+export const terminalPalette = () => detected;

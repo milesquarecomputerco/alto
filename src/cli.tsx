@@ -9,7 +9,6 @@ if (existsSync(envFile)) process.loadEnvFile(envFile);
 import * as rex from "./rex.ts";
 import { readState, updateState } from "./state.ts";
 import { isHeadless, runHeadless } from "./headless.ts";
-import { App } from "./ui/App.tsx";
 import type { InitResult } from "./ui/InitView.tsx";
 
 const isAlive = (pid: number) => {
@@ -89,6 +88,7 @@ async function previewCommand(args: string[]) {
  * screen closes to run it here, then opens again and rechecks.
  */
 async function initCommand(): Promise<InitResult> {
+  await (await import("./ui/palette.ts")).detectTerminalPalette();
   const { InitView } = await import("./ui/InitView.tsx");
   const { execa } = await import("execa");
   let result: InitResult = { wrote: false };
@@ -132,6 +132,8 @@ async function appCommand(launch?: string) {
   const config = loadConfig();
   (await import("./telemetry.ts")).sendLaunched();
   const stopWatching = (await import("./init.ts")).watchRexKeys();
+  await (await import("./ui/palette.ts")).detectTerminalPalette();
+  const { App } = await import("./ui/App.tsx");
   let upgraded = false;
   // `U` closes the screen so npm's output shows here. A failed install reopens this version.
   for (;;) {

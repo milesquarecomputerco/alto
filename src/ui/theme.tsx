@@ -8,6 +8,8 @@ const palette = terminalPalette();
 export const muted = palette.muted;
 /** Full-row selection bar; subtle so colored columns stay readable. */
 export const selectedBg = palette.selectedBg ?? "#2a3142";
+/** Text on the bar: the terminal's own foreground on a bar fitted to its theme, white on alto's dark one. */
+export const selectedFg = palette.selectedBg ? undefined : "white";
 
 export type AgentInfo = { block?: RexBlock; sessionId?: string; windowId?: string };
 
