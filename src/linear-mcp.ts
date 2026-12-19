@@ -98,7 +98,9 @@ class Provider implements OAuthClientProvider {
   }
   clientInformation() {
     const client = load().client;
-    // A client registered for an older callback port would have its redirect refused: register again.
+    // A client registered for an older callback port would have its redirect refused, so `alto login` registers again.
+    // Only there: elsewhere the SDK would register over it and refresh the old client's token with the new one.
+    if (!this.onAuthorize) return client;
     const uris = (client as { redirect_uris?: string[] } | undefined)?.redirect_uris;
     return uris && !uris.includes(REDIRECT) ? undefined : client;
   }
