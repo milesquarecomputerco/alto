@@ -179,7 +179,7 @@ async function descriptionOpt(d: string | undefined, verb: "file" | "edit"): Pro
 /** Linear's own not-found errors are written for API callers; an agent needs to know only that the ID is wrong. */
 function notFound(id: string) {
   return (e: unknown): never => {
-    throw /could not find issue|entity not found/i.test(String(e)) ? new Error(`Couldn't find ${id}`) : e;
+    throw /could not find (referenced )?issue|entity not found/i.test(String(e)) ? new Error(`Couldn't find ${id}`) : e;
   };
 }
 
