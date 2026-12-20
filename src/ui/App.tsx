@@ -26,7 +26,7 @@ import { BriefView, briefLines } from "./BriefView.tsx";
 import { detailMarkdown } from "./IssueDetail.ts";
 import { runBriefCommands } from "../brief-commands.ts";
 import { catchUp, type Counts, countFacts, countsLine, factsFor, factsHash, factsText, type LogEntry, loadLog, paceFor, type Period, type PeriodKind, periodOf, shiftPeriod, writeLog } from "../log.ts";
-import { claudeSessionFor, landMode, launch, projectForIssue, resume, type LaunchMode } from "../launch.ts";
+import { claudeSessionFor, issueLand, launch, noPrMessage, projectForIssue, resume, type LaunchMode } from "../launch.ts";
 import { agentBusy, landIssue, landQuestion, LandConflict, planLand } from "../land.ts";
 import * as rex from "../rex.ts";
 import { pausedIssues, readState, setPaused, syncStatuses } from "../state.ts";
@@ -1664,11 +1664,12 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
         return pr ? void openPr(pr, selectedIssue.identifier) : say(`${selectedIssue.identifier} has no linked PR`, "yellow");
       }
       if (input === "C") return fixConflicts(selectedIssue);
-      if (input === "M" && landMode(selectedIssue, config) === "local") return landSelected(selectedIssue);
       if (input === "M") {
+        const land = issueLand(selectedIssue, config);
+        if (land.mode === "local") return landSelected(selectedIssue);
         // An issue in a folder of repos can have a PR in each repo: merge them all.
         const prs = selectedIssue.prUrls;
-        if (!prs.length) return say(`${selectedIssue.identifier} has no linked PR`, "yellow");
+        if (!prs.length) return say(noPrMessage(selectedIssue.identifier, land), "yellow");
         const id = selectedIssue.identifier;
         setConfirm({
           message: prs.length > 1 ? `Merge ${id}'s ${prs.length} PRs (${prs.map(prLabel).join(", ")})?` : `Merge ${id}'s PR #${prs[0]!.split("/").pop()}?`,

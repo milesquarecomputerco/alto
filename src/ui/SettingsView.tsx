@@ -5,6 +5,7 @@ import { Field } from "./InitView.tsx";
 import { BACKLOG_SCOPES } from "../linear.ts";
 import { accent, selectedBg, muted } from "./theme.tsx";
 import { rexKey } from "../keys.ts";
+import { projectLandDecision } from "../launch.ts";
 
 export const PR_TARGETS: { id: PrTarget; label: string }[] = [
   { id: "github", label: "GitHub" },
@@ -69,6 +70,8 @@ export function settingsRows(config: Config): SettingRow[] {
     { text: "Applies to agents launched or resumed from now on. Local needs a worktree in a single repo; other projects keep PRs", color: muted },
   ];
   if (overrides.length) landHelp.push({ text: `Set per project in config.json ("land"): ${overrides.join(", ")}`, color: muted });
+  const blocked = config.projects.flatMap((p) => projectLandDecision(p, config).why ?? []);
+  if (blocked.length) landHelp.push({ text: `Can't land locally, so these keep PRs: ${blocked.join("; ")}`, color: "yellow" });
   const demos = config.projects.filter((p) => p.demo).map((p) => p.session);
   const demoHelp: SettingRow["help"] = [{ text: "On: Issues, Backlog, Sessions and Today show only projects marked \"demo\": true in config.json. Off: they hide them" }];
   demoHelp.push(demos.length ? { text: `Demo projects: ${demos.join(", ")}` } : { text: "No project is marked \"demo\": true", color: "yellow" });

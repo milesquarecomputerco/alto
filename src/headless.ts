@@ -5,7 +5,7 @@ import { agentsByIssue } from "./agents.ts";
 import { closeAgentPane } from "./autoclose.ts";
 import { type Config, loadConfig } from "./config.ts";
 import { fetchPRs, mergePRs, withPRs } from "./github.ts";
-import { claudeProjectDir, claudeSessionFor, type LaunchMode, landMode, launch, projectForIssue, resume } from "./launch.ts";
+import { claudeProjectDir, claudeSessionFor, issueLand, type LaunchMode, launch, noPrMessage, projectForIssue, resume } from "./launch.ts";
 import { agentBusy, landIssue, landQuestion, LandConflict, planLand } from "./land.ts";
 import { commentOnIssue, createIssue, editIssue, fetchIssue, fetchIssues, isFinished, type Issue, issueUuid, viaMcp } from "./linear.ts";
 import { isClaude } from "./names.ts";
@@ -307,11 +307,12 @@ async function closeVerb(ctx: Ctx): Promise<Out> {
 async function mergeVerb(ctx: Ctx): Promise<Out> {
   const id = issueArg(ctx, "merge <ISSUE-ID> [--yes]");
   let issue = await fetchIssue(id);
-  if (landMode(issue, ctx.config) === "local") return landVerb(ctx, issue);
   // The MCP has no PR attachments: match my PRs from gh instead, as the TUI does.
   if (viaMcp()) issue = withPRs([issue], (await fetchPRs(ctx.config, new Date(Date.now() - PR_LOOKBACK_MS)).then((r) => [...r.open, ...r.merged])))[0]!;
+  const land = issueLand(issue, ctx.config);
+  if (land.mode === "local") return landVerb(ctx, issue);
   const prs = issue.prUrls;
-  if (!prs.length) throw new Error(`${id} has no linked PR`);
+  if (!prs.length) throw new Error(noPrMessage(id, land));
   const what = prs.length > 1 ? `${id}'s ${prs.length} PRs` : `${id}'s PR #${prs[0]!.split("/").pop()}`;
   if (!(await confirm(ctx, `Merge ${what}?`))) return { text: "Not merged.", data: { issue: id, prs }, failed: true };
   const warning = (await mergePRs(prs)) || undefined;

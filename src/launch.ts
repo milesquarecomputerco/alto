@@ -128,18 +128,39 @@ function launchedProject(issue: Issue, config: Config): ProjectConfig | undefine
 /** The project an issue launches in: its config match, else the repo it was last launched in. */
 export const projectForIssue = (issue: Issue, config: Config) => projectFor(config, issue.team, issue.project) ?? launchedProject(issue, config);
 
+/** How work lands, and, when Local was asked for but can't apply, why it keeps PRs. */
+export type LandDecision = { mode: LandMode; why?: string };
+
 /**
  * How a project's work lands: its own `land`, else the global one. Local landing needs a worktree in a single repo,
- * so a folder of repos, a plain folder or `worktrees: false` keeps PRs.
+ * so a folder of repos, a plain folder or `worktrees: false` keeps PRs, with the reason in `why`.
  */
-export function projectLand(project: ProjectConfig | undefined, config: Config): LandMode {
-  if (!project) return "pr";
-  const mode = project.land ?? config.land;
-  return mode === "local" && project.worktrees !== false && projectKind(expandHome(project.repo)) === "repo" ? "local" : "pr";
+export function projectLandDecision(project: ProjectConfig | undefined, config: Config): LandDecision {
+  if ((project?.land ?? config.land) !== "local") return { mode: "pr" };
+  if (!project) return { mode: "pr", why: "no project in config.json matches it" };
+  if (project.worktrees === false) return { mode: "pr", why: `${project.session} has "worktrees": false` };
+  const kind = projectKind(expandHome(project.repo));
+  if (kind === "repo") return { mode: "local" };
+  const what = kind === "repos" ? "is a folder of repos" : kind === "folder" ? "isn't a git repo" : "doesn't exist";
+  return { mode: "pr", why: `${project.repo} ${what}` };
 }
 
-/** How the issue's work lands (`M`, the launch prompt's linking rules, `C`). */
-export const landMode = (issue: Issue, config: Config) => projectLand(projectForIssue(issue, config), config);
+export const projectLand = (project: ProjectConfig | undefined, config: Config): LandMode => projectLandDecision(project, config).mode;
+
+/**
+ * How the issue's work lands (`M`, `C`). The mode recorded at launch wins, since that's what the agent was told:
+ * an agent launched to land locally opened no PR, and one launched for PRs that has one keeps it.
+ */
+export function issueLand(issue: Issue, config: Config): LandDecision {
+  const launch = readState().launches[issue.identifier];
+  if (launch?.land === "local") return { mode: "local" };
+  if (launch && issue.prUrls.length) return { mode: "pr" };
+  return projectLandDecision(projectForIssue(issue, config), config);
+}
+
+/** M's message when the issue lands by PR but has none. */
+export const noPrMessage = (id: string, land: LandDecision) =>
+  land.why ? `${id} has no linked PR, and can't land locally: ${land.why}` : `${id} has no linked PR`;
 
 function resolveProject(issue: Issue, config: Config, override?: ProjectConfig) {
   const project = override ?? projectForIssue(issue, config);
@@ -236,9 +257,10 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode, foc
   // Keeps the reviews already opened, so relaunching an issue with a PR doesn't open it again, and the repos it
   // already has worktrees in, for PR tracking and cleanup.
   const { reviewsOpened, repos } = readState().launches[issue.identifier] ?? {};
+  const land = projectLandDecision(project, config);
   const record: Launch = {
     issue: issue.identifier, url: issue.url, ...target, worktree: cwd, branch: issue.branchName, launchedAt: new Date().toISOString(), claudeSession, reviewsOpened, repos,
-    land: projectLand(project, config) === "local" ? "local" : undefined,
+    land: land.mode === "local" ? "local" : undefined,
   };
   saveLaunch(record);
   // After the tab is open: a Linear write is a network round trip, and the agent doesn't need it to start.
@@ -246,7 +268,8 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode, foc
     () => undefined,
     (e: Error) => `Couldn't move ${issue.identifier} to In Progress: ${e.message}`,
   );
-  return { launch: record, warning: [warning, moved].filter(Boolean).join("; ") || undefined };
+  const prs = land.why && `${issue.identifier} will open a PR, since it can't land locally: ${land.why}`;
+  return { launch: record, warning: [warning, prs, moved].filter(Boolean).join("; ") || undefined };
 }
 
 /**
@@ -317,8 +340,8 @@ export async function resume(issue: Issue, config: Config, mode: LaunchMode, foc
 
 /** The prompt that has an issue's agent merge the default branch into its branch and resolve the conflicts. One line, so it can be typed into a running agent. */
 export async function fixConflictsPrompt(issue: Issue, config: Config): Promise<string> {
-  const { project, repo } = resolveProject(issue, config);
-  if (projectLand(project, config) === "local") {
+  const { repo } = resolveProject(issue, config);
+  if (issueLand(issue, config).mode === "local") {
     return prompt("fix-conflicts-local", { id: issue.identifier, branch: issue.branchName, base: branchOf(await defaultBranch(repo)) }).replace(/\s*\n\s*/g, " ");
   }
   // In a folder of repos each worktree merges its own repo's default branch.
