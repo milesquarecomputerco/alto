@@ -23,14 +23,16 @@ export type PR = {
   issue?: string;
 };
 
-let reposPromise: Promise<Map<string, string>> | undefined;
+/** Keyed on the projects list, so a reloaded or edited config is looked up again. */
+let reposCache: { projects: Config["projects"]; repos: Promise<Map<string, string>> } | undefined;
 
 /**
  * owner/name of each configured repo's origin → its Rex session label. Scopes searches so work PRs from the same gh account stay out.
  * A folder of repos counts each repo inside it (one level deep).
  */
 export function repoProjects(config: Config): Promise<Map<string, string>> {
-  return (reposPromise ??= Promise.all(
+  if (reposCache?.projects === config.projects) return reposCache.repos;
+  const repos = Promise.all(
     config.projects.map(async (p) => {
       const path = expandHome(p.repo);
       if (projectKind(path) === "repos") return { folder: true, repos: childRepos(path).flatMap((c) => originOf(c.path) ?? []), session: p.session };
@@ -43,7 +45,9 @@ export function repoProjects(config: Config): Promise<Map<string, string>> {
     const map = new Map<string, string>();
     for (const { repos, session } of [...r.filter((x) => x.folder), ...r.filter((x) => !x.folder)]) for (const repo of repos) map.set(repo, session);
     return map;
-  }));
+  });
+  reposCache = { projects: config.projects, repos };
+  return repos;
 }
 
 const configuredRepos = async (config: Config) => [...(await repoProjects(config)).keys()];

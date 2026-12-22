@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, type FSWatcher, mkdirSync, readFileSync, realpathSync, watch, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Ajv } from "ajv";
 
@@ -206,26 +206,90 @@ export function configErrors(file: unknown): string[] {
 /** What the first run writes: only what's about you. Other settings stay defaults in code, so improved defaults reach existing configs. */
 const STARTER: ConfigFile = { projects: [] };
 
+const toConfig = ({ $schema: _, ...rest }: ConfigFile): Config => ({ ...DEFAULT_CONFIG, ...rest });
+
+/** config.json merged over defaults, or each problem with it (unparsable JSON is one problem). */
+export type ConfigRead = { config: Config } | { errors: string[] };
+
+function parseConfig(text: string): ConfigRead {
+  let file: ConfigFile;
+  try {
+    file = JSON.parse(text);
+  } catch (e) {
+    return { errors: [(e as Error).message] };
+  }
+  const errors = configErrors(file);
+  return errors.length ? { errors } : { config: toConfig(file) };
+}
+
 /** The config merged over defaults. An invalid file prints each bad field and exits, since nothing downstream checks types. */
 export function loadConfig(): Config {
   if (!existsSync(CONFIG_PATH)) {
     writeConfigFile(STARTER);
     return DEFAULT_CONFIG;
   }
-  let file: ConfigFile;
-  try {
-    file = readConfigFile();
-  } catch (e) {
-    console.error(`${CONFIG_PATH}: ${(e as Error).message}`);
+  const read = parseConfig(readFileSync(CONFIG_PATH, "utf8"));
+  if ("errors" in read) {
+    console.error(`${CONFIG_PATH} is invalid:\n${read.errors.map((e) => `  ${e}`).join("\n")}`);
     process.exit(1);
   }
-  const errors = configErrors(file);
-  if (errors.length) {
-    console.error(`${CONFIG_PATH} is invalid:\n${errors.map((e) => `  ${e}`).join("\n")}`);
-    process.exit(1);
-  }
-  const { $schema: _, ...rest } = file;
-  return { ...DEFAULT_CONFIG, ...rest };
+  return read.config;
+}
+
+/**
+ * Calls `onChange` when config.json's text changes on disk (by hand, an agent, a dotfiles pull; alto's own saves too),
+ * with the new config or what's wrong with it. A file that's gone, e.g. mid-replace, is skipped. Returns a stop function.
+ */
+export function watchConfig(onChange: (read: ConfigRead) => void): () => void {
+  const text = () => {
+    try {
+      return readFileSync(CONFIG_PATH, "utf8");
+    } catch {
+      return undefined;
+    }
+  };
+  let last = text();
+  let timer: NodeJS.Timeout | undefined;
+  const watchers = new Map<string, FSWatcher>();
+  const check = () => {
+    rewatch(); // the symlink may point somewhere new
+    const now = text();
+    if (now === undefined || now === last) return;
+    last = now;
+    onChange(parseConfig(now));
+  };
+  // Watch folders, not the file: editors and git replace files by renaming, which ends a watch on the old one.
+  // Both the symlink's folder and its target's, so retargeting the link and editing the target are each seen.
+  const rewatch = () => {
+    let real = CONFIG_PATH;
+    try {
+      real = realpathSync(CONFIG_PATH);
+    } catch {}
+    const files = new Map([CONFIG_PATH, real].map((f) => [dirname(f), basename(f)]));
+    for (const [dir, w] of watchers) {
+      if (files.has(dir)) continue;
+      w.close();
+      watchers.delete(dir);
+    }
+    for (const [dir, file] of files) {
+      if (watchers.has(dir)) continue;
+      try {
+        const w = watch(dir, (_, name) => {
+          if (name && name !== file) return;
+          clearTimeout(timer);
+          timer = setTimeout(check, 300);
+        });
+        w.on("error", () => (w.close(), watchers.delete(dir)));
+        w.unref();
+        watchers.set(dir, w);
+      } catch {}
+    }
+  };
+  rewatch();
+  return () => {
+    clearTimeout(timer);
+    for (const w of watchers.values()) w.close();
+  };
 }
 
 /** Writes `patch` into config.json, keeping the file's other keys as written. A key set back to its default is dropped, so it follows future defaults. */
@@ -235,8 +299,7 @@ export function saveConfig(patch: Partial<Config>): Config {
     if (key !== "projects" && JSON.stringify(next[key]) === JSON.stringify(DEFAULT_CONFIG[key])) delete next[key];
   }
   writeConfigFile(next);
-  const { $schema: _, ...rest } = next;
-  return { ...DEFAULT_CONFIG, ...rest };
+  return toConfig(next);
 }
 
 /** The Claude Code CLI to run, ~ expanded. */
