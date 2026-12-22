@@ -3,7 +3,7 @@ import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "../open.ts";
 import { homedir } from "node:os";
-import { AGENTS, claudeBin, CONFIG_PATH, type Config, type IssuesScope, configuredProjects, findBin, projectFor, resolveClaude, saveConfig } from "../config.ts";
+import { AGENTS, claudeBin, CONFIG_PATH, type Config, type IssuesScope, configuredProjects, findBin, projectFor, resolveClaude, saveConfig, watchConfig } from "../config.ts";
 import { browseAll, cloneRepo, cloneTarget, completePath, fetchSetupData, findPlaces, isFolder, isRepo, groupByTeam, type Pick, pickKey, pickLabel, recommend, suggestRepo, teamTotals, toProject } from "../init.ts";
 import { type AddProject, AddProjectModal, cloneableRepo } from "./AddProjectModal.tsx";
 import { assignToMe, BACKLOG_SCOPES, type BacklogScope, backlogSources, type CycleData, fetchBacklog, fetchCycle, fetchDoneSince, fetchIssueDetail, fetchIssues, fetchProjects, fetchTeamStates, isFinished, type Issue, type IssueState, linearReviewUrl, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
@@ -70,6 +70,10 @@ const DEV_POLL_MS = 15_000;
 export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: { config: Config; launch?: string; onUpgrade?: () => void }) {
   /** State so the Settings tab applies changes without a restart. */
   const [config, setConfig] = useState(initialConfig);
+  const configRef = useRef(config);
+  configRef.current = config;
+  /** What's wrong with config.json as edited outside alto; the last good config stays in use until it's fixed. */
+  const [configError, setConfigError] = useState<string | null>(null);
   const [settingsCursor, setSettingsCursor] = useState(0);
   /** A Settings text row being edited (mode "setting"). */
   const [settingEdit, setSettingEdit] = useState<Draft | null>(null);
@@ -178,6 +182,30 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
   const caughtUpDay = useRef("");
 
   const say = useCallback((text: string, color = muted) => setFlash({ text, color }), []);
+
+  // config.json edited outside alto (by hand, an agent, a dotfiles pull) applies without a restart.
+  useEffect(
+    () =>
+      watchConfig((read) => {
+        if ("errors" in read) {
+          const [first, ...rest] = read.errors;
+          return setConfigError(`${first}${rest.length ? ` (+${rest.length} more)` : ""}`);
+        }
+        setConfigError(null);
+        const prev = configRef.current;
+        const next = read.config;
+        // alto's own saves land here too, already applied.
+        if (JSON.stringify(next) === JSON.stringify(prev)) return;
+        // A changed default applies now, like a change in Settings.
+        if (next.backlogScope !== prev.backlogScope) setBacklogScope(next.backlogScope);
+        if (next.issuesScope !== prev.issuesScope) setIssuesScope(next.issuesScope);
+        if (next.subIssuesOnly !== prev.subIssuesOnly) setSubsOnly(next.subIssuesOnly);
+        // Keep the projects list when it didn't change: repo lookups and polls are keyed on it.
+        setConfig(JSON.stringify(next.projects) === JSON.stringify(prev.projects) ? { ...next, projects: prev.projects } : next);
+        say("Reloaded config.json", "green");
+      }),
+    [say],
+  );
 
   // Background polls fail transiently, e.g. right after the Mac wakes. Each source reports as "<source>: <error>"
   // only after `minFails` straight failures (network errors) and clears its own report once a poll succeeds.
@@ -1777,7 +1805,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
   const width = Math.max(60, columns - 2);
   const listWidth = compact ? Math.max(20, columns - 2) : width;
   // The full header is 4 lines (tabs, rule, chips, hint); compact is 1.
-  const listHeight = Math.max(5, termRows - 12 + (compact ? 3 : 0) - (update ? 1 : 0) - (telemetryNotice?.length ?? 0));
+  const listHeight = Math.max(5, termRows - 12 + (compact ? 3 : 0) - (update ? 1 : 0) - (configError ? 1 : 0) - (telemetryNotice?.length ?? 0));
   const working = shownAgents.filter((a) => a.block?.status?.state === "working").length;
   const blocked = shownAgents.filter((a) => a.block?.status?.state === "blocked").length;
   const treeRow = tRows[treeCursor];
@@ -1997,6 +2025,12 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
           {line}
         </Text>
       ))}
+      {configError && (
+        <Text color="red" wrap="truncate-end">
+          config.json: {configError}
+          <Text dimColor> · using the last good config</Text>
+        </Text>
+      )}
       {update && (
         <Text color="yellow" wrap="truncate-end">
           {update}

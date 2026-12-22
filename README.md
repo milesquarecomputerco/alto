@@ -481,7 +481,7 @@ To go further (another tracker, terminal or agent), see [Architecture](docs/arch
 
 ### config.json
 
-The first run writes `~/.config/alto/config.json` with an empty `projects` list, which maps Linear team/project → repo → Rex session label. Other settings stay defaults in code, so only the keys you change are written. State is kept in `~/.local/state/alto/`.
+The first run writes `~/.config/alto/config.json` with an empty `projects` list, which maps Linear team/project → repo → Rex session label. Other settings stay defaults in code, so only the keys you change are written. Edits made while alto is open apply right away, no restart; if the file is invalid, alto keeps the last good config and shows what's wrong until it's fixed. State is kept in `~/.local/state/alto/`.
 
 ```json
 {
