@@ -45,7 +45,7 @@ The states are `idle`, `working`, `blocked`, `done`, `error`. `msg` describes th
 
 ## Other features (not used yet)
 
-- `rex events [-s S | --all] --json` streams NDJSON events: `program_status_changed`, `child_exited`, `title_changed`, `pwd_changed`, `desktop_notification`, `bell`, and window/block create/close. It could replace alto's 3s polling.
+- `rex events [-s S | --all] --json` streams NDJSON events: `program_status_changed`, `child_exited`, `title_changed`, `pwd_changed`, `desktop_notification`, `bell`, and window/block create/close. It could replace alto's 3s polling, which is one `rex do -e` script per read.
 - `rex capture -s S -b B --trim` dumps a pane's screen and scrollback (up to 64 MiB). Could show a peek or preview of an agent pane.
 - `rex wait B` blocks until the pane's program exits.
 - `rex run --wait -- CMD` runs a command in a new tab and returns its exit code.

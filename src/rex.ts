@@ -44,49 +44,73 @@ type View = {
 };
 type StatusRecord = { state: AgentState; app?: string; effective_app?: string; msg?: string; updated_at: string };
 
-type ProcessInfo = { foreground?: { name: string; argv0?: string; cwd?: string } };
+type Foreground = { name: string; argv0?: string; cwd?: string };
 
-async function blockDetails(sessionId: string, blockId: string): Promise<Pick<RexBlock, "title" | "status" | "process">> {
-  const call = (method: string) => ["block", "call", method, "-s", sessionId, "-b", blockId];
-  const [title, status, proc] = await Promise.all([
-    rexJson<{ title: string }>(call("title")).catch(() => ({ title: "" })),
-    rexJson<{ records: StatusRecord[] }>(call("program_status")).catch(() => ({ records: [] })),
-    rexJson<ProcessInfo>(call("process")).catch(() => ({}) as ProcessInfo),
-  ]);
-  const rec = status.records.at(-1);
-  const fg = proc.foreground;
-  return {
-    title: title.title,
-    process: fg && { name: fg.name, command: fg.argv0 ?? fg.name, cwd: fg.cwd ?? "" },
-    status: rec && {
-      state: rec.state,
-      app: rec.effective_app ?? rec.app ?? "",
-      msg: rec.msg,
-      updatedAt: rec.updated_at,
-    },
-  };
-}
+/**
+ * Reads the whole tree over one connection, so a poll costs one `rex` process instead of three per pane. The server
+ * answers only for sessions the connection is attached to, hence session.attach, which also returns the view. A pane
+ * method that fails leaves its field out; a session that can't be read fails the script, so it never looks empty.
+ */
+const SNAPSHOT_LUA = `
+local list, err = rex.call("session.list")
+if not list then error(err, 0) end
+local out = {}
+for _, s in ipairs(list.sessions or {}) do
+  local r, err = rex.call("session.attach", { session_id = s.session_id })
+  if not r then error(err, 0) end
+  local windows = {}
+  for _, w in ipairs(r.view.windows or {}) do
+    local blocks = {}
+    for _, l in ipairs(w.layers or {}) do
+      for _, b in ipairs(l.blocks or {}) do
+        local function call(method)
+          return (rex.call("block.method", { session_id = s.session_id, block_id = b.block_id, method = method }))
+        end
+        local title, status, proc = call("title"), call("program_status"), call("process")
+        local records = status and status.records or {}
+        blocks[#blocks + 1] = {
+          block_id = b.block_id,
+          label = b.label,
+          title = title and title.title,
+          status = records[#records],
+          foreground = proc and proc.foreground,
+        }
+      end
+    end
+    windows[#windows + 1] = { window_id = w.window_id, label = w.label, active = w.window_id == r.view.active_window_id, blocks = blocks }
+  end
+  out[#out + 1] = { session_id = s.session_id, label = s.label, windows = windows }
+end
+return { sessions = out }
+`;
+
+/** An empty Lua table comes back as `{}`, even where a list is meant. */
+type LuaList<T> = T[] | Record<string, never>;
+const luaList = <T>(l: LuaList<T>): T[] => (Array.isArray(l) ? l : []);
+
+type SnapshotBlock = { block_id: string; label?: string; title?: string; status?: StatusRecord; foreground?: Foreground };
+type SnapshotWindow = { window_id: string; label?: string; active: boolean; blocks: LuaList<SnapshotBlock> };
+type Snapshot = { sessions: LuaList<{ session_id: string; label: string; windows: LuaList<SnapshotWindow> }> };
 
 /** Full tree: sessions → windows (tabs) → blocks (panes), with each block's title and agent status. */
 export async function snapshot(): Promise<RexSession[]> {
-  const { sessions } = await rexJson<{ sessions?: { session_id: string; label: string }[] }>(["ls", "--json"]);
-  // Arrays can be missing while sessions/tabs are mid-create (e.g. multi-select launches); treat as empty.
-  return Promise.all(
-    (sessions ?? []).map(async (s) => {
-      const view = await rexJson<Partial<View>>(["api", "call", "session.view", "-s", s.session_id]);
-      const windows = await Promise.all(
-        (view.windows ?? []).map(async (w) => ({
-          windowId: w.window_id,
-          label: w.label,
-          active: w.window_id === view.active_window_id,
-          blocks: await Promise.all(
-            (w.layers ?? []).flatMap((l) => l.blocks ?? []).map(async (b) => ({ blockId: b.block_id, label: b.label, ...(await blockDetails(s.session_id, b.block_id)) })),
-          ),
-        })),
-      );
-      return { sessionId: s.session_id, label: s.label, windows };
-    }),
-  );
+  const { sessions } = await rexJson<Snapshot>(["do", "-e", SNAPSHOT_LUA, "--json"]);
+  return luaList(sessions).map((s) => ({
+    sessionId: s.session_id,
+    label: s.label,
+    windows: luaList(s.windows).map((w) => ({
+      windowId: w.window_id,
+      label: w.label ?? "",
+      active: w.active,
+      blocks: luaList(w.blocks).map(({ block_id, label, title, status: rec, foreground: fg }) => ({
+        blockId: block_id,
+        label: label ?? "",
+        title: title ?? "",
+        process: fg && { name: fg.name, command: fg.argv0 ?? fg.name, cwd: fg.cwd ?? "" },
+        status: rec && { state: rec.state, app: rec.effective_app ?? rec.app ?? "", msg: rec.msg, updatedAt: rec.updated_at },
+      })),
+    })),
+  }));
 }
 
 /** Finds the session by label (case-insensitive) or creates it; `created` means its only pane is a fresh shell. */
