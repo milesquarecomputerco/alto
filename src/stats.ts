@@ -48,7 +48,14 @@ export type Stats = {
   cell: (day: string, project: string) => Line | undefined;
 };
 
-export type StatsInput = { usage: UsageBucket[]; done: Issue[]; merged: PR[]; repoProjects: Map<string, string> };
+export type StatsInput = {
+  usage: UsageBucket[];
+  done: Issue[];
+  merged: PR[];
+  repoProjects: Map<string, string>;
+  /** Issues named by a branch, worktree or PR that are neither open nor in `done` (see fetchIssuesById) */
+  others: Issue[];
+};
 
 export const emptyLine = (): Line => ({ issues: 0, prs: 0, activeMs: 0, input: 0, cacheWrite: 0, cacheRead: 0, output: 0 });
 const addUsage = (l: Line, b: UsageBucket) => {
@@ -61,19 +68,32 @@ const addUsage = (l: Line, b: UsageBucket) => {
 const localDay = (iso: string) => new Date(iso).toLocaleDateString("en-CA");
 export const OTHER = "Other";
 
-export function buildStats(config: Config, range: StatsRange, input: StatsInput, open: Issue[], projectOf: (i: Issue) => string): Stats {
+/**
+ * Finds the issue ID in a branch ("user/eng-15-add-stats" → ENG-15), else a worktree folder, else free text
+ * (a PR's issue, a commit subject). Only IDs of configured teams count.
+ */
+export function issueFinder(config: Config) {
   const teams = new Set(config.projects.map((p) => p.team.toLowerCase()));
+  return (src: { branch?: string; path?: string; text?: string }) => {
+    const id = (
+      src.branch?.match(/(?:^|\/)([a-z]+-\d+)(?:-|$)/i) ??
+      src.path?.match(/\/\.claude\/worktrees\/([a-z]+-\d+)(?:\/|$)/i) ??
+      src.text?.match(/\b([A-Z]+-\d+)\b/)
+    )?.[1];
+    return id && teams.has(id.split("-")[0]!.toLowerCase()) ? id.toUpperCase() : undefined;
+  };
+}
+
+export function buildStats(config: Config, range: StatsRange, input: StatsInput, open: Issue[], projectOf: (i: Issue) => string): Stats {
+  const issueIn = issueFinder(config);
   // Longest repo path first, so a nested repo wins over its parent folder.
   const repos = config.projects.map((p) => ({ path: expandHome(p.repo), name: p.session })).sort((a, b) => b.path.length - a.path.length);
   const projectOfCwd = (cwd: string) => repos.find((r) => cwd === r.path || cwd.startsWith(r.path + "/"))?.name ?? OTHER;
-  /** "user/eng-15-add-stats" → ENG-15; else the worktree folder; only for configured teams. */
-  const issueOfBucket = (b: UsageBucket) => {
-    const m = b.branch.match(/(?:^|\/)([a-z]+-\d+)(?:-|$)/i) ?? b.cwd.match(/\/\.claude\/worktrees\/([a-z]+-\d+)(?:\/|$)/i);
-    return m && teams.has(m[1]!.split("-")[0]!.toLowerCase()) ? m[1]!.toUpperCase() : undefined;
-  };
 
   const known = new Map<string, Issue>();
-  for (const i of [...open.flatMap((i) => [i, ...i.children]), ...input.done]) known.set(i.identifier, i);
+  for (const i of [...input.others, ...open.flatMap((i) => [i, ...i.children]), ...input.done]) known.set(i.identifier, i);
+  /** The issue's project when the issue is known: several projects can share a repo. Else the repo's. */
+  const projectOfWork = (id: string | undefined, fallback: string) => (id && known.has(id) ? projectOf(known.get(id)!) : fallback);
 
   const days: string[] = [];
   for (let d = rangeStart(range); d <= new Date(); d.setDate(d.getDate() + 1)) days.push(d.toLocaleDateString("en-CA"));
@@ -86,10 +106,9 @@ export function buildStats(config: Config, range: StatsRange, input: StatsInput,
   const issueAt = (id: string, project: string) => issues.get(id) ?? (issues.set(id, { project, done: false, line: emptyLine() }), issues.get(id)!);
 
   for (const b of input.usage) {
-    const project = projectOfCwd(b.cwd);
-    const id = issueOfBucket(b);
-    for (const l of [total, cellAt(b.day, project), at(projects, project), ...(id ? [issueAt(id, known.has(id) ? projectOf(known.get(id)!) : project).line] : [])])
-      addUsage(l, b);
+    const id = issueIn({ branch: b.branch, path: b.cwd });
+    const project = projectOfWork(id, projectOfCwd(b.cwd));
+    for (const l of [total, cellAt(b.day, project), at(projects, project), ...(id ? [issueAt(id, project).line] : [])]) addUsage(l, b);
   }
   for (const i of input.done) {
     if (!i.completedAt || i.state.type !== "completed") continue;
@@ -100,9 +119,9 @@ export function buildStats(config: Config, range: StatsRange, input: StatsInput,
     e.line.issues++;
   }
   for (const p of input.merged) {
-    const project = input.repoProjects.get(p.repo) ?? OTHER;
+    const project = projectOfWork(p.issue, input.repoProjects.get(p.repo) ?? OTHER);
     for (const l of [total, cellAt(localDay(p.mergedAt!), project), at(projects, project)]) l.prs++;
-    if (p.issue) issueAt(p.issue, known.has(p.issue) ? projectOf(known.get(p.issue)!) : project).line.prs++;
+    if (p.issue) issueAt(p.issue, project).line.prs++;
   }
 
   const byTokens = (a: Line, b: Line) => totalTokens(b) - totalTokens(a) || b.activeMs - a.activeMs || b.issues - a.issues;

@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { execa } from "execa";
 import { claudeBin, type Config, expandHome, projectFor, STATE_DIR } from "./config.ts";
 import { fetchPRActivity, repoProjects } from "./github.ts";
-import { fetchIssueActivity } from "./linear.ts";
+import { fetchIssueActivity, fetchIssuesById } from "./linear.ts";
 import { prompt } from "./prompts.ts";
-import { fmtDuration, fmtTokens } from "./stats.ts";
+import { fmtDuration, fmtTokens, issueFinder } from "./stats.ts";
 import { scanUsage, totalTokens } from "./usage.ts";
 
 const DIR = join(STATE_DIR, "logs");
@@ -76,13 +76,22 @@ function loadDay(date: string): DayFacts | null {
 
 const isFinal = (f: DayFacts | null) => !!f && new Date(f.gatheredAt) >= addDays(new Date(`${f.date}T00:00`), 1);
 
-/** My commits on any branch of each configured repo. Worktrees share their repo's objects, so one log per repo covers them. */
-async function gatherCommits(config: Config, start: Date, end: Date): Promise<DayFacts["commits"]> {
+/** A fact with the issue it names, if any: gatherRange moves it to that issue's project. */
+type Placed<T> = T & { issue?: string };
+
+/**
+ * My commits on any branch of each configured repo. Worktrees share their repo's objects, so one log per repo covers them.
+ * A repo shared by several projects is read once, under the first; the issue ID in the subject says which it was for.
+ */
+async function gatherCommits(config: Config, start: Date, end: Date): Promise<Placed<DayFacts["commits"][number]>[]> {
+  const issueIn = issueFinder(config);
   const seen = new Set<string>();
-  const out: DayFacts["commits"] = [];
+  const repos = new Set<string>();
+  const out: Placed<DayFacts["commits"][number]>[] = [];
   for (const p of config.projects) {
     const repo = expandHome(p.repo);
-    if (!existsSync(repo)) continue;
+    if (repos.has(repo) || !existsSync(repo)) continue;
+    repos.add(repo);
     const email = (await execa("git", ["-C", repo, "config", "user.email"], { reject: false })).stdout.trim();
     if (!email) continue;
     const { stdout } = await execa(
@@ -96,7 +105,7 @@ async function gatherCommits(config: Config, start: Date, end: Date): Promise<Da
       const id = `${p.session}\t${at}\t${subject}`;
       if (seen.has(id)) continue;
       seen.add(id);
-      out.push({ project: p.session, hash, subject, at });
+      out.push({ project: p.session, hash, subject, at, issue: issueIn({ text: subject }) });
     }
   }
   return out;
@@ -116,11 +125,12 @@ const promptText = (raw: string) =>
     .trim()
     .replace(/^(Work on [A-Z]+-\d+)[.:].*$/, "$1");
 
-function gatherSessions(config: Config, start: Date, end: Date): DayFacts["sessions"] {
+function gatherSessions(config: Config, start: Date, end: Date): Placed<DayFacts["sessions"][number]>[] {
   if (!existsSync(HISTORY)) return [];
   const projectOf = pathProject(config);
+  const issueIn = issueFinder(config);
   const [from, to] = [start.getTime(), end.getTime()];
-  const byId = new Map<string, DayFacts["sessions"][number]>();
+  const byId = new Map<string, Placed<DayFacts["sessions"][number]>>();
   for (const line of readFileSync(HISTORY, "utf8").split("\n")) {
     if (!line) continue;
     let e: { display?: string; timestamp?: number; project?: string; sessionId?: string };
@@ -137,7 +147,7 @@ function gatherSessions(config: Config, start: Date, end: Date): DayFacts["sessi
       s.prompts++;
       if (!s.first && text && !text.startsWith("/")) s.first = text.slice(0, 160);
     } else {
-      byId.set(id, { project: projectOf(e.project), id, prompts: 1, first: text.startsWith("/") ? "" : text.slice(0, 160), at: new Date(e.timestamp).toISOString() });
+      byId.set(id, { project: projectOf(e.project), id, prompts: 1, first: text.startsWith("/") ? "" : text.slice(0, 160), at: new Date(e.timestamp).toISOString(), issue: issueIn({ path: e.project }) });
     }
   }
   return [...byId.values()];
@@ -154,20 +164,31 @@ async function gatherRange(config: Config, start: Date, end: Date, warn: (msg: s
   if (issues.status === "rejected") warn(`Linear: ${(issues.reason as Error).message}`);
   const failed = prs.status === "rejected" || issues.status === "rejected";
 
-  const all = {
+  const issueIn = issueFinder(config);
+  const found = {
     commits: commits.status === "fulfilled" ? commits.value : [],
+    prs: prs.status === "fulfilled" ? [...prs.value.opened, ...prs.value.merged] : [],
+    events: issues.status === "fulfilled" ? issues.value : [],
+    sessions: gatherSessions(config, start, end),
+  };
+  // Several projects can share a repo, so work goes to its issue's project when it names one, else to the repo's.
+  const projectName = (i: { team: string; project: string | null }) => projectFor(config, i.team, i.project)?.session ?? i.project ?? i.team;
+  const issueProject = new Map(found.events.map((i) => [i.identifier, projectName(i)]));
+  const named = [...found.commits.map((c) => c.issue), ...found.sessions.map((s) => s.issue), ...found.prs.map((p) => issueIn({ text: p.issue }))];
+  for (const i of await fetchIssuesById(named.filter((id): id is string => !!id && !issueProject.has(id)))) issueProject.set(i.identifier, projectName(i));
+  const place = <T extends { project: string }>({ issue, ...fact }: Placed<T>) => ({ ...fact, project: (issue && issueProject.get(issue)) || fact.project });
+
+  const all = {
+    commits: found.commits.map(place),
     prs:
       prs.status === "fulfilled"
         ? [
             ...prs.value.opened.map((p) => ({ p, event: "opened" as const, at: p.createdAt })),
             ...prs.value.merged.map((p) => ({ p, event: "merged" as const, at: p.mergedAt! })),
-          ].map(({ p, event, at }) => ({ project: repoSession.get(p.repo) ?? p.repo, ref: `${p.repo.split("/")[1]}#${p.number}`, title: p.title, event, issue: p.issue, at }))
+          ].map(({ p, event, at }) => ({ project: (p.issue && issueProject.get(p.issue)) || (repoSession.get(p.repo) ?? p.repo), ref: `${p.repo.split("/")[1]}#${p.number}`, title: p.title, event, issue: p.issue, at }))
         : [],
-    issues:
-      issues.status === "fulfilled"
-        ? issues.value.map((i) => ({ project: projectFor(config, i.team, i.project)?.session ?? i.project ?? i.team, id: i.identifier, title: i.title, event: i.event, at: i.at }))
-        : [],
-    sessions: gatherSessions(config, start, end),
+    issues: found.events.map((i) => ({ project: projectName(i), id: i.identifier, title: i.title, event: i.event, at: i.at })),
+    sessions: found.sessions.map(place),
   };
   // A failed source makes the facts incomplete: stamp them as gathered at the range start so they're retried.
   const gatheredAt = (failed ? start : new Date()).toISOString();

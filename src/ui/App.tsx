@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { AGENTS, claudeBin, CONFIG_PATH, type Config, type IssuesScope, configuredProjects, findBin, projectFor, resolveClaude, saveConfig, watchConfig } from "../config.ts";
 import { browseAll, cloneRepo, cloneTarget, completePath, fetchSetupData, findPlaces, isFolder, isRepo, groupByTeam, type Pick, pickKey, pickLabel, recommend, suggestRepo, teamTotals, toProject } from "../init.ts";
 import { type AddProject, AddProjectModal, cloneableRepo } from "./AddProjectModal.tsx";
-import { assignToMe, BACKLOG_SCOPES, type BacklogScope, backlogSources, type CycleData, fetchBacklog, fetchCycle, fetchDoneSince, fetchIssueDetail, fetchIssues, fetchProjects, fetchTeamStates, isFinished, type Issue, type IssueState, linearReviewUrl, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
+import { assignToMe, BACKLOG_SCOPES, type BacklogScope, backlogSources, type CycleData, fetchBacklog, fetchCycle, fetchDoneSince, fetchIssueDetail, fetchIssues, fetchIssuesById, fetchProjects, fetchTeamStates, isFinished, type Issue, type IssueState, linearReviewUrl, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
 import { agentsByIssue } from "../agents.ts";
 import { closeAgentPane, closeFinishedAgents, closeFinishedNow } from "../autoclose.ts";
 import { pendingConflicts, runConflictFixes, sendConflictFix } from "../autofix.ts";
@@ -17,7 +17,7 @@ import { fetchPRs, mergePRs, type PR, prLabel, repoProjects, withPRs } from "../
 import { scanUsage } from "../usage.ts";
 import { takeNotice } from "../telemetry.ts";
 import { fromSource, refreshLatest, updateNotice } from "../update.ts";
-import { buildStats, type Metric, RANGES, rangeStart, type StatsInput, type StatsRange } from "../stats.ts";
+import { buildStats, issueFinder, type Metric, RANGES, rangeStart, type StatsInput, type StatsRange } from "../stats.ts";
 import { METRICS, type StatsGroup, StatsFooter, statsRows, StatsView } from "./StatsView.tsx";
 import { captureIssues, feedbackContext } from "../capture.ts";
 import { FEEDBACK_URL, feedbackEndpoint, sendFeedback } from "../feedback.ts";
@@ -439,15 +439,18 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
     else pollOk("Linear");
     if (prs.status === "rejected") pollFailed("GitHub", prs.reason as Error);
     else pollOk("GitHub");
-    setStatsData({
-      range: statsRange,
-      input: {
-        usage: usage.status === "fulfilled" ? usage.value : [],
-        done: done.status === "fulfilled" ? done.value : [],
-        merged: prs.status === "fulfilled" ? prs.value.merged : [],
-        repoProjects: repos.status === "fulfilled" ? repos.value : new Map(),
-      },
-    });
+    const input = {
+      usage: usage.status === "fulfilled" ? usage.value : [],
+      done: done.status === "fulfilled" ? done.value : [],
+      merged: prs.status === "fulfilled" ? prs.value.merged : [],
+      repoProjects: repos.status === "fulfilled" ? repos.value : new Map<string, string>(),
+    };
+    // Work goes to its issue's project; look up the issues that aren't in `done` (canceled, closed earlier, someone else's).
+    const issueIn = issueFinder(config);
+    const have = new Set(input.done.map((i) => i.identifier));
+    const ids = [...input.usage.map((b) => issueIn({ branch: b.branch, path: b.cwd })), ...input.merged.map((p) => issueIn({ text: p.issue }))];
+    const others = await fetchIssuesById(ids.filter((id): id is string => !!id && !have.has(id)));
+    setStatsData({ range: statsRange, input: { ...input, others } });
   }, [config, say, statsRange, pollOk, pollFailed]);
 
   useEffect(() => {

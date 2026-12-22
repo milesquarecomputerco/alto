@@ -270,6 +270,23 @@ export async function fetchIssue(identifier: string): Promise<Issue> {
   return toIssue(n, n.parent?.project?.name ?? null);
 }
 
+const issuesById = new Map<string, Issue>();
+
+/**
+ * Issues by ID, any state or assignee, for placing past work on its issue's project. Found ones are kept for the
+ * session (a stale title or project is fine there); IDs that fail to load are left out and tried again next time.
+ */
+export async function fetchIssuesById(identifiers: string[]): Promise<Issue[]> {
+  const get = async (id: string) => {
+    if (!issuesById.has(id)) {
+      const issue = await fetchIssue(id).catch(() => null);
+      if (issue) issuesById.set(id, issue);
+    }
+    return issuesById.get(id);
+  };
+  return (await Promise.all([...new Set(identifiers)].map(get))).filter((i) => !!i);
+}
+
 /**
  * Linear's review page for a GitHub PR, or undefined if Linear hasn't synced it. `pullRequests` works but is left out of
  * Linear's published schema, so callers should fall back to the GitHub URL on any error.
