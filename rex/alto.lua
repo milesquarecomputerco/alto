@@ -445,7 +445,12 @@ rex.action{
     if not issue then return rex.log("warn", "alto_review_agent: no PR review is open in this tab") end
     local l = ((read_json(state_file()) or {}).launches or {})[issue]
     local window_id
-    if l then _, window_id = find_block(l.sessionId, l.blockId) end
+    if l then
+      -- A client can view and focus only in sessions it's attached to.
+      if not rex.call("session.view", { session_id = l.sessionId }) then rex.call("session.attach", { session_id = l.sessionId }) end
+      local _
+      _, window_id = find_block(l.sessionId, l.blockId)
+    end
     if not window_id then return rex.log("warn", "alto_review_agent: " .. issue .. " has no open agent") end
     rex.call("session.focus_block", { session_id = l.sessionId, block_id = l.blockId })
     rex.client.queue("session.select", { session_id = l.sessionId, window_id = window_id })
