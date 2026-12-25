@@ -209,11 +209,12 @@ The pane is labeled with the issue ID, and its status column follows Claude's ow
 
 - **One captain**, in its own Rex session labeled Captain. `0` (or **Captain** in `g`, or `alto captain`) starts it, or focuses it if it's open
 - **Relays only.** It reads agents' conversations, brings you their questions one at a time, and sends your answer. It never answers for you ([`prompts/captain.md`](prompts/captain.md))
-- **Can run only** `alto agents`, `alto ls`, `alto tail` and `alto send`, plus read-only commands Claude Code always allows. Anything else is refused without asking, `alto merge` and `alto close` included
+- **Multiple-choice questions come to you.** When an agent asks one, the captain asks you the same question with the same options. It stays open in the agent's tab too, and the first answer wins. Works for Claude Code agents alto starts or resumes, unless your `agentCommand` has its own `--settings`
+- **Can run only** `alto agents`, `alto ls`, `alto tail`, `alto send`, `alto questions` and `alto answer`, plus read-only commands Claude Code always allows. Anything else is refused without asking, `alto merge` and `alto close` included
 - **Ignores your Claude Code settings and MCP servers**, which could allow more
 - **Always Claude Code**, whatever **Default agent** is
 - The first start asks you to trust the captain's own folder (`~/.local/state/alto/captain`), and whether to allow imports if your `~/.claude/CLAUDE.md` has any
-- An agent with a prompt open (`blocked`) is answered in its own tab
+- Permission prompts are answered in the agent's own tab
 
 </details>
 
@@ -468,6 +469,8 @@ alto agents --json                       # open issue agents and their state
 alto launch SIDE-12 --bg                 # start (or resume) an agent in the background
 alto send SIDE-12 "rebase on main"       # type into its Claude pane
 alto tail SIDE-12 -n 5                   # last turns of its conversation
+alto questions                           # agents' open multiple-choice questions
+alto answer SIDE-12.a3f0 "Postgres"      # answer one (an argument per question)
 alto file "Retry failed uploads" --parent SIDE-12   # file an issue in SIDE-12's team and project
 alto edit SIDE-13 --title "Retry uploads" -d -   # retitle, replace the description from stdin
 alto comment SIDE-12 "PR is up"          # comment on an issue (or pipe Markdown in)

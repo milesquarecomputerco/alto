@@ -202,6 +202,10 @@ Agent commands (for scripts and agents; --json prints one JSON object):
                          Close an issue's agent and clean up its worktree
   merge <ISSUE-ID>       Merge the issue's PRs
   tail <ISSUE-ID> [-n N] Print the last N turns of the agent's conversation
+  questions [--wait]     List agents' open multiple-choice questions; --wait
+                         blocks until a new one opens
+  answer <QUESTION-ID> "<answer>" ["<answer>" …]
+                         Answer one, with an argument per question
   file "<title>" [-d "<description>" | -d -] [--parent ID] [--team KEY] [--project NAME] [--label NAME] [--backlog]
                          File an issue in the agent's team and project (or
                          --team/--project); -d - reads the description from stdin
@@ -248,6 +252,8 @@ else if (process.argv[2] === "worktree") await worktreeCommand(process.argv.slic
     process.exitCode = 1;
     console.error(e.message);
   });
+// The PermissionRequest hook alto gives its agents and the captain (launch.ts).
+else if (process.argv[2] === "question-hook") await (await import("./questions.ts")).questionHook(Number(process.argv[3]), process.argv.includes("--captain"));
 else if (process.argv[2] === "preview") await previewCommand(process.argv.slice(3));
 // For Rex's cmd+shift+r: prints a GitHub PR's Linear review page, or nothing when Linear hasn't synced it.
 else if (process.argv[2] === "review-url") {
