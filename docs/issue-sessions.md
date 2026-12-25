@@ -17,6 +17,7 @@ What a Claude Code session launched from a Linear issue should give you beyond t
 | `cmd+shift+b` | The worktree's running preview in terminal-browser, in a split to the right (maximized with `zoomBrowser`). `ctrl+g` in the browser sends a picked element to the agent |
 | `cmd+shift+m` | Merge the branch's PR in a popup, after a y/N. Squash if the repo allows it, else merge, else rebase. Deletes the remote branch |
 | `cmd+shift+o` | In the captain's tab: jump to the agent whose PR is open beside the chat |
+| `cmd+shift+m` | In the captain's tab: merge the PR open beside the chat in a popup, after a y/N. The next ready PR (oldest first) takes its place; with none, the split closes |
 
 They're also in Rex's command palette under **Alto**. In any other pane they log a warning and do nothing.
 

@@ -369,26 +369,59 @@ alto merge "$1"
 printf '\npress enter to close'; read -r _
 ]]
 
+-- In the captain's tab: the issue whose PR is open beside the chat, and the tab. `alto review` labels that split
+-- "PR · <issue>" (REVIEW_PANE in src/reviews.ts).
+local function reviewed_issue(ctx)
+  if not (ctx.session_id and ctx.block_id) then return nil end
+  local view = rex.call("session.view", { session_id = ctx.session_id })
+  for _, w in ipairs((view and view.windows) or {}) do
+    local here, issue = false, nil
+    for _, layer in ipairs(w.layers or {}) do
+      for _, b in ipairs(layer.blocks or {}) do
+        here = here or b.block_id == ctx.block_id
+        issue = issue or (b.label or ""):match("^PR · (.+)$")
+      end
+    end
+    if here then return issue, w.window_id end
+  end
+end
+
+-- For the PR open beside the captain: `alto merge-review` shows it, asks y/N, merges it and opens the next ready one in
+-- its place. Waits for enter only when it didn't merge or something failed.
+local REVIEW_MERGE_SCRIPT = [[
+export PATH="$HOME/.local/bin:$PATH"
+alto merge-review && sleep 2 || { printf '\npress enter to close'; read -r _; }
+]]
+
+local function merge_popup(ctx, window_id, cwd, command)
+  local _, err = rex.call("session.new_layer", {
+    session_id = ctx.session_id,
+    window_id = window_id,
+    bounds = { 0.2, 0.3, 0.6, 0.4 },
+    focus = true,
+    layout = { block = { flavor = "com.superlogical.terminal.shell", label = "merge", options = {
+      cwd = cwd,
+      command = command,
+    } } },
+  })
+  if err then rex.log("warn", "alto_issue_merge: " .. tostring(err)) end
+end
+
+local merge_agent = with_launch("alto_issue_merge", function(l, _, ctx, window_id)
+  merge_popup(ctx, window_id, l.worktree, l.land == "local" and { "/bin/sh", "-c", TOOL_PATH .. LAND_SCRIPT, "sh", l.issue }
+    or { "/bin/sh", "-c", TOOL_PATH .. MERGE_SCRIPT, "sh", l.worktree })
+end)
+
 rex.action{
   name = "alto_issue_merge",
   title = "Alto: Merge Issue's PR",
   category = "Alto",
-  keywords = "alto merge pull request pr github land rebase",
-  run = with_launch("alto_issue_merge", function(l, _, ctx, window_id)
-    local command = l.land == "local" and { "/bin/sh", "-c", TOOL_PATH .. LAND_SCRIPT, "sh", l.issue }
-      or { "/bin/sh", "-c", TOOL_PATH .. MERGE_SCRIPT, "sh", l.worktree }
-    local _, err = rex.call("session.new_layer", {
-      session_id = ctx.session_id,
-      window_id = window_id,
-      bounds = { 0.2, 0.3, 0.6, 0.4 },
-      focus = true,
-      layout = { block = { flavor = "com.superlogical.terminal.shell", label = "merge", options = {
-        cwd = l.worktree,
-        command = command,
-      } } },
-    })
-    if err then rex.log("warn", "alto_issue_merge: " .. tostring(err)) end
-  end),
+  keywords = "alto merge pull request pr github land rebase captain review",
+  run = function(ctx, args)
+    local issue, window_id = reviewed_issue(ctx)
+    if not issue then return merge_agent(ctx, args) end
+    merge_popup(ctx, window_id, os.getenv("HOME"), { "/bin/sh", "-c", TOOL_PATH .. REVIEW_MERGE_SCRIPT })
+  end,
 }
 
 -- Close and clean up, like X in alto: `alto close` asks y/N in a popup, closes the agent and every pane in its
@@ -419,29 +452,14 @@ rex.action{
   end),
 }
 
--- In the captain's tab: jumps to the agent whose PR is open beside the chat. `alto review` labels that split
--- "PR · <issue>" (REVIEW_PANE in src/reviews.ts).
-local function reviewed_issue(ctx)
-  local view = rex.call("session.view", { session_id = ctx.session_id })
-  for _, w in ipairs((view and view.windows) or {}) do
-    local here, issue = false, nil
-    for _, layer in ipairs(w.layers or {}) do
-      for _, b in ipairs(layer.blocks or {}) do
-        here = here or b.block_id == ctx.block_id
-        issue = issue or (b.label or ""):match("^PR · (.+)$")
-      end
-    end
-    if here then return issue end
-  end
-end
-
+-- In the captain's tab: jumps to the agent whose PR is open beside the chat.
 rex.action{
   name = "alto_review_agent",
   title = "Alto: Go to Reviewed PR's Agent",
   category = "Alto",
   keywords = "alto captain review pr agent tab jump",
   run = function(ctx, args)
-    local issue = ctx.session_id and ctx.block_id and reviewed_issue(ctx)
+    local issue = reviewed_issue(ctx)
     if not issue then return rex.log("warn", "alto_review_agent: no PR review is open in this tab") end
     local l = ((read_json(state_file()) or {}).launches or {})[issue]
     local window_id

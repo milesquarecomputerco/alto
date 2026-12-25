@@ -141,7 +141,10 @@ export const KEY_SECTIONS: Section[] = [
   },
   {
     title: "Rex · captain",
-    keys: [[rexKey("cmd+shift+o"), "go to the agent whose PR is open"]],
+    keys: [
+      [rexKey("cmd+shift+o"), "go to the agent whose PR is open"],
+      [rexKey("cmd+shift+m"), "merge the open PR, show the next"],
+    ],
   },
 ];
 

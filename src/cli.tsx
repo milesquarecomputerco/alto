@@ -262,6 +262,8 @@ else if (process.argv[2] === "worktree") await worktreeCommand(process.argv.slic
 // The PermissionRequest hook alto gives its agents and the captain (launch.ts).
 else if (process.argv[2] === "question-hook") await (await import("./questions.ts")).questionHook(Number(process.argv[3]), process.argv.includes("--captain"));
 else if (process.argv[2] === "preview") await previewCommand(process.argv.slice(3));
+// For Rex's cmd+shift+m in the captain's tab.
+else if (process.argv[2] === "merge-review") await (await import("./headless.ts")).mergeReviewCommand();
 // For Rex's cmd+shift+r: prints a GitHub PR's Linear review page, or nothing when Linear hasn't synced it.
 else if (process.argv[2] === "review-url") {
   const { linearReviewUrl } = await import("./linear.ts");
