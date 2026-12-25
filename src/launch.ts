@@ -17,15 +17,15 @@ export const git = (cwd: string, args: string[]) => execa("git", ["-C", cwd, ...
 export const shellQuote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 
 /**
- * `command` with its leading Claude CLI (`claude`, or `bin` itself) swapped for `bin` (claudePath), plus
- * `--session-id` when `session` is given; undefined when the command runs another agent.
+ * `command` with its leading Claude CLI (`claude`, or `bin` itself) swapped for `bin` (claudePath), followed by
+ * `flags`; undefined when the command runs another agent.
  */
-export function claudeCommand(command: string, bin: string, session?: string): string | undefined {
+export function claudeCommand(command: string, bin: string, flags?: string): string | undefined {
   const cmd = expandHome(command);
   const head = ["claude", bin, shellQuote(bin)].find((h) => cmd === h || cmd.startsWith(`${h} `));
   if (head === undefined) return undefined;
   const word = /^[\w./-]+$/.test(bin) ? bin : shellQuote(bin);
-  return `${word}${session ? ` --session-id ${session}` : ""}${cmd.slice(head.length)}`;
+  return `${word}${flags ? ` ${flags}` : ""}${cmd.slice(head.length)}`;
 }
 
 export async function defaultBranch(repo: string) {
@@ -189,6 +189,26 @@ type LaunchPrompt = "launch" | "launch-checkout" | "launch-folder" | "launch-rep
 /** How the agent runs alto: `alto` when it's on PATH, else this checkout's bin/alto. */
 const altoCommand = () => (findBin("alto") ? "alto" : shellQuote(fileURLToPath(new URL("../bin/alto", import.meta.url))));
 
+/** Hooks run in `sh`, so `$PPID` there is Claude itself. A question can wait days for its answer; the default timeout is 10 minutes. */
+export const questionHook = (args = "") => ({
+  matcher: "AskUserQuestion",
+  hooks: [{ type: "command", command: `${altoCommand()} question-hook $PPID${args}`, timeout: 7 * 86_400 }],
+});
+
+/** A `--settings` flag for a Claude alto starts, through a file for the same reason as promptArg. */
+export function settingsFlag(name: string, settings: object): string {
+  mkdirSync(STATE_DIR, { recursive: true });
+  const file = join(STATE_DIR, `${name}-settings.json`);
+  writeFileSync(file, JSON.stringify(settings, null, 2) + "\n");
+  return `--settings ${shellQuote(file)}`;
+}
+
+/**
+ * Hands the agent's questions to the captain. Claude merges these hooks with the user's own, but reads only the last
+ * `--settings`: an `agentCommand` with one keeps it, and its questions stay in the tab.
+ */
+const agentSettings = () => settingsFlag("agent", { hooks: { PermissionRequest: [questionHook()] } });
+
 /** `{{repos}}`: each repo in a folder of repos, with its GitHub origin and default branch. Read at launch, so new clones show up. */
 async function reposList(folder: string): Promise<string> {
   const lines = await Promise.all(
@@ -249,7 +269,7 @@ export async function launch(issue: Issue, config: Config, mode: LaunchMode, foc
   const agent = config.agentCommand.replace("{prompt}", () => promptArg(issue.identifier, text));
   // Pin the Claude session ID so the issue can be resumed after it's finished and its tab closed.
   const session = randomUUID();
-  const pinned = claudeCommand(agent, claudeBin(config), session);
+  const pinned = claudeCommand(agent, claudeBin(config), `--session-id ${session} ${agentSettings()}`);
   const claudeSession = pinned ? session : undefined;
   const command = pinned ?? agent;
 
@@ -328,7 +348,7 @@ export async function resume(issue: Issue, config: Config, mode: LaunchMode, foc
   const rebuilt = !existsSync(prev.worktree);
   if (rebuilt) await restoreWorktree(repo, prev.worktree);
 
-  const command = withSetup(project.setup, rebuilt, claudeCommand(`claude --resume ${claudeSession}${task ? ` ${shellQuote(task)}` : ""}`, claudeBin(config))!);
+  const command = withSetup(project.setup, rebuilt, claudeCommand(`claude --resume ${claudeSession}${task ? ` ${shellQuote(task)}` : ""}`, claudeBin(config), agentSettings())!);
   const { target, warning } = await openAgentPane(issue, project.session, repo, prev.worktree, mode, command, focus);
   // Opened on a done issue: autoclose would shut it on the next poll.
   const keepOpen = isFinished(issue.state.type) || undefined;

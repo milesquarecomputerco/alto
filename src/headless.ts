@@ -10,6 +10,7 @@ import { claudeProjectDir, claudeSessionFor, issueLand, type LaunchMode, launch,
 import { agentBusy, landIssue, landQuestion, LandConflict, planLand } from "./land.ts";
 import { commentOnIssue, createIssue, editIssue, fetchIssue, fetchIssues, isFinished, type Issue, issueUuid, viaMcp } from "./linear.ts";
 import { isClaude } from "./names.ts";
+import { answerQuestion, type Pending, pendingQuestions, waitForQuestion } from "./questions.ts";
 import * as rex from "./rex.ts";
 import { pausedIssues, readState, setPaused } from "./state.ts";
 
@@ -19,7 +20,7 @@ import { pausedIssues, readState, setPaused } from "./state.ts";
  * asks y/N about asks here too on a terminal; elsewhere it needs --yes.
  */
 
-export const HEADLESS = ["agents", "ls", "send", "launch", "pause", "resume", "close", "merge", "tail", "file", "comment", "edit", "captain"] as const;
+export const HEADLESS = ["agents", "ls", "send", "launch", "pause", "resume", "close", "merge", "tail", "file", "comment", "edit", "captain", "questions", "answer"] as const;
 type Verb = (typeof HEADLESS)[number];
 
 const OPTIONS = {
@@ -36,6 +37,7 @@ const OPTIONS = {
   project: { type: "string" },
   label: { type: "string" },
   backlog: { type: "boolean" },
+  wait: { type: "boolean" },
 } as const;
 
 type Opts = {
@@ -52,6 +54,7 @@ type Opts = {
   project?: string;
   label?: string;
   backlog?: boolean;
+  wait?: boolean;
 };
 type Ctx = { opts: Opts; args: string[]; config: Config };
 
@@ -399,6 +402,28 @@ async function captainVerb(ctx: Ctx): Promise<Out> {
   return { text: `${text}${warning ? ` (${warning})` : ""}`, data: { ...r, warning } };
 }
 
+function questionText(q: Pending): string {
+  const lines = q.questions.flatMap((x, i) => [
+    `  ${i + 1}. ${x.question}${x.multiSelect ? " (pick any)" : ""}`,
+    ...(x.options ?? []).map((o) => `     - ${o.label}${o.description ? `: ${o.description}` : ""}`),
+  ]);
+  return [q.id, ...lines].join("\n");
+}
+
+/** `alto questions [--wait]`: agents' open AskUserQuestion prompts. --wait blocks until there's one no earlier --wait reported. */
+async function questionsVerb(ctx: Ctx): Promise<Out> {
+  const list = ctx.opts.wait ? await waitForQuestion() : pendingQuestions();
+  return { text: list.map(questionText).join("\n\n") || "No open questions", data: { questions: list.map(({ pid: _, ...q }) => q) } };
+}
+
+/** `alto answer <QUESTION-ID> "<answer>"…`: answers an agent's open prompt, one argument per question. */
+async function answerVerb(ctx: Ctx): Promise<Out> {
+  const [id, ...answers] = ctx.args;
+  if (!id || !answers.length) throw new Error('Usage: alto answer <QUESTION-ID> "<answer>" ["<next question\'s answer>" …] (IDs: `alto questions`)');
+  const q = await answerQuestion(id, answers);
+  return { text: `Answered ${q.id}`, data: { id: q.id, issue: q.issue } };
+}
+
 const VERBS: Record<Verb, (ctx: Ctx) => Promise<Out>> = {
   agents: agentsVerb,
   ls: lsVerb,
@@ -413,6 +438,8 @@ const VERBS: Record<Verb, (ctx: Ctx) => Promise<Out>> = {
   comment: commentVerb,
   edit: editVerb,
   captain: captainVerb,
+  questions: questionsVerb,
+  answer: answerVerb,
 };
 
 export const isHeadless = (verb: string | undefined): verb is Verb => HEADLESS.includes(verb as Verb);

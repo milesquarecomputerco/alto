@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudeBin, type Config, findBin, otherHome, STATE_DIR } from "./config.ts";
-import { promptArg, shellQuote } from "./launch.ts";
+import { promptArg, questionHook, settingsFlag, shellQuote } from "./launch.ts";
 import { isClaude, isShell } from "./names.ts";
 import { prompt } from "./prompts.ts";
 import * as rex from "./rex.ts";
@@ -11,14 +11,21 @@ import * as rex from "./rex.ts";
 const CAPTAIN = "Captain";
 
 /** The alto verbs the captain may run. Not `alto:*`: that would include `merge --yes` and `close --yes`. */
-const VERBS = ["agents", "ls", "tail", "send"];
+const VERBS = ["agents", "ls", "tail", "send", "questions", "answer"];
 
 /** A folder of its own: no project's settings or CLAUDE.md apply, and Claude asks to trust it only once. */
 const CAPTAIN_DIR = join(STATE_DIR, "captain");
 
 /**
- * Always Claude Code, whatever `agentCommand` says. `dontAsk` refuses everything outside the allow list instead of
- * prompting. User settings and MCP servers stay out, since either can widen it (an `alto:*` rule, Linear's merge tool).
+ * Refuses every command outside the allow list instead of prompting. Not `--permission-mode dontAsk`: that refuses
+ * AskUserQuestion too, even when it's allowed. If this hook fails, Claude prompts.
+ */
+const REFUSE = JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "deny", message: "The captain can't run this command." } } });
+const refuseCommands = { matcher: "Bash", hooks: [{ type: "command", command: `cat >/dev/null; printf %s ${shellQuote(REFUSE)}` }] };
+
+/**
+ * Always Claude Code, whatever `agentCommand` says, limited to the allow list and AskUserQuestion. User settings and MCP
+ * servers stay out, since either can widen it (an `alto:*` rule, Linear's merge tool).
  */
 function captainCommand(config: Config): string {
   const allowed = VERBS.map((v) => shellQuote(`Bash(alto ${v}:*)`)).join(" ");
@@ -26,9 +33,10 @@ function captainCommand(config: Config): string {
     shellQuote(claudeBin(config)),
     shellQuote("What needs me?"),
     `--append-system-prompt ${promptArg("captain", prompt("captain"))}`,
-    "--tools Bash",
+    "--tools Bash,AskUserQuestion",
     `--allowedTools ${allowed}`,
-    "--permission-mode dontAsk --strict-mcp-config --setting-sources project",
+    settingsFlag("captain", { hooks: { PermissionRequest: [refuseCommands, questionHook(" --captain")] } }),
+    "--permission-mode default --strict-mcp-config --setting-sources project",
   ].join(" ");
 }
 
