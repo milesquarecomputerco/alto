@@ -150,6 +150,7 @@ The ones you'll use most. `?` in alto lists them all.
 | `cmd+shift+option+l` | Lazygit in a popup |
 | `cmd+shift+option+r` | Its PR in a terminal-browser split, the other way from **Browser splits**: maximized by default, beside the agent when that's set to Maximized |
 | `cmd+shift+b` | Its worktree's running preview in [terminal-browser](docs/terminal-browser.md), split beside it; `ctrl+g` there sends a picked element to the agent |
+| `cmd+shift+o` | In the captain's tab: go to the agent whose PR is open beside the chat |
 
 The only Rex default these replace is `cmd+t` (New Tab), which still opens a normal tab outside project sessions.
 
@@ -210,11 +211,12 @@ The pane is labeled with the issue ID, and its status column follows Claude's ow
 - **One captain**, in its own Rex session labeled Captain. `0` (or **Captain** in `g`, or `alto captain`) starts it, or focuses it if it's open
 - **Relays only.** It reads agents' conversations, brings you their questions one at a time, and sends your answer. It never answers for you ([`prompts/captain.md`](prompts/captain.md))
 - **Multiple-choice questions come to you.** When an agent asks one, the captain asks you the same question with the same options. It stays open in the agent's tab too, and the first answer wins. Works for Claude Code agents alto starts or resumes, unless your `agentCommand` has its own `--settings`
-- **Can run only** `alto agents`, `alto ls`, `alto tail`, `alto send`, `alto questions` and `alto answer`, plus read-only commands Claude Code always allows. Anything else is refused without asking, `alto merge` and `alto close` included
+- **Offers PRs to review.** When an agent has finished and its PR passes checks with no conflicts, the captain offers to open it: Linear's review page (GitHub until Linear syncs it) in a [terminal-browser](https://github.com/zenbu-labs/terminal-browser) split beside the chat. What you type about it goes to the agent word for word, and the PR comes up again once it's updated. `cmd+shift+o` jumps to the agent's own tab
+- **Can run only** `alto agents`, `alto ls`, `alto tail`, `alto send`, `alto questions`, `alto answer`, `alto reviews` and `alto review`, plus read-only commands Claude Code always allows. Anything else is refused without asking, `alto merge` and `alto close` included
 - **Ignores your Claude Code settings and MCP servers**, which could allow more
 - **Always Claude Code**, whatever **Default agent** is
 - The first start asks you to trust the captain's own folder (`~/.local/state/alto/captain`), and whether to allow imports if your `~/.claude/CLAUDE.md` has any
-- Permission prompts are answered in the agent's own tab
+- Permission prompts are answered in the agent's own tab. `alto send` refuses to type into an agent with a prompt open
 
 </details>
 
@@ -426,6 +428,7 @@ Tab 7 changes a few options in place, saved to `config.json` right away.
 - **Auto-open review:** off by default (`"autoOpenReview": true`)
   - When an agent's issue gets a PR and Linear has synced it, alto opens Linear's review page in a terminal-browser split beside the agent, without taking focus
   - Once per PR, recorded in `state.json`. PRs already up when you turn it on are skipped
+  - Off while the [captain](#captain) is open: it offers PRs in its own tab
 - **Auto-fix conflicts:** off by default (`"autoFixConflicts": true`)
   - On each Linear poll (every minute) alto checks your open PRs. When one has merge conflicts, it sends the issue's agent the same prompt as `C`, without taking focus. With no agent open, it starts one in a background tab
   - Once per conflict, recorded in `state.json` and cleared when GitHub reads the PR as mergeable again
@@ -471,6 +474,8 @@ alto send SIDE-12 "rebase on main"       # type into its Claude pane
 alto tail SIDE-12 -n 5                   # last turns of its conversation
 alto questions                           # agents' open multiple-choice questions
 alto answer SIDE-12.a3f0 "Postgres"      # answer one (an argument per question)
+alto reviews                             # agents' PRs ready to review
+alto review SIDE-12                      # open its PR beside the captain
 alto file "Retry failed uploads" --parent SIDE-12   # file an issue in SIDE-12's team and project
 alto edit SIDE-13 --title "Retry uploads" -d -   # retitle, replace the description from stdin
 alto comment SIDE-12 "PR is up"          # comment on an issue (or pipe Markdown in)

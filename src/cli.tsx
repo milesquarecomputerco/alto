@@ -206,6 +206,10 @@ Agent commands (for scripts and agents; --json prints one JSON object):
                          blocks until a new one opens
   answer <QUESTION-ID> "<answer>" ["<answer>" …]
                          Answer one, with an argument per question
+  reviews [--wait]       List agents' PRs ready to review (checks pass, no
+                         conflicts); --wait blocks until a new one is
+  review <ISSUE-ID> [PR URL]
+                         Open the issue's PR in a split beside the captain
   file "<title>" [-d "<description>" | -d -] [--parent ID] [--team KEY] [--project NAME] [--label NAME] [--backlog]
                          File an issue in the agent's team and project (or
                          --team/--project); -d - reads the description from stdin

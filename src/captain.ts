@@ -11,7 +11,7 @@ import * as rex from "./rex.ts";
 const CAPTAIN = "Captain";
 
 /** The alto verbs the captain may run. Not `alto:*`: that would include `merge --yes` and `close --yes`. */
-const VERBS = ["agents", "ls", "tail", "send", "questions", "answer"];
+const VERBS = ["agents", "ls", "tail", "send", "questions", "answer", "reviews", "review"];
 
 /** A folder of its own: no project's settings or CLAUDE.md apply, and Claude asks to trust it only once. */
 const CAPTAIN_DIR = join(STATE_DIR, "captain");
@@ -40,20 +40,26 @@ function captainCommand(config: Config): string {
   ].join(" ");
 }
 
+/** The captain's pane, if there is one. `running` is false when its Claude has exited to the shell. */
+export function captainPane(tree: rex.RexSession[]) {
+  const pane = tree
+    .flatMap((s) => s.windows.flatMap((window) => window.blocks.map((block) => ({ sessionId: s.sessionId, window, block }))))
+    .find((p) => p.block.label === CAPTAIN);
+  return pane && { ...pane, running: isClaude(pane.block) || !isShell(pane.block) };
+}
+
 /** Focuses the captain, or starts it in its own Rex session; a captain pane whose Claude has exited is reused. */
 export async function openCaptain(config: Config, focus = true): Promise<{ action: "focused" | "running" | "started"; sessionId: string; windowId: string; blockId: string; warning?: string }> {
-  const open = (await rex.snapshot())
-    .flatMap((s) => s.windows.flatMap((w) => w.blocks.map((block) => ({ sessionId: s.sessionId, windowId: w.windowId, block }))))
-    .find((p) => p.block.label === CAPTAIN);
-  if (open && (isClaude(open.block) || !isShell(open.block))) {
-    const { sessionId, windowId, block: { blockId } } = open;
+  const open = captainPane(await rex.snapshot());
+  if (open?.running) {
+    const { sessionId, window: { windowId }, block: { blockId } } = open;
     if (focus) await rex.jumpTo(sessionId, windowId, blockId);
     return { action: focus ? "focused" : "running", sessionId, windowId, blockId };
   }
 
   mkdirSync(CAPTAIN_DIR, { recursive: true });
   let target: { sessionId: string; windowId: string; blockId: string };
-  if (open) target = { sessionId: open.sessionId, windowId: open.windowId, blockId: open.block.blockId };
+  if (open) target = { sessionId: open.sessionId, windowId: open.window.windowId, blockId: open.block.blockId };
   else {
     const { sessionId, created } = await rex.ensureSession(CAPTAIN, CAPTAIN_DIR);
     target = { sessionId, ...(created ? await rex.firstPane(sessionId) : await rex.newTab(sessionId, CAPTAIN, CAPTAIN_DIR, focus)) };

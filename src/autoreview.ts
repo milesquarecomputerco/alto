@@ -1,3 +1,4 @@
+import { captainPane } from "./captain.ts";
 import { findBin } from "./config.ts";
 import { isFinished, type Issue, linearReviewUrl } from "./linear.ts";
 import * as rex from "./rex.ts";
@@ -16,13 +17,14 @@ const reported = new Set<string>();
 /**
  * Opens Linear's review page in a terminal-browser split beside each launched agent whose issue has a new PR.
  * A PR counts once Linear has synced it (`linearReviewUrl` resolves); until then it's retried on the next poll.
+ * While a captain is open it does nothing: the captain offers PRs in its own tab (reviews.ts).
  * Each PR opens once, recorded in state.json. With `zoom`, the split is maximized (Rex can't say which tab the app
  * shows, so it can't skip the one you're looking at). Returns the issue IDs it opened a
  * review for, and "ID (reason)" for each PR it newly gave up on or has skipped for MISSES_BEFORE_REPORT polls.
  */
-export async function openNewReviews(agents: Map<string, AgentInfo>, issues: Issue[], zoom: boolean): Promise<{ opened: string[]; skipped: string[] }> {
+export async function openNewReviews(agents: Map<string, AgentInfo>, issues: Issue[], tree: rex.RexSession[], zoom: boolean): Promise<{ opened: string[]; skipped: string[] }> {
   const bin = findBin("terminal-browser");
-  if (!bin) return { opened: [], skipped: [] };
+  if (!bin || captainPane(tree)?.running) return { opened: [], skipped: [] };
   const launches = readState().launches;
   const opened: string[] = [];
   const skipped: string[] = [];

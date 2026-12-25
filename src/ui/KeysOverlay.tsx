@@ -139,6 +139,10 @@ export const KEY_SECTIONS: Section[] = [
       [rexKey("cmd+shift+x"), "close agent, remove worktree"],
     ],
   },
+  {
+    title: "Rex · captain",
+    keys: [[rexKey("cmd+shift+o"), "go to the agent whose PR is open"]],
+  },
 ];
 
 const KEY_W = Math.max(...KEY_SECTIONS.flatMap((s) => s.keys.map(([k]) => k.length))) + 2;

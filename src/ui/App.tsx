@@ -348,7 +348,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
       const list = fresh;
       if (config.autoCloseDone) await autoClose(() => closeFinishedAgents(config, agentsRef.current, treeRef.current, list));
       if (config.autoOpenReview) {
-        const { opened, skipped } = await openNewReviews(agentsRef.current, list, config.zoomBrowser).catch(() => ({ opened: [], skipped: [] }));
+        const { opened, skipped } = await openNewReviews(agentsRef.current, list, treeRef.current, config.zoomBrowser).catch(() => ({ opened: [], skipped: [] }));
         if (opened.length || skipped.length) {
           say(
             [opened.length && `Opened PR review beside ${opened.join(", ")}`, skipped.length && `couldn't open PR review for ${skipped.join(", ")}`].filter(Boolean).join(" · "),

@@ -19,6 +19,9 @@ export type PR = {
   mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
   mergedAt: string | null;
   createdAt: string;
+  /** Head commit, and when it was committed */
+  head: string;
+  headAt: string;
   /** Linear issue ID from the branch or title, e.g. "SIDE-6" */
   issue?: string;
 };
@@ -60,14 +63,14 @@ const PRS_QUERY = /* GraphQL */ `
   fragment AltoPR on PullRequest {
     number title url isDraft reviewDecision mergeable headRefName mergedAt createdAt
     repository { nameWithOwner }
-    commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+    commits(last: 1) { nodes { commit { oid committedDate statusCheckRollup { state } } } }
   }
 `;
 
 type RawPR = {
   number: number; title: string; url: string; isDraft: boolean; reviewDecision: PR["review"]; mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN"; headRefName: string; mergedAt: string | null; createdAt: string;
   repository: { nameWithOwner: string };
-  commits: { nodes: { commit: { statusCheckRollup: { state: PR["checks"] } | null } }[] };
+  commits: { nodes: { commit: { oid: string; committedDate: string; statusCheckRollup: { state: PR["checks"] } | null } }[] };
 };
 
 const issueId = (pr: RawPR) =>
@@ -85,6 +88,8 @@ const toPR = (n: RawPR): PR => ({
   mergeable: n.mergeable,
   mergedAt: n.mergedAt,
   createdAt: n.createdAt,
+  head: n.commits.nodes[0]?.commit.oid ?? "",
+  headAt: n.commits.nodes[0]?.commit.committedDate ?? "",
   issue: issueId(n),
 });
 
