@@ -164,13 +164,17 @@ export type CaptureOptions = { feedback?: FeedbackConfig; context?: [string, str
 const extraGuidelines = ({ guidelines, linearStyle: s }: Config) =>
   typeof s === "object" ? guidelines.filter((f) => expandHome(f) !== expandHome(s.file)) : guidelines;
 
+/** Those files' text, joined; one that can't be read is skipped. */
+export const guidelinesText = (config: Config): Promise<string> =>
+  Promise.all(extraGuidelines(config).map((f) => readFile(expandHome(f), "utf8").catch(() => ""))).then((g) => g.filter(Boolean).join("\n\n"));
+
 export async function captureIssues(text: string, config: Config, projectSession: string | null, opts: CaptureOptions = {}): Promise<CaptureResult[]> {
   const { feedback, context } = opts;
   const files = findFiles(text);
   // Paths make the duplicate search miss.
   const term = files.reduceRight((t, f) => t.slice(0, f.start) + t.slice(f.end), text);
   const [guidelines, candidates, { note, links }] = await Promise.all([
-    Promise.all(extraGuidelines(config).map((f) => readFile(expandHome(f), "utf8").catch(() => ""))).then((g) => g.filter(Boolean).join("\n\n")),
+    guidelinesText(config),
     searchOpenIssues(term).catch(() => []),
     withUploads(text, files),
   ]);

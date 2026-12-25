@@ -8,7 +8,7 @@ import { type Config, configuredProjects, loadConfig } from "./config.ts";
 import { fetchPRs, mergePRs, withPRs } from "./github.ts";
 import { claudeProjectDir, claudeSessionFor, issueLand, type LaunchMode, launch, noPrMessage, projectForIssue, resume } from "./launch.ts";
 import { agentBusy, landIssue, landQuestion, LandConflict, planLand } from "./land.ts";
-import { commentOnIssue, createIssue, editIssue, fetchIssue, fetchIssues, findProject, isFinished, type Issue, issueUuid, viaMcp } from "./linear.ts";
+import { commentOnIssue, createIssue, editIssue, fetchIssue, fetchIssues, fetchProjectDetail, findProject, isFinished, type Issue, issueUuid, viaMcp } from "./linear.ts";
 import { rexKey } from "./keys.ts";
 import { fetchSetupData, findPlaces, type Pick, recommend, suggestRepo } from "./init.ts";
 import { isClaude } from "./names.ts";
@@ -24,7 +24,7 @@ import { pausedIssues, readState, setPaused } from "./state.ts";
  * asks y/N about asks here too on a terminal; elsewhere it needs --yes.
  */
 
-export const HEADLESS = ["agents", "ls", "send", "launch", "pause", "resume", "close", "merge", "tail", "file", "comment", "edit", "captain", "questions", "answer", "reviews", "review", "new"] as const;
+export const HEADLESS = ["agents", "ls", "send", "launch", "pause", "resume", "close", "merge", "tail", "file", "comment", "edit", "captain", "questions", "answer", "reviews", "review", "new", "project"] as const;
 type Verb = (typeof HEADLESS)[number];
 
 const OPTIONS = {
@@ -250,6 +250,9 @@ async function editVerb(ctx: Ctx): Promise<Out> {
   return { text: `Updated ${id}'s ${changed}`, data: { issue: id } };
 }
 
+/** Run by the captain, whose pane sets this; its allow list can't limit flags. */
+const fromCaptain = () => process.env.ALTO_CAPTAIN === "1";
+
 const launchData = (action: string, issue: string, r?: Awaited<ReturnType<typeof launch>>) => ({
   issue,
   action,
@@ -263,7 +266,9 @@ const launchData = (action: string, issue: string, r?: Awaited<ReturnType<typeof
  */
 async function launchVerb(ctx: Ctx): Promise<Out> {
   const id = issueArg(ctx, 'launch <ISSUE-ID> [--bg] [--split] [--task "<text>"]');
-  const focus = !ctx.opts.bg;
+  // The captain only starts issues as written: what it reads in agents' output can't become an agent's instructions here.
+  if (fromCaptain() && ctx.opts.task !== undefined) throw new Error("The captain can't use --task; put it in the issue");
+  const focus = !ctx.opts.bg && !fromCaptain();
   const agent = (await liveAgents()).agents.get(id);
   if (agent?.sessionId) {
     if (!focus) return { text: `${id} is already running`, data: launchData("running", id) };
@@ -473,6 +478,27 @@ export async function mergeReviewCommand() {
   }
 }
 
+/** `alto project ["<name>"] [--team KEY]`: a Linear project's details and open issues; without a name, the projects alto covers. */
+async function projectVerb(ctx: Ctx): Promise<Out> {
+  const name = ctx.args.join(" ").trim();
+  if (!name) {
+    const projects = ctx.config.projects.map((p) => ({ team: p.team, project: p.project ?? null, session: p.session }));
+    return { text: projects.map((p) => `${p.team} / ${p.project ?? "(whole team)"}${p.session === p.project ? "" : ` · ${p.session}`}`).join("\n") || "No projects in alto", data: { projects } };
+  }
+  const found = await fetchProjectDetail(name, ctx.opts.team?.toUpperCase());
+  if (!found.length) throw new Error(`No Linear project named ${name}${ctx.opts.team ? ` in ${ctx.opts.team.toUpperCase()}` : ""}. \`alto project\` lists the ones in alto`);
+  if (found.length > 1) throw new Error(`${found.length} projects are named ${name}, in ${found.map((p) => p.teams.join("+")).join(", ")}: pass --team KEY`);
+  const p = found[0]!;
+  const issues = p.issues.map((i) => `${i.id.padEnd(10)} ${i.state.padEnd(12)} ${i.title}${i.assignee ? ` (${i.assignee})` : ""}`);
+  const text = [
+    `${p.teams.join("+")} / ${p.name}${p.status ? ` · ${p.status}` : ""}\n${p.url}`,
+    p.description,
+    p.content,
+    issues.length ? `Open issues${issues.length === 100 ? " (the 100 most recently updated)" : ""}:\n${issues.join("\n")}` : "No open issues",
+  ];
+  return { text: text.filter(Boolean).join("\n\n"), data: { project: p } };
+}
+
 /** `alto new "<name>"`: adds a Linear project to alto, creating its folder, GitHub repo and the project itself where they're missing. */
 async function newVerb(ctx: Ctx): Promise<Out> {
   const typed = ctx.args.join(" ").trim();
@@ -525,6 +551,7 @@ const VERBS: Record<Verb, (ctx: Ctx) => Promise<Out>> = {
   reviews: reviewsVerb,
   review: reviewVerb,
   new: newVerb,
+  project: projectVerb,
 };
 
 export const isHeadless = (verb: string | undefined): verb is Verb => HEADLESS.includes(verb as Verb);
