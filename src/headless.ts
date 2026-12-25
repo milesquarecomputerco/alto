@@ -15,7 +15,7 @@ import { isClaude } from "./names.ts";
 import { answerQuestion, type Pending, pendingQuestions, waitForQuestion } from "./questions.ts";
 import { addNewProject, cleanPath, myRepo, newProjectFolder, planFolder, slugOf, titled, usualTeam } from "./newproject.ts";
 import * as rex from "./rex.ts";
-import { notReady, openReview, readyReviews, waitForReview } from "./reviews.ts";
+import { currentReview, mergeReview, notReady, openReview, readyReviews, waitForReview } from "./reviews.ts";
 import { pausedIssues, readState, setPaused } from "./state.ts";
 
 /**
@@ -84,9 +84,9 @@ function issueArg(ctx: Ctx, usage: string): string {
 const modeOf = (o: Opts): LaunchMode => (o.split ? "split" : "tab");
 
 /** y/N on a terminal; elsewhere (scripts, agents, --json) only with --yes. */
-async function confirm(ctx: Ctx, question: string): Promise<boolean> {
-  if (ctx.opts.yes) return true;
-  if (ctx.opts.json || !process.stdin.isTTY) throw new Error(`${question} Pass --yes to confirm.`);
+async function confirm({ opts }: { opts: Opts }, question: string): Promise<boolean> {
+  if (opts.yes) return true;
+  if (opts.json || !process.stdin.isTTY) throw new Error(`${question} Pass --yes to confirm.`);
   const { createInterface } = await import("node:readline/promises");
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   const answer = await rl.question(`${question} [y/N] `);
@@ -442,7 +442,9 @@ async function reviewsVerb(ctx: Ctx): Promise<Out> {
   const list = ctx.opts.wait ? await waitForReview(ctx.config) : await readyReviews(ctx.config);
   const reviews = list.map((p) => ({ issue: p.issue, title: p.title, number: p.number, url: p.url, checks: p.checks ? "pass" : "none" }));
   const text = reviews.map((r) => `${r.issue!.padEnd(10)} #${r.number} ${r.title}${r.checks === "none" ? " (no checks)" : ""}\n  ${r.url}`).join("\n");
-  return { text: text || "No PRs ready to review", data: { reviews } };
+  const current = await currentReview();
+  const open = current ? { issue: current.issue, url: current.url } : null;
+  return { text: text || "No PRs ready to review", data: { reviews, open } };
 }
 
 /** `alto review <ID> [PR URL]`: opens the issue's PR in a split beside the captain's chat. */
@@ -454,9 +456,21 @@ async function reviewVerb(ctx: Ctx): Promise<Out> {
     problems.length && `Not ready: ${problems.join(", ")}.`,
     onGitHub && "Linear hasn't synced it, so it's open on GitHub.",
     others && !ctx.args[1] && `${id} has ${others} more open PR${others === 1 ? "" : "s"}; pass a URL to pick one.`,
-    `${rexKey("cmd+shift+o")} goes to its agent.`,
+    `${rexKey("cmd+shift+o")} goes to its agent, ${rexKey("cmd+shift+m")} merges it.`,
   ].filter(Boolean);
   return { text: `Opened ${id}'s PR #${pr.number} beside the captain. ${notes.join(" ")}`, data: { issue: id, url: pr.url, blockId, problems } };
+}
+
+/** `alto merge-review`: what cmd+shift+m runs in the captain's tab. Not a verb, and always asks: only the shortcut merges a review. */
+export async function mergeReviewCommand() {
+  try {
+    if (!process.stdin.isTTY) throw new Error(`Press ${rexKey("cmd+shift+m")} in the captain's tab to merge the PR open there`);
+    const ask = (question: string) => confirm({ opts: { json: false, yes: false, bg: false, split: false } }, question);
+    if (!(await mergeReview(loadConfig(), ask, console.log))) process.exitCode = 1;
+  } catch (e) {
+    process.exitCode = 1;
+    console.error((e as Error).message);
+  }
 }
 
 /** `alto new "<name>"`: adds a Linear project to alto, creating its folder, GitHub repo and the project itself where they're missing. */

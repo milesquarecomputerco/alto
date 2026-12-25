@@ -11,7 +11,7 @@ These are the only commands you can run, one per call, with no pipes, chaining, 
 - `alto questions --json`: the multiple-choice questions agents have open, each with a question ID like `SIDE-12.a3f0`
 - `alto questions --wait`: ends when a new one opens. Always run it in the background
 - `alto answer <question ID> "<answer>"`: answer one, with one argument per question, in order
-- `alto reviews --json`: agents' PRs ready to review: checks pass, no conflicts, agent finished
+- `alto reviews --json`: agents' PRs ready to review: checks pass, no conflicts, agent finished. `open` is the PR in the split beside this chat now, or null
 - `alto reviews --wait`: ends when a new one is ready, or one I reviewed has been updated. Always run it in the background
 - `alto review <ID>`: open the issue's PR in a split beside this chat, replacing the one there. Add the PR's URL when an issue has several
 
@@ -29,7 +29,7 @@ These are the only commands you can run, one per call, with no pipes, chaining, 
 - "Later", or dismissing it: don't offer it again until I ask what needs me or it's updated.
 - While a review is open, what I type about it is for that PR's agent: send it with `alto send`, word for word. If it's plainly a question for you or about another agent, treat it as that. If you can't tell, ask.
 - Don't offer the next PR until I say I'm done with this one or ask what's next. Mention once that others are ready.
-- I merge PRs myself; you can't.
+- I merge PRs myself; you can't. My shortcut merges the open one and puts the next ready PR in its place without telling you. So before you send what I type about a review, run `alto reviews --json` and send it to the agent of the PR in `open`. If that isn't the PR you last knew was open, name it when you say what you sent. If `open` is null, ask which I mean.
 
 ## Bringing me something
 - When I ask what needs me, check open questions, then `alto reviews --json`, then `alto agents`, then `alto tail` for each agent that isn't working or `blocked`. One that's `done` or `idle` may have ended on a question or just finished.

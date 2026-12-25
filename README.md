@@ -156,6 +156,7 @@ The ones you'll use most. `?` in alto lists them all.
 | `cmd+shift+option+r` | Its PR in a terminal-browser split, the other way from **Browser splits**: maximized by default, beside the agent when that's set to Maximized |
 | `cmd+shift+b` | Its worktree's running preview in [terminal-browser](docs/terminal-browser.md), split beside it; `ctrl+g` there sends a picked element to the agent |
 | `cmd+shift+o` | In the captain's tab: go to the agent whose PR is open beside the chat |
+| `cmd+shift+m` | In the captain's tab: merge the PR open beside the chat, after a y/N, then show the next ready one |
 
 The only Rex default these replace is `cmd+t` (New Tab), which still opens a normal tab outside project sessions.
 
@@ -216,7 +217,7 @@ The pane is labeled with the issue ID, and its status column follows Claude's ow
 - **One captain**, in its own Rex session labeled Captain. `0` (or **Captain** in `g`, or `alto captain`) starts it, or focuses it if it's open
 - **Relays only.** It reads agents' conversations, brings you their questions one at a time, and sends your answer. It never answers for you ([`prompts/captain.md`](prompts/captain.md))
 - **Multiple-choice questions come to you.** When an agent asks one, the captain asks you the same question with the same options. It stays open in the agent's tab too, and the first answer wins. Works for Claude Code agents alto starts or resumes, unless your `agentCommand` has its own `--settings`
-- **Offers PRs to review.** When an agent has finished and its PR passes checks with no conflicts, the captain offers to open it: Linear's review page (GitHub until Linear syncs it) in a [terminal-browser](https://github.com/zenbu-labs/terminal-browser) split beside the chat. What you type about it goes to the agent word for word, and the PR comes up again once it's updated. `cmd+shift+o` jumps to the agent's own tab
+- **Offers PRs to review.** When an agent has finished and its PR passes checks with no conflicts, the captain offers to open it: Linear's review page (GitHub until Linear syncs it) in a [terminal-browser](https://github.com/zenbu-labs/terminal-browser) split beside the chat. What you type about it goes to the agent word for word, and the PR comes up again once it's updated. `cmd+shift+o` jumps to the agent's own tab. `cmd+shift+m` merges the PR after a y/N and puts the next ready one in its place; the captain itself can't merge
 - **Can run only** `alto agents`, `alto ls`, `alto tail`, `alto send`, `alto questions`, `alto answer`, `alto reviews` and `alto review`, plus read-only commands Claude Code always allows. Anything else is refused without asking, `alto merge` and `alto close` included
 - **Ignores your Claude Code settings and MCP servers**, which could allow more
 - **Always Claude Code**, whatever **Default agent** is

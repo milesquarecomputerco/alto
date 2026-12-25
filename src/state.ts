@@ -40,6 +40,8 @@ export type State = {
   conflictFixes?: Record<string, string>;
   /** PR URL → the head commit at which `alto reviews --wait` last reported it ready */
   reviewsOffered?: Record<string, string>;
+  /** The PR open beside the captain, and its split. Stale once that pane is gone. */
+  captainReview?: { url: string; issue: string; blockId: string };
   instance?: { blockId: string; sessionId: string; pid: number };
 };
 
@@ -132,6 +134,12 @@ export function markReviewOpened(issue: string, prs: string[]) {
 export function markReviewsOffered(prs: { url: string; head: string }[]) {
   updateState((s) => {
     s.reviewsOffered = { ...s.reviewsOffered, ...Object.fromEntries(prs.map((p) => [p.url, p.head])) };
+  });
+}
+
+export function setCaptainReview(review: NonNullable<State["captainReview"]>) {
+  updateState((s) => {
+    s.captainReview = review;
   });
 }
 

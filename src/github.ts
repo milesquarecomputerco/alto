@@ -160,6 +160,12 @@ export function withPRs(issues: Issue[], prs: PR[]): Issue[] {
 /** "owner/name#12" for a PR URL. */
 export const prLabel = (url: string) => url.match(/github\.com\/[^/]+\/([^/]+)\/pull\/(\d+)/)?.slice(1).join("#") ?? url;
 
+/** Asks GitHub for the PR itself: search can list a PR as open for a while after it's merged. */
+export async function isOpen(url: string): Promise<boolean> {
+  const { stdout } = await execa("gh", ["pr", "view", url, "--json", "state"], { timeout: 15_000 });
+  return (JSON.parse(stdout) as { state: string }).state === "OPEN";
+}
+
 /**
  * Merges each of an issue's PRs (one per repo in a folder of repos) in turn, like mergePR. With several, one that's
  * already merged or closed is skipped without a warning, unless none of them was open.
