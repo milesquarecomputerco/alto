@@ -14,7 +14,7 @@ import { readState, recordRepo, saveLaunch, type Launch } from "./state.ts";
 export type LaunchMode = "tab" | "split";
 
 export const git = (cwd: string, args: string[]) => execa("git", ["-C", cwd, ...args]);
-const shellQuote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
+export const shellQuote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 
 /**
  * `command` with its leading Claude CLI (`claude`, or `bin` itself) swapped for `bin` (claudePath), plus
@@ -176,7 +176,7 @@ const PROMPT_DIR = join(STATE_DIR, "prompts");
  * The prompt as a shell argument. Multi-line prompts go through a file: `rex send` types the command into the
  * shell, and newlines inside quotes would show as continuation prompts. `"$(cat …)"` passes the file verbatim.
  */
-function promptArg(name: string, text: string): string {
+export function promptArg(name: string, text: string): string {
   if (!text.includes("\n")) return shellQuote(text);
   mkdirSync(PROMPT_DIR, { recursive: true });
   const file = join(PROMPT_DIR, `${name}.md`);

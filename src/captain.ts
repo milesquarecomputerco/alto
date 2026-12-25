@@ -1,0 +1,63 @@
+import { mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { claudeBin, type Config, findBin, otherHome, STATE_DIR } from "./config.ts";
+import { promptArg, shellQuote } from "./launch.ts";
+import { isClaude, isShell } from "./names.ts";
+import { prompt } from "./prompts.ts";
+import * as rex from "./rex.ts";
+
+/** Label of the captain's Rex session, tab and pane; the pane's is how alto finds it again. */
+const CAPTAIN = "Captain";
+
+/** The alto verbs the captain may run. Not `alto:*`: that would include `merge --yes` and `close --yes`. */
+const VERBS = ["agents", "ls", "tail", "send"];
+
+/** A folder of its own: no project's settings or CLAUDE.md apply, and Claude asks to trust it only once. */
+const CAPTAIN_DIR = join(STATE_DIR, "captain");
+
+/**
+ * Always Claude Code, whatever `agentCommand` says. `dontAsk` refuses everything outside the allow list instead of
+ * prompting. User settings and MCP servers stay out, since either can widen it (an `alto:*` rule, Linear's merge tool).
+ */
+function captainCommand(config: Config): string {
+  const allowed = VERBS.map((v) => shellQuote(`Bash(alto ${v}:*)`)).join(" ");
+  return [
+    shellQuote(claudeBin(config)),
+    shellQuote("What needs me?"),
+    `--append-system-prompt ${promptArg("captain", prompt("captain"))}`,
+    "--tools Bash",
+    `--allowedTools ${allowed}`,
+    "--permission-mode dontAsk --strict-mcp-config --setting-sources project",
+  ].join(" ");
+}
+
+/** Focuses the captain, or starts it in its own Rex session; a captain pane whose Claude has exited is reused. */
+export async function openCaptain(config: Config, focus = true): Promise<{ action: "focused" | "running" | "started"; sessionId: string; windowId: string; blockId: string; warning?: string }> {
+  const open = (await rex.snapshot())
+    .flatMap((s) => s.windows.flatMap((w) => w.blocks.map((block) => ({ sessionId: s.sessionId, windowId: w.windowId, block }))))
+    .find((p) => p.block.label === CAPTAIN);
+  if (open && (isClaude(open.block) || !isShell(open.block))) {
+    const { sessionId, windowId, block: { blockId } } = open;
+    if (focus) await rex.jumpTo(sessionId, windowId, blockId);
+    return { action: focus ? "focused" : "running", sessionId, windowId, blockId };
+  }
+
+  mkdirSync(CAPTAIN_DIR, { recursive: true });
+  let target: { sessionId: string; windowId: string; blockId: string };
+  if (open) target = { sessionId: open.sessionId, windowId: open.windowId, blockId: open.block.blockId };
+  else {
+    const { sessionId, created } = await rex.ensureSession(CAPTAIN, CAPTAIN_DIR);
+    target = { sessionId, ...(created ? await rex.firstPane(sessionId) : await rex.newTab(sessionId, CAPTAIN, CAPTAIN_DIR, focus)) };
+    if (created) await rex.renameWindow(sessionId, target.windowId, CAPTAIN).catch(() => {});
+    // Not best-effort: without the label the next open would start a second captain.
+    await rex.renameBlock(sessionId, target.blockId, CAPTAIN);
+  }
+  const home = otherHome ? `export HOME=${shellQuote(otherHome)} && ` : "";
+  // The allow list matches the word `alto`, so put this checkout's on PATH when none is installed.
+  const path = findBin("alto") ? "" : `export PATH=${shellQuote(dirname(fileURLToPath(new URL("../bin/alto", import.meta.url))))}:"$PATH" && `;
+  await rex.runInBlock(target.sessionId, target.blockId, `${home}${path}cd ${shellQuote(CAPTAIN_DIR)} && ${captainCommand(config)}`);
+  let warning: string | undefined;
+  if (focus) await rex.jumpTo(target.sessionId, target.windowId, target.blockId).catch((e: Error) => (warning = e.message));
+  return { action: "started", ...target, warning };
+}

@@ -209,6 +209,8 @@ Agent commands (for scripts and agents; --json prints one JSON object):
                          Retitle an issue or replace its description
   comment <ISSUE-ID> "<text>"
                          Comment on an issue (or pipe the Markdown in)
+  captain [--bg]         Open the captain, a Claude Code tab that relays between
+                         you and your agents; focuses it when open
   pause, close and merge ask y/N like alto; without a terminal they need --yes.
 
 Other commands:

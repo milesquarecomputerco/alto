@@ -103,6 +103,7 @@ The ones you'll use most. `?` in alto lists them all.
 | `/` | Filter | |
 | `n` | Quick capture: jot a note, Claude files it as a Linear issue | |
 | `g` | Go-to palette: sessions, tabs, issues | |
+| `0` | Open the [captain](#captain), or focus it | |
 | `1`-`7` / `tab` | Switch view: Issues, Backlog, Sessions, Today, Log, Stats, Settings | |
 | `?` | List every key, including the Rex ones (`/` searches them, `esc` closes) | |
 | `ctrl+0` | (in Rex) back to alto; add keys with `"homeKeys"` | |
@@ -196,6 +197,23 @@ The pane is labeled with the issue ID, and its status column follows Claude's ow
 - **`teardown`** (e.g. `"teardown": "linctl dev stop"`) runs when alto auto-closes a finished agent, and again before it removes the worktree, so dev servers don't outlive the work. It only runs inside `.claude/worktrees/`, never in the main checkout
 - **`"land": "local"`** or **`"pr"`** overrides the global [landing](#landing-locally) setting for this project
 - **`"linctl": true`** is for repos that run dev stacks with `linctl dev` (linear-app). Sessions then shows each pane's local app port (`● :19200`, green once every service answers), and `o` on a pane opens it. Without a port, `o` opens the pane's issue
+
+</details>
+
+### Captain
+
+`0`: a Claude Code tab that tells you what your agents need and passes your answers on.
+
+<details>
+<summary>Details</summary>
+
+- **One captain**, in its own Rex session labeled Captain. `0` (or **Captain** in `g`, or `alto captain`) starts it, or focuses it if it's open
+- **Relays only.** It reads agents' conversations, brings you their questions one at a time, and sends your answer. It never answers for you ([`prompts/captain.md`](prompts/captain.md))
+- **Can run only** `alto agents`, `alto ls`, `alto tail` and `alto send`, plus read-only commands Claude Code always allows. Anything else is refused without asking, `alto merge` and `alto close` included
+- **Ignores your Claude Code settings and MCP servers**, which could allow more
+- **Always Claude Code**, whatever **Default agent** is
+- The first start asks you to trust the captain's own folder (`~/.local/state/alto/captain`), and whether to allow imports if your `~/.claude/CLAUDE.md` has any
+- An agent with a prompt open (`blocked`) is answered in its own tab
 
 </details>
 
@@ -454,6 +472,7 @@ alto file "Retry failed uploads" --parent SIDE-12   # file an issue in SIDE-12's
 alto edit SIDE-13 --title "Retry uploads" -d -   # retitle, replace the description from stdin
 alto comment SIDE-12 "PR is up"          # comment on an issue (or pipe Markdown in)
 alto pause SIDE-12 / resume SIDE-12
+alto captain --bg                        # start the captain in the background
 alto close SIDE-12 --yes / merge SIDE-12 --yes
 ```
 
@@ -567,6 +586,7 @@ Every prompt alto sends to Claude is a file in [`prompts/`](prompts). Copy one t
 **The prompts** in [`prompts/`](prompts):
 
 - **Agents:** `launch` (`launch-checkout` for `worktrees: false`, `launch-folder` for a plain folder, `launch-repos` for a folder of repos), `launch-alto` (appended to each: alto manages the pane and worktree, and its agent commands), `workflow` (`workflow-local` with local landing), `workflow-style`, `fix-conflicts` (`fix-conflicts-local`)
+- **Captain:** `captain` (its system prompt)
 - **Setup:** `draft-agents` (drafts a folder of repos' `AGENTS.md`)
 - **Today:** `brief`
 - **Quick capture and feedback:** `capture`, `feedback`
@@ -630,7 +650,7 @@ Everything runs on your Mac. alto sends text to Claude only through `claude -p` 
 | Logs and sign-off | The day's facts: commits, PRs, Linear issues, sessions' first prompts; the sign-off adds token and agent-time totals | `logModel` |
 | Quick capture | Your note, matching Linear issues, your project list, the workflow and `guidelines` files. No tools or MCP servers | `captureModel` |
 
-Agents get the launch prompt (the issue's title, URL, description and comments) like any Claude Code session. Every prompt is a file in [`prompts/`](prompts), so you can read exactly what's sent.
+Agents get the launch prompt (the issue's title, URL, description and comments) like any Claude Code session. The captain, also one, reads your open issues' titles and your agents' conversations. Every prompt is a file in [`prompts/`](prompts), so you can read exactly what's sent.
 
 When quick capture or feedback fails, the prompt and Claude's raw reply are saved locally to `~/.local/state/alto/logs/capture/`, one file per failure.
 

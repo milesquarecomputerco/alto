@@ -53,6 +53,10 @@ The agent never needs Linear access: the launch prompt carries the issue's title
 
 Variants: `worktrees: false` works in the main checkout (`launch-checkout` prompt), a plain folder has no git at all (`launch-folder`), and a folder of repos runs the agent in the folder, which calls `alto worktree <repo>` before changing a repo (`launch-repos`).
 
+### Captain
+
+`0` opens one Claude Code session outside any issue: `openCaptain()` in [`src/captain.ts`](../src/captain.ts), found again by its pane label. It relays between you and the agents with four `alto` verbs ([`prompts/captain.md`](../prompts/captain.md)). The limit is in its flags, not the prompt: `--permission-mode dontAsk` with an allow list, and no user settings or MCP servers.
+
 ### Background loops
 
 All run inside the TUI process, set up in [`src/ui/App.tsx`](../src/ui/App.tsx). Nothing runs when alto is closed.
@@ -76,7 +80,7 @@ All run inside the TUI process, set up in [`src/ui/App.tsx`](../src/ui/App.tsx).
 | Logs, brief, usage cache | | `~/.local/state/alto/` |
 | Rex keys (`ctrl+0`, `cmd+t`, `cmd+shift+…`) | [`rex/alto.lua`](../rex/alto.lua) | Symlinked into `~/.config/rex/`; reads `config.json` and `state.json` directly |
 | CLI entry and subcommands (`init`, `doctor`, `log`, `worktree`, `preview`, `login`…) | [`src/cli.tsx`](../src/cli.tsx) | |
-| Headless verbs for scripts and agents (`agents`, `ls`, `send`, `launch`, `pause`, `resume`, `close`, `merge`, `tail`) | [`src/headless.ts`](../src/headless.ts) | |
+| Headless verbs for scripts and agents (`agents`, `ls`, `send`, `launch`, `pause`, `resume`, `close`, `merge`, `tail`, `captain`) | [`src/headless.ts`](../src/headless.ts) | |
 | Claude Code status line hint | [`bin/alto-statusline`](../bin/alto-statusline) | Call it from your own status line script |
 
 ## Customizing
