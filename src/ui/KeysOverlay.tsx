@@ -17,6 +17,7 @@ export const KEY_SECTIONS: Section[] = [
       ["j k / ↑ ↓", "move"],
       ["g", "go to session, tab, issue"],
       ["p 1-9", "jump to Nth Rex session"],
+      ["0", "open or focus the captain"],
       ["n", "new issue (quick capture; reopens a failed one)"],
       ["tab (in n)", "also start it in background"],
       ["@ (in n)", "pick project"],

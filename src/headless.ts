@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { agentsByIssue } from "./agents.ts";
 import { closeAgentPane } from "./autoclose.ts";
+import { openCaptain } from "./captain.ts";
 import { type Config, loadConfig } from "./config.ts";
 import { fetchPRs, mergePRs, withPRs } from "./github.ts";
 import { claudeProjectDir, claudeSessionFor, issueLand, type LaunchMode, launch, noPrMessage, projectForIssue, resume } from "./launch.ts";
@@ -18,7 +19,7 @@ import { pausedIssues, readState, setPaused } from "./state.ts";
  * asks y/N about asks here too on a terminal; elsewhere it needs --yes.
  */
 
-export const HEADLESS = ["agents", "ls", "send", "launch", "pause", "resume", "close", "merge", "tail", "file", "comment", "edit"] as const;
+export const HEADLESS = ["agents", "ls", "send", "launch", "pause", "resume", "close", "merge", "tail", "file", "comment", "edit", "captain"] as const;
 type Verb = (typeof HEADLESS)[number];
 
 const OPTIONS = {
@@ -391,6 +392,13 @@ async function tailVerb(ctx: Ctx): Promise<Out> {
   return { text: text || `${id}'s conversation is empty`, data: { issue: id, session, transcript: file, turns } };
 }
 
+/** `alto captain [--bg]`: like 0 in the TUI. Focuses the captain, or starts it in its own Rex session. */
+async function captainVerb(ctx: Ctx): Promise<Out> {
+  const { warning, ...r } = await openCaptain(ctx.config, !ctx.opts.bg);
+  const text = { focused: "Focused the captain", running: "The captain is already running", started: "Started the captain" }[r.action];
+  return { text: `${text}${warning ? ` (${warning})` : ""}`, data: { ...r, warning } };
+}
+
 const VERBS: Record<Verb, (ctx: Ctx) => Promise<Out>> = {
   agents: agentsVerb,
   ls: lsVerb,
@@ -404,6 +412,7 @@ const VERBS: Record<Verb, (ctx: Ctx) => Promise<Out>> = {
   file: fileVerb,
   comment: commentVerb,
   edit: editVerb,
+  captain: captainVerb,
 };
 
 export const isHeadless = (verb: string | undefined): verb is Verb => HEADLESS.includes(verb as Verb);

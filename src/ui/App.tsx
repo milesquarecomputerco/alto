@@ -19,6 +19,7 @@ import { takeNotice } from "../telemetry.ts";
 import { fromSource, refreshLatest, updateNotice } from "../update.ts";
 import { buildStats, issueFinder, type Metric, RANGES, rangeStart, type StatsInput, type StatsRange } from "../stats.ts";
 import { METRICS, type StatsGroup, StatsFooter, statsRows, StatsView } from "./StatsView.tsx";
+import { openCaptain } from "../captain.ts";
 import { captureIssues, feedbackContext } from "../capture.ts";
 import { FEEDBACK_URL, feedbackEndpoint, sendFeedback } from "../feedback.ts";
 import { type Brief, briefFacts, loadBrief, writeBrief } from "../brief.ts";
@@ -805,6 +806,8 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
   const jump = (sessionId: string, windowId?: string, blockId?: string, label = "Jumping") =>
     run(label, () => rex.jumpTo(sessionId, windowId, blockId));
 
+  const captain = () => void run("Opening the captain", async () => (await openCaptain(config)).warning);
+
   const updatePaused = (ids: string[], on: boolean) => {
     setPaused(ids, on);
     setPausedIds(pausedIssues());
@@ -1313,6 +1316,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
       ),
       ...shownIssues.flatMap((i) => [i, ...i.children]).map((i) => ({ key: i.id, label: `${i.identifier} ${i.title}`, detail: i.state.name, run: () => void openIssue(i, "tab") })),
       // Last, so an empty query still starts on the sessions.
+      { key: "captain", label: "Captain", detail: "relays between you and your agents", run: captain },
       { key: "add-project", label: "Add a project", detail: "settings", run: () => void addProject() },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1542,6 +1546,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
       }
       return setMode("capture");
     }
+    if (input === "0") return captain();
     if (/^[1-7]$/.test(input)) return switchTab(TABS[Number(input) - 1]!);
     if (key.tab) return switchTab(TABS[(TABS.indexOf(tab) + (key.shift ? TABS.length - 1 : 1)) % TABS.length]!);
     if (input === "g") {
