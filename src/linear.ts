@@ -587,6 +587,48 @@ export async function findProject(team: string, name: string): Promise<{ name: s
   return p && { name: p.name, description: p.description?.trim() || undefined };
 }
 
+export type ProjectDetail = {
+  name: string;
+  url: string;
+  status: string | null;
+  teams: string[];
+  /** The one-line summary */
+  description: string;
+  /** The long details, as Markdown */
+  content: string;
+  /** Open issues, anyone's, newest change first; at most 100 */
+  issues: { id: string; title: string; state: string; assignee: string | null }[];
+};
+
+/** Projects with this name (ignoring case, any status), in one team or all: `alto project`. Usually one; teams can share a name. */
+export async function fetchProjectDetail(name: string, team?: string): Promise<ProjectDetail[]> {
+  if (viaMcp()) return mcp.fetchProjectDetail(name, team);
+  type Raw = {
+    projects: { nodes: {
+      name: string; url: string; status: { name: string } | null; description: string | null; content: string | null; teams: { nodes: { key: string }[] };
+      issues: { nodes: { identifier: string; title: string; state: { name: string }; assignee: { displayName: string } | null }[] };
+    }[] };
+  };
+  const res = await linear().client.rawRequest<Raw, { filter: object }>(
+    /* GraphQL */ `query AltoProjectDetail($filter: ProjectFilter!) {
+      projects(first: 5, filter: $filter) { nodes {
+        name url status { name } description content teams(first: 10) { nodes { key } }
+        issues(first: 100, orderBy: updatedAt, filter: { state: { type: { nin: ["completed", "canceled", "duplicate"] } } }) { nodes { identifier title state { name } assignee { displayName } } }
+      } }
+    }`,
+    { filter: { name: { eqIgnoreCase: name }, ...(team && { accessibleTeams: { some: { key: { eq: team } } } }) } },
+  );
+  return res.data!.projects.nodes.map((p) => ({
+    name: p.name,
+    url: p.url,
+    status: p.status?.name ?? null,
+    teams: p.teams.nodes.map((t) => t.key),
+    description: p.description?.trim() ?? "",
+    content: p.content?.trim() ?? "",
+    issues: p.issues.nodes.map((i) => ({ id: i.identifier, title: i.title, state: i.state.name, assignee: i.assignee?.displayName ?? null })),
+  }));
+}
+
 /** Creates a project in one team (`alto init`, SIDE-321); returns its name as Linear saved it. */
 export async function createProject(team: { key: string; name: string }, name: string): Promise<string> {
   if (viaMcp()) return mcp.createProject(team, name);

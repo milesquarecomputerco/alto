@@ -2,16 +2,17 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudeBin, type Config, findBin, otherHome, STATE_DIR } from "./config.ts";
+import { guidelinesText } from "./capture.ts";
 import { promptArg, questionHook, settingsFlag, shellQuote } from "./launch.ts";
 import { isClaude, isShell } from "./names.ts";
-import { prompt } from "./prompts.ts";
+import { prompt, workflowStyle } from "./prompts.ts";
 import * as rex from "./rex.ts";
 
 /** Label of the captain's Rex session, tab and pane; the pane's is how alto finds it again. */
 const CAPTAIN = "Captain";
 
 /** The alto verbs the captain may run. Not `alto:*`: that would include `merge --yes` and `close --yes`. */
-const VERBS = ["agents", "ls", "tail", "send", "questions", "answer", "reviews", "review"];
+const VERBS = ["agents", "ls", "tail", "send", "questions", "answer", "reviews", "review", "project", "file", "launch"];
 
 /** A folder of its own: no project's settings or CLAUDE.md apply, and Claude asks to trust it only once. */
 const CAPTAIN_DIR = join(STATE_DIR, "captain");
@@ -27,18 +28,21 @@ const refuseCommands = { matcher: "Bash", hooks: [{ type: "command", command: `c
  * Always Claude Code, whatever `agentCommand` says, limited to the allow list and AskUserQuestion. User settings and MCP
  * servers stay out, since either can widen it (an `alto:*` rule, Linear's merge tool).
  */
-function captainCommand(config: Config): string {
+async function captainCommand(config: Config): Promise<string> {
   const allowed = VERBS.map((v) => shellQuote(`Bash(alto ${v}:*)`)).join(" ");
   return [
     shellQuote(claudeBin(config)),
     shellQuote("What needs me?"),
-    `--append-system-prompt ${promptArg("captain", prompt("captain"))}`,
+    `--append-system-prompt ${promptArg("captain", prompt("captain", { filing: await filingRules(config) }))}`,
     "--tools Bash,AskUserQuestion",
     `--allowedTools ${allowed}`,
     settingsFlag("captain", { hooks: { PermissionRequest: [refuseCommands, questionHook(" --captain")] } }),
     "--permission-mode default --strict-mcp-config --setting-sources project",
   ].join(" ");
 }
+
+/** How I file issues: the same style rules and guideline files quick capture gets. */
+const filingRules = async (config: Config) => [workflowStyle(config.linearStyle), await guidelinesText(config)].filter(Boolean).join("\n\n") || "None set.";
 
 /** The captain's pane, if there is one. `running` is false when its Claude has exited to the shell. */
 export function captainPane(tree: rex.RexSession[]) {
@@ -70,7 +74,7 @@ export async function openCaptain(config: Config, focus = true): Promise<{ actio
   const home = otherHome ? `export HOME=${shellQuote(otherHome)} && ` : "";
   // The allow list matches the word `alto`, so put this checkout's on PATH when none is installed.
   const path = findBin("alto") ? "" : `export PATH=${shellQuote(dirname(fileURLToPath(new URL("../bin/alto", import.meta.url))))}:"$PATH" && `;
-  await rex.runInBlock(target.sessionId, target.blockId, `${home}${path}cd ${shellQuote(CAPTAIN_DIR)} && ${captainCommand(config)}`);
+  await rex.runInBlock(target.sessionId, target.blockId, `${home}${path}export ALTO_CAPTAIN=1 && cd ${shellQuote(CAPTAIN_DIR)} && ${await captainCommand(config)}`);
   let warning: string | undefined;
   if (focus) await rex.jumpTo(target.sessionId, target.windowId, target.blockId).catch((e: Error) => (warning = e.message));
   return { action: "started", ...target, warning };

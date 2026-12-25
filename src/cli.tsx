@@ -210,6 +210,9 @@ Agent commands (for scripts and agents; --json prints one JSON object):
                          conflicts); --wait blocks until a new one is
   review <ISSUE-ID> [PR URL]
                          Open the issue's PR in a split beside the captain
+  project ["<name>"] [--team KEY]
+                         Print a Linear project's details and open issues, or
+                         list the projects in alto
   file "<title>" [-d "<description>" | -d -] [--parent ID] [--team KEY] [--project NAME] [--label NAME] [--backlog]
                          File an issue in the agent's team and project (or
                          --team/--project); -d - reads the description from stdin

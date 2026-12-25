@@ -209,16 +209,17 @@ The pane is labeled with the issue ID, and its status column follows Claude's ow
 
 ### Captain
 
-`0`: a Claude Code tab that tells you what your agents need and passes your answers on.
+`0`: a Claude Code tab that tells you what your agents need, passes your answers on, and files issues when you ask.
 
 <details>
 <summary>Details</summary>
 
 - **One captain**, in its own Rex session labeled Captain. `0` (or **Captain** in `g`, or `alto captain`) starts it, or focuses it if it's open
-- **Relays only.** It reads agents' conversations, brings you their questions one at a time, and sends your answer. It never answers for you ([`prompts/captain.md`](prompts/captain.md))
+- **Only relays with agents.** It reads agents' conversations, brings you their questions one at a time, and sends your answer. It never answers for you ([`prompts/captain.md`](prompts/captain.md))
 - **Multiple-choice questions come to you.** When an agent asks one, the captain asks you the same question with the same options. It stays open in the agent's tab too, and the first answer wins. Works for Claude Code agents alto starts or resumes, unless your `agentCommand` has its own `--settings`
 - **Offers PRs to review.** When an agent has finished and its PR passes checks with no conflicts, the captain offers to open it: Linear's review page (GitHub until Linear syncs it) in a [terminal-browser](https://github.com/zenbu-labs/terminal-browser) split beside the chat. What you type about it goes to the agent word for word, and the PR comes up again once it's updated. `cmd+shift+o` jumps to the agent's own tab. `cmd+shift+m` merges the PR after a y/N and puts the next ready one in its place; the captain itself can't merge
-- **Can run only** `alto agents`, `alto ls`, `alto tail`, `alto send`, `alto questions`, `alto answer`, `alto reviews` and `alto review`, plus read-only commands Claude Code always allows. Anything else is refused without asking, `alto merge` and `alto close` included
+- **Files issues and starts agents, when you ask.** It can read a Linear project's details and open issues, draft issues from them, and file them in your style (`linearStyle` and `guidelines`, like quick capture). Issues it came up with are shown to you first. Agents it starts open in the background and get the issue as written: `--task` is refused there
+- **Can run only** `alto agents`, `alto ls`, `alto tail`, `alto send`, `alto questions`, `alto answer`, `alto reviews`, `alto review`, `alto project`, `alto file` and `alto launch`, plus read-only commands Claude Code always allows. Anything else is refused without asking, `alto merge` and `alto close` included
 - **Ignores your Claude Code settings and MCP servers**, which could allow more
 - **Always Claude Code**, whatever **Default agent** is
 - The first start asks you to trust the captain's own folder (`~/.local/state/alto/captain`), and whether to allow imports if your `~/.claude/CLAUDE.md` has any
@@ -482,6 +483,7 @@ alto questions                           # agents' open multiple-choice question
 alto answer SIDE-12.a3f0 "Postgres"      # answer one (an argument per question)
 alto reviews                             # agents' PRs ready to review
 alto review SIDE-12                      # open its PR beside the captain
+alto project "Marketing Site"             # its details and open issues; no name lists the projects in alto
 alto file "Retry failed uploads" --parent SIDE-12   # file an issue in SIDE-12's team and project
 alto edit SIDE-13 --title "Retry uploads" -d -   # retitle, replace the description from stdin
 alto comment SIDE-12 "PR is up"          # comment on an issue (or pipe Markdown in)
@@ -665,7 +667,7 @@ Everything runs on your Mac. alto sends text to Claude only through `claude -p` 
 | Logs and sign-off | The day's facts: commits, PRs, Linear issues, sessions' first prompts; the sign-off adds token and agent-time totals | `logModel` |
 | Quick capture | Your note, matching Linear issues, your project list, the workflow and `guidelines` files. No tools or MCP servers | `captureModel` |
 
-Agents get the launch prompt (the issue's title, URL, description and comments) like any Claude Code session. The captain, also one, reads your open issues' titles and your agents' conversations. Every prompt is a file in [`prompts/`](prompts), so you can read exactly what's sent.
+Agents get the launch prompt (the issue's title, URL, description and comments) like any Claude Code session. The captain, also one, reads your open issues' titles, your agents' conversations, and the details of projects you ask it about. Every prompt is a file in [`prompts/`](prompts), so you can read exactly what's sent.
 
 When quick capture or feedback fails, the prompt and Claude's raw reply are saved locally to `~/.local/state/alto/logs/capture/`, one file per failure.
 

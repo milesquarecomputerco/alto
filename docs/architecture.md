@@ -55,7 +55,7 @@ Variants: `worktrees: false` works in the main checkout (`launch-checkout` promp
 
 ### Captain
 
-`0` opens one Claude Code session outside any issue: `openCaptain()` in [`src/captain.ts`](../src/captain.ts), found again by its pane label. It relays between you and the agents with eight `alto` verbs ([`prompts/captain.md`](../prompts/captain.md)). The limit is in its flags, not the prompt: an allow list, a `PermissionRequest` hook that refuses every other command, and no user settings or MCP servers.
+`0` opens one Claude Code session outside any issue: `openCaptain()` in [`src/captain.ts`](../src/captain.ts), found again by its pane label. It relays between you and the agents with a short list of `alto` verbs ([`prompts/captain.md`](../prompts/captain.md)). The limit is in its flags, not the prompt: an allow list, a `PermissionRequest` hook that refuses every other command, and no user settings or MCP servers. `alto file` and `alto launch` are on the list; since it can't limit flags, the captain's pane sets `ALTO_CAPTAIN`, which makes `alto launch` refuse `--task` and stay in the background.
 
 Agents' `AskUserQuestion` prompts reach it through [`src/questions.ts`](../src/questions.ts). Agents start with a `PermissionRequest` hook (`--settings`, so not in your global settings) that writes the question to `~/.local/state/alto/questions/` and waits. The captain keeps `alto questions --wait` running in the background; it exits when a question arrives, which wakes the captain. `alto answer` leaves the answer for the hook, which gives it to Claude. Claude doesn't tell the hook when the tab answers first, so the hook watches the transcript for the result.
 
@@ -84,7 +84,7 @@ All run inside the TUI process, set up in [`src/ui/App.tsx`](../src/ui/App.tsx).
 | Logs, brief, usage cache | | `~/.local/state/alto/` |
 | Rex keys (`ctrl+0`, `cmd+t`, `cmd+shift+…`) | [`rex/alto.lua`](../rex/alto.lua) | Symlinked into `~/.config/rex/`; reads `config.json` and `state.json` directly |
 | CLI entry and subcommands (`init`, `doctor`, `log`, `worktree`, `preview`, `login`…) | [`src/cli.tsx`](../src/cli.tsx) | |
-| Headless verbs for scripts and agents (`agents`, `ls`, `send`, `launch`, `pause`, `resume`, `close`, `merge`, `tail`, `captain`, `questions`, `answer`, `reviews`, `review`) | [`src/headless.ts`](../src/headless.ts) | |
+| Headless verbs for scripts and agents (`agents`, `ls`, `send`, `launch`, `pause`, `resume`, `close`, `merge`, `tail`, `project`, `captain`, `questions`, `answer`, `reviews`, `review`) | [`src/headless.ts`](../src/headless.ts) | |
 | Claude Code status line hint | [`bin/alto-statusline`](../bin/alto-statusline) | Call it from your own status line script |
 
 ## Customizing

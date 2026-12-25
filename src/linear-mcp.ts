@@ -14,7 +14,7 @@ import { CONFIG_PATH, otherHome } from "./config.ts";
 import { openUrl } from "./open.ts";
 import { forwardFromClient } from "./rex.ts";
 import type { SetupData } from "./init.ts";
-import { sortStates, type BacklogScope, type CycleData, type IssueCandidate, type IssueSource, type IssueDetail, type CreatedIssue, type IssueDraft, type IssueEvent, type Issue, type IssueState, type Project } from "./linear.ts";
+import { sortStates, type BacklogScope, type CycleData, type IssueCandidate, type IssueSource, type IssueDetail, type CreatedIssue, type IssueDraft, type IssueEvent, type Issue, type IssueState, type Project, type ProjectDetail } from "./linear.ts";
 
 const SERVER = new URL("https://mcp.linear.app/mcp");
 const PORT = 47115;
@@ -521,6 +521,32 @@ export async function findProject(team: string, name: string): Promise<{ name: s
   const res = await call<{ projects: Raw[] }>("list_projects", { query: name, limit: 50, fields: ["name", "summary", "teams"] });
   const p = res.projects.find((x) => x.name.toLowerCase() === name.toLowerCase() && x.teams.some((t) => t.key === team));
   return p && { name: p.name, description: p.summary?.trim() || undefined };
+}
+
+/** `list_projects` finds them, `get_project` has the details, `list_issues` the open issues. */
+export async function fetchProjectDetail(name: string, team?: string): Promise<ProjectDetail[]> {
+  type Found = { id: string; name: string; teams: { key: string }[] };
+  type Full = { name: string; url: string; status: { name: string } | null; summary?: string | null; description?: string | null };
+  const found = await call<{ projects: Found[] }>("list_projects", { query: name, limit: 50, fields: ["name", "teams"] });
+  const matches = found.projects.filter((p) => p.name.toLowerCase() === name.toLowerCase() && (!team || p.teams.some((t) => t.key === team))).slice(0, 5);
+  return Promise.all(
+    matches.map(async (m) => {
+      const [p, ...groups] = await Promise.all([
+        call<Full>("get_project", { query: m.id }),
+        ...["triage", "started", "unstarted", "backlog"].map((state) => listAll({ project: m.id, state }, 1, [...FIELDS, "assignee"])),
+      ]);
+      const issues = (groups as Raw[][]).flat().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 100);
+      return {
+        name: p.name,
+        url: p.url,
+        status: p.status?.name ?? null,
+        teams: m.teams.map((t) => t.key),
+        description: p.summary?.trim() ?? "",
+        content: p.description?.trim() ?? "",
+        issues: issues.map((i) => ({ id: i.id, title: i.title, state: i.status, assignee: i.assignee ?? null })),
+      };
+    }),
+  );
 }
 
 /** save_project takes team names, not keys. */
