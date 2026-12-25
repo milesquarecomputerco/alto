@@ -573,6 +573,20 @@ export async function commentOnIssue(identifier: string, body: string) {
   await linear().createComment({ issueId, body });
 }
 
+/** A team's project by name, ignoring case, whatever its status; undefined when there's none. */
+export async function findProject(team: string, name: string): Promise<{ name: string; description?: string } | undefined> {
+  if (viaMcp()) return mcp.findProject(team, name);
+  type Raw = { projects: { nodes: { name: string; description: string | null }[] } };
+  const res = await linear().client.rawRequest<Raw, { name: string; team: string }>(
+    /* GraphQL */ `query AltoFindProject($name: String!, $team: String!) {
+      projects(first: 1, filter: { name: { eqIgnoreCase: $name }, accessibleTeams: { some: { key: { eq: $team } } } }) { nodes { name description } }
+    }`,
+    { name, team },
+  );
+  const p = res.data!.projects.nodes[0];
+  return p && { name: p.name, description: p.description?.trim() || undefined };
+}
+
 /** Creates a project in one team (`alto init`, SIDE-321); returns its name as Linear saved it. */
 export async function createProject(team: { key: string; name: string }, name: string): Promise<string> {
   if (viaMcp()) return mcp.createProject(team, name);

@@ -3,9 +3,11 @@ import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "../open.ts";
 import { homedir } from "node:os";
+import { basename } from "node:path";
 import { AGENTS, claudeBin, CONFIG_PATH, type Config, type IssuesScope, configuredProjects, findBin, projectFor, resolveClaude, saveConfig, watchConfig } from "../config.ts";
-import { browseAll, cloneRepo, cloneTarget, completePath, fetchSetupData, findPlaces, isFolder, isRepo, groupByTeam, type Pick, pickKey, pickLabel, recommend, suggestRepo, teamTotals, toProject } from "../init.ts";
-import { type AddProject, AddProjectModal, cloneableRepo } from "./AddProjectModal.tsx";
+import { addNewProject, cleanPath, myRepo, newProjectFolder, slugOf, titled, usualTeam } from "../newproject.ts";
+import { browseAll, cloneRepo, cloneTarget, completePath, fetchSetupData, findPlaces, isRepo, groupByTeam, type Pick, pickKey, pickLabel, recommend, type SetupData, suggestRepo, teamTotals } from "../init.ts";
+import { type AddProject, AddProjectModal, canToggleGithub, cloneableRepo, folderPlan, wantsGithub } from "./AddProjectModal.tsx";
 import { assignToMe, BACKLOG_SCOPES, type BacklogScope, backlogSources, type CycleData, fetchBacklog, fetchCycle, fetchDoneSince, fetchIssueDetail, fetchIssues, fetchIssuesById, fetchProjects, fetchTeamStates, isFinished, type Issue, type IssueState, linearReviewUrl, openIds, type Project, setIssueProject, setIssueState, viaMcp } from "../linear.ts";
 import { agentsByIssue } from "../agents.ts";
 import { closeAgentPane, closeFinishedAgents, closeFinishedNow } from "../autoclose.ts";
@@ -136,7 +138,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
   const [marked, setMarked] = useState<Set<string>>(new Set());
   const [paletteCursor, setPaletteCursor] = useState(0);
   /** Set while the palette is a picker (P project, s status); null = go-to palette. */
-  const [pick, setPick] = useState<{ prompt: string; items: PaletteItem[] } | null>(null);
+  const [pick, setPick] = useState<{ prompt: string; items: PaletteItem[]; create?: (query: string) => PaletteItem[] } | null>(null);
   /** The project being added (Settings `a`, palette): its repo and session, after the palette picked it. */
   const [adding, setAdding] = useState<AddProject | null>(null);
   /**
@@ -1221,12 +1223,12 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
     });
 
   /** Opens the palette as a picker once `load` resolves; `what` names it in the loading message. */
-  const openPicker = async (what: string, prompt: string, load: () => Promise<PaletteItem[]>) => {
+  const openPicker = async (what: string, prompt: string, load: () => Promise<PaletteItem[]>, create?: (query: string) => PaletteItem[]) => {
     say(`Loading ${what}…`, "cyan");
     try {
       const items = await load();
       setFlash(null);
-      setPick({ prompt, items });
+      setPick({ prompt, items, create });
       setQuery("");
       setPaletteCursor(0);
       setMode("palette");
@@ -1257,15 +1259,33 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
       })),
     );
 
-  /** Step 1 of adding a project: the palette lists teams and projects not yet configured, the ones with my issues first. */
-  const addProject = () =>
-    openPicker("teams and projects", "add project", async () => {
-      const data = await fetchSetupData();
+  /** Rows that make a project with the typed name, my usual team first; none when a project already has it. */
+  const createRows = (data: SetupData, typed: string): PaletteItem[] => {
+    const name = titled(typed);
+    if (!name || data.teams.some((t) => t.projects.some((p) => p.toLowerCase() === name.toLowerCase()))) return [];
+    const usual = usualTeam();
+    const mine = new Set(configuredProjects().map((p) => p.team));
+    const rank = (key: string) => (key === usual ? 0 : mine.has(key) ? 1 : 2);
+    return data.teams
+      .toSorted((a, b) => rank(a.key) - rank(b.key))
+      .slice(0, 4)
+      .map((t) => ({
+        key: `create-${t.key}`,
+        label: `Create "${name}"`,
+        detail: `new in ${t.name}`,
+        run: () => void confirmRepo({ team: t.key, teamName: t.name, project: name, open: 0, done: 0, started: 0, repos: [] }, `${t.key} / ${name}`, true),
+      }));
+  };
+
+  /** Step 1 of adding a project: the palette lists teams and projects not yet configured, the ones with my issues first. A name that isn't there can be created. */
+  const addProject = () => {
+    let data: SetupData | undefined;
+    return openPicker("teams and projects", "add project", async () => {
+      data = await fetchSetupData();
       const configured = configuredProjects();
       const have = new Set(configured.map(pickKey));
       const recs = recommend(data);
       const rows = [...groupByTeam(recs), ...browseAll(data, recs)].filter((p, i, a) => !have.has(pickKey(p)) && a.findIndex((o) => pickKey(o) === pickKey(p)) === i);
-      if (!rows.length) throw new Error("Every team and project is already in alto");
       // A team row reads "rest of team" when one of its projects is already configured, "whole team" otherwise.
       const projectTeams = new Set(configured.filter((p) => p.project).map((p) => p.team));
       const totals = teamTotals(recs, have);
@@ -1279,32 +1299,68 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
           run: () => void confirmRepo(p, pickLabel(p, projectTeams)),
         };
       });
-    });
+    }, (typed) => (data ? createRows(data, typed) : []));
+  };
 
-  /** Step 2: find the pick's folder (its PRs' clone, else a repo or plain folder named like it), then confirm it and the session. */
-  const confirmRepo = async (p: Pick, label: string) => {
+  /** Step 2: find the pick's folder (its PRs' clone, else a repo or plain folder named like it) or offer a new one, then confirm it and the session. */
+  const confirmRepo = async (p: Pick, label: string, isNew = false) => {
     say("Looking for its folder…", "cyan");
-    const suggested = suggestRepo(p, await findPlaces([p]));
-    const path = suggested?.path ?? "";
+    const found = suggestRepo(p, await findPlaces([p]));
+    // A project that doesn't exist yet has no history: only a folder with its exact name is likely its own.
+    const suggested = isNew && found && slugOf(basename(found.path)) !== slugOf(p.project!) ? undefined : found;
+    const canClone = !!findBin("gh");
+    // A repo its PRs came from but isn't here: left empty, so `c` clones it.
+    const path = suggested?.path ?? (canClone && p.repos[0] ? "" : newProjectFolder(p.project ?? p.teamName));
     setFlash(null);
-    setAdding({ pick: p, label, repo: draftOf(path), session: draftOf(p.project ?? p.teamName), field: "repo", suggested, canClone: !!findBin("gh") });
+    setAdding({ pick: p, label, isNew, repo: draftOf(path), session: draftOf(p.project ?? p.teamName), field: "repo", suggested, canClone });
     setMode("add");
   };
 
-  /** Writes the new project to config.json; issues in it show up on the next render, no refetch needed. */
-  const saveAdded = (a: AddProject) => {
-    // Tab completion leaves a trailing slash.
-    const repo = a.repo.text.trim().replace(/(.)\/+$/, "$1");
+  // A folder to create may already be a repo of mine on GitHub: then it's cloned, and the modal says so.
+  const newFolder = adding?.canClone && folderPlan(adding).kind === "create" ? basename(cleanPath(adding.repo.text)) : undefined;
+  useEffect(() => {
+    if (!newFolder) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      // A failed check says nothing here; enter checks again and shows the error.
+      myRepo(newFolder).then((repo) => live && setAdding((cur) => cur && { ...cur, remote: { name: newFolder, repo } }), () => {});
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [newFolder]);
+
+  /** Creates what's missing and writes the project to config.json; issues in it show up on the next render, no refetch needed. */
+  const saveAdded = async (a: AddProject) => {
+    const plan = folderPlan(a);
     const session = a.session.text.trim();
-    if (!isFolder(repo)) return (setAdding({ ...a, field: "repo" }), say("No folder at that path", "red"));
+    if (plan.kind === "invalid") return (setAdding({ ...a, field: "repo" }), say("No folder at that path", "red"));
     if (!session) return (setAdding({ ...a, field: "session" }), say("Needs a Rex session label", "red"));
+    // Kept for a retry: once the folder exists, the default would be off.
+    const github = wantsGithub(a, plan);
+    const step = (busy: string) => setAdding((cur) => cur && { ...cur, busy });
+    setAdding({ ...a, github, busy: "Saving…" });
     try {
-      setConfig(saveConfig({ projects: [...configuredProjects(), toProject(a.pick, repo, session)] }));
+      const { config: next } = await addNewProject({ pick: a.pick, isNew: a.isNew, repo: a.repo.text, session, github }, step);
+      setConfig(next);
       setAdding(null);
       setMode("normal");
       say(`Added ${a.label} · session ${session}`, "green");
+      if (plan.kind !== "create") return;
+      // Just made: on to its issues, or to writing the first one.
+      setProject(session);
+      setIssueCursor(1);
+      if (a.pick.open) return setTab(a.pick.started ? "issues" : "backlog");
+      setFeedback(null);
+      setNote(emptyDraft);
+      setCaptureStart(next.captureAutoStart);
+      setCaptureTarget(session);
+      setMentionCursor(0);
+      setMode("capture");
     } catch (e) {
-      say(`Couldn't save config: ${(e as Error).message}`, "red");
+      setAdding((cur) => cur && { ...cur, busy: undefined });
+      say((e as Error).message, "red");
     }
   };
 
@@ -1322,7 +1378,12 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [shownTree, shownIssues, agents, pick],
   );
-  const paletteMatches = useMemo(() => filterItems(paletteItems, query), [paletteItems, query]);
+  const paletteMatches = useMemo(() => {
+    const create = pick?.create?.(query) ?? [];
+    const found = filterItems(paletteItems, query);
+    // The palette shows 12: the create rows stay in view below the matches.
+    return create.length ? [...found.slice(0, 12 - create.length), ...create] : found;
+  }, [paletteItems, query, pick]);
 
   const moveIssue = (delta: number) =>
     setIssueCursor((c) => {
@@ -1451,16 +1512,23 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
 
     if (mode === "add" && adding) {
       const a = adding;
+      if (a.busy) return;
       if (key.escape) return (setAdding(null), setMode("normal"));
-      if (key.return) return saveAdded(a);
+      if (key.return) return void saveAdded(a);
       // In the folder field tab completes; it moves on to the session only once there's nothing half-typed.
       if (key.tab) {
-        if (a.field === "repo" && !isRepo(a.repo.text)) {
+        // The suggested new folder is a whole name, not a prefix of a neighbor's.
+        if (a.field === "repo" && !isRepo(a.repo.text) && a.repo.text !== newProjectFolder(a.pick.project ?? a.pick.teamName)) {
           const done = completePath(a.repo.text);
           if (done !== a.repo.text) return setAdding({ ...a, repo: draftOf(done) });
-          if (a.repo.text.trim() && !isFolder(a.repo.text)) return;
+          if (a.repo.text.trim() && folderPlan(a).kind === "invalid") return;
         }
-        return setAdding({ ...a, field: a.field === "repo" ? "session" : "repo" });
+        const fields: AddProject["field"][] = canToggleGithub(a) ? ["repo", "github", "session"] : ["repo", "session"];
+        return setAdding({ ...a, field: fields[(fields.indexOf(a.field) + (key.shift ? fields.length - 1 : 1)) % fields.length]! });
+      }
+      if (a.field === "github") {
+        if (input === " " || key.leftArrow || key.rightArrow) setAdding({ ...a, github: !wantsGithub(a) });
+        return;
       }
       const gh = cloneableRepo(a);
       if (a.field === "repo" && gh && input === "c") {

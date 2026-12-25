@@ -54,6 +54,11 @@ alto         # inside a Rex tab
 
 - **Rerun it** to add or remove projects; other settings are kept
 - **Add a project without leaving alto:** `a` in Settings, or **Add a project** in `g`. Pick a team or project, confirm its repo (found the same way, `c` clones) and Rex session, `enter` saves
+- **Start a new project:** same place. Type a name that isn't in Linear and pick **Create**, or pick a Linear project with no folder yet. `enter` creates what's marked `+`:
+  - the folder, beside most of your other projects' repos, with a README and a first commit
+  - a private GitHub repo with the folder's name (`gh`), or a clone if you already have one. `space` on the GitHub row turns it off, for a plain folder
+  - the Linear project, in the team you pick (the one most of your projects are in comes first)
+  - then it opens the project's issues, or quick capture if you have none there
 - It also opens on first launch when there's no config
 
 </details>
@@ -475,6 +480,7 @@ alto file "Retry failed uploads" --parent SIDE-12   # file an issue in SIDE-12's
 alto edit SIDE-13 --title "Retry uploads" -d -   # retitle, replace the description from stdin
 alto comment SIDE-12 "PR is up"          # comment on an issue (or pipe Markdown in)
 alto pause SIDE-12 / resume SIDE-12
+alto new "Tide Pool" --yes                # add a project, creating its folder, GitHub repo and Linear project
 alto captain --bg                        # start the captain in the background
 alto close SIDE-12 --yes / merge SIDE-12 --yes
 ```
@@ -484,7 +490,7 @@ alto close SIDE-12 --yes / merge SIDE-12 --yes
 
 - Each verb does what its key does in alto: `launch` is enter (resumes a paused or finished issue, focuses an open one), `pause` is `z`, `close` is `X`, `merge` is `M` (with local landing, it lands)
 - `--task "<text>"` replaces the launch prompt (the "Launched by alto" note is still appended); on a resume it's sent as the next message
-- `pause` (on a working or waiting agent), `close` and `merge` ask y/N in a terminal; elsewhere they need `--yes`
+- `pause` (on a working or waiting agent), `close`, `merge` and `new` (when it creates something) ask y/N in a terminal; elsewhere they need `--yes`
 - `file`, `edit` and `comment` go through alto's own Linear connection, so agents in harnesses without Linear tools can file follow-ups and comment. `file` takes the team and project from `--team`/`--project`, else `--parent`'s, else the agent's issue's (`ALTO_ISSUE`, skipped when `--team` is given); `-d -` reads the description from stdin
 - On failure: exit code 1, and with `--json`, `{"ok": false, "error": "…"}`
 - alto and these commands share `state.json` under a lockfile, so neither overwrites the other's changes. A pause from the CLI shows in alto within a few seconds
