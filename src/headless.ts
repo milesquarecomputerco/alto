@@ -1,16 +1,18 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 import { agentsByIssue } from "./agents.ts";
 import { closeAgentPane } from "./autoclose.ts";
 import { openCaptain } from "./captain.ts";
-import { type Config, loadConfig } from "./config.ts";
+import { type Config, configuredProjects, loadConfig } from "./config.ts";
 import { fetchPRs, mergePRs, withPRs } from "./github.ts";
 import { claudeProjectDir, claudeSessionFor, issueLand, type LaunchMode, launch, noPrMessage, projectForIssue, resume } from "./launch.ts";
 import { agentBusy, landIssue, landQuestion, LandConflict, planLand } from "./land.ts";
-import { commentOnIssue, createIssue, editIssue, fetchIssue, fetchIssues, isFinished, type Issue, issueUuid, viaMcp } from "./linear.ts";
+import { commentOnIssue, createIssue, editIssue, fetchIssue, fetchIssues, findProject, isFinished, type Issue, issueUuid, viaMcp } from "./linear.ts";
+import { fetchSetupData, findPlaces, type Pick, recommend, suggestRepo } from "./init.ts";
 import { isClaude } from "./names.ts";
 import { answerQuestion, type Pending, pendingQuestions, waitForQuestion } from "./questions.ts";
+import { addNewProject, cleanPath, myRepo, newProjectFolder, planFolder, slugOf, titled, usualTeam } from "./newproject.ts";
 import * as rex from "./rex.ts";
 import { pausedIssues, readState, setPaused } from "./state.ts";
 
@@ -20,7 +22,7 @@ import { pausedIssues, readState, setPaused } from "./state.ts";
  * asks y/N about asks here too on a terminal; elsewhere it needs --yes.
  */
 
-export const HEADLESS = ["agents", "ls", "send", "launch", "pause", "resume", "close", "merge", "tail", "file", "comment", "edit", "captain", "questions", "answer"] as const;
+export const HEADLESS = ["agents", "ls", "send", "launch", "pause", "resume", "close", "merge", "tail", "file", "comment", "edit", "captain", "questions", "answer", "new"] as const;
 type Verb = (typeof HEADLESS)[number];
 
 const OPTIONS = {
@@ -38,6 +40,9 @@ const OPTIONS = {
   label: { type: "string" },
   backlog: { type: "boolean" },
   wait: { type: "boolean" },
+  folder: { type: "string" },
+  session: { type: "string" },
+  "no-github": { type: "boolean" },
 } as const;
 
 type Opts = {
@@ -55,6 +60,9 @@ type Opts = {
   label?: string;
   backlog?: boolean;
   wait?: boolean;
+  folder?: string;
+  session?: string;
+  "no-github"?: boolean;
 };
 type Ctx = { opts: Opts; args: string[]; config: Config };
 
@@ -424,6 +432,39 @@ async function answerVerb(ctx: Ctx): Promise<Out> {
   return { text: `Answered ${q.id}`, data: { id: q.id, issue: q.issue } };
 }
 
+/** `alto new "<name>"`: adds a Linear project to alto, creating its folder, GitHub repo and the project itself where they're missing. */
+async function newVerb(ctx: Ctx): Promise<Out> {
+  const typed = ctx.args.join(" ").trim();
+  if (!typed) throw new Error('Usage: alto new "<name>" [--team KEY] [--folder PATH] [--session NAME] [--no-github]');
+  const o = ctx.opts;
+  const data = await fetchSetupData();
+  const key = o.team?.toUpperCase() ?? usualTeam() ?? (data.teams.length === 1 ? data.teams[0]!.key : undefined);
+  const team = data.teams.find((t) => t.key === key);
+  if (!team) throw new Error(key ? `No team ${key} in Linear` : "Which team? Pass --team KEY");
+  const existing = await findProject(team.key, typed);
+  const name = existing?.name ?? titled(typed);
+  if (configuredProjects().some((p) => p.team === team.key && p.project === name)) throw new Error(`${name} is already in alto`);
+
+  const pick: Pick = recommend(data).find((p) => p.team === team.key && p.project === name) ?? { team: team.key, teamName: team.name, project: name, open: 0, done: 0, started: 0, repos: [] };
+  const found = o.folder ? undefined : suggestRepo(pick, await findPlaces([pick]));
+  // Only a folder with the project's exact name, or the clone its PRs came from: there's no screen to correct a guess on.
+  const sure = found && (found.source === "PR links" || slugOf(basename(found.path)) === slugOf(name));
+  const folder = cleanPath(o.folder ?? (sure ? found.path : newProjectFolder(name)));
+  const base = planFolder(folder);
+  if (base.kind === "invalid") throw new Error(`Can't create ${folder}: use a full path in a folder that exists`);
+  const github = base.kind === "create" && !o["no-github"];
+  const remote = github ? await myRepo(basename(folder)) : undefined;
+
+  const creates = [
+    !existing && `a Linear project in ${team.name}`,
+    base.kind === "create" && (remote ? `${folder}, cloned from ${remote}` : folder),
+    github && !remote && `a private GitHub repo, ${basename(folder)}`,
+  ].filter((x) => typeof x === "string");
+  if (creates.length && !(await confirm(ctx, `${name} will create ${creates.join("; ")}. Go ahead?`))) return { text: "Canceled", failed: true };
+  const { entry } = await addNewProject({ pick, isNew: !existing, repo: folder, session: o.session ?? name, github }, (m) => void (o.json || console.error(m)));
+  return { text: `Added ${entry.team} / ${name} · ${entry.repo} · session ${entry.session}`, data: { project: entry, created: creates } };
+}
+
 const VERBS: Record<Verb, (ctx: Ctx) => Promise<Out>> = {
   agents: agentsVerb,
   ls: lsVerb,
@@ -440,6 +481,7 @@ const VERBS: Record<Verb, (ctx: Ctx) => Promise<Out>> = {
   captain: captainVerb,
   questions: questionsVerb,
   answer: answerVerb,
+  new: newVerb,
 };
 
 export const isHeadless = (verb: string | undefined): verb is Verb => HEADLESS.includes(verb as Verb);

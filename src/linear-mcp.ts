@@ -515,6 +515,14 @@ export async function commentOnIssue(identifier: string, body: string) {
   await call("save_comment", { issueId: identifier, body });
 }
 
+/** A team's project by name, ignoring case, whatever its status. */
+export async function findProject(team: string, name: string): Promise<{ name: string; description?: string } | undefined> {
+  type Raw = { name: string; summary?: string | null; teams: { key: string }[] };
+  const res = await call<{ projects: Raw[] }>("list_projects", { query: name, limit: 50, fields: ["name", "summary", "teams"] });
+  const p = res.projects.find((x) => x.name.toLowerCase() === name.toLowerCase() && x.teams.some((t) => t.key === team));
+  return p && { name: p.name, description: p.summary?.trim() || undefined };
+}
+
 /** save_project takes team names, not keys. */
 export async function createProject(team: { key: string; name: string }, name: string): Promise<string> {
   const r = await call<{ name: string }>("save_project", { name, addTeams: [team.name] });
