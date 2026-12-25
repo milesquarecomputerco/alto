@@ -217,9 +217,12 @@ Agent commands (for scripts and agents; --json prints one JSON object):
                          Retitle an issue or replace its description
   comment <ISSUE-ID> "<text>"
                          Comment on an issue (or pipe the Markdown in)
+  new "<name>" [--team KEY] [--folder PATH] [--session NAME] [--no-github]
+                         Add a project, creating its folder, private GitHub
+                         repo and Linear project where they're missing
   captain [--bg]         Open the captain, a Claude Code tab that relays between
                          you and your agents; focuses it when open
-  pause, close and merge ask y/N like alto; without a terminal they need --yes.
+  pause, close, merge and new ask y/N; without a terminal they need --yes.
 
 Other commands:
   worktree <repo>        Make the issue's worktree in a repo of a folder project
