@@ -419,6 +419,39 @@ rex.action{
   end),
 }
 
+-- In the captain's tab: jumps to the agent whose PR is open beside the chat. `alto review` labels that split
+-- "PR · <issue>" (REVIEW_PANE in src/reviews.ts).
+local function reviewed_issue(ctx)
+  local view = rex.call("session.view", { session_id = ctx.session_id })
+  for _, w in ipairs((view and view.windows) or {}) do
+    local here, issue = false, nil
+    for _, layer in ipairs(w.layers or {}) do
+      for _, b in ipairs(layer.blocks or {}) do
+        here = here or b.block_id == ctx.block_id
+        issue = issue or (b.label or ""):match("^PR · (.+)$")
+      end
+    end
+    if here then return issue end
+  end
+end
+
+rex.action{
+  name = "alto_review_agent",
+  title = "Alto: Go to Reviewed PR's Agent",
+  category = "Alto",
+  keywords = "alto captain review pr agent tab jump",
+  run = function(ctx, args)
+    local issue = ctx.session_id and ctx.block_id and reviewed_issue(ctx)
+    if not issue then return rex.log("warn", "alto_review_agent: no PR review is open in this tab") end
+    local l = ((read_json(state_file()) or {}).launches or {})[issue]
+    local window_id
+    if l then _, window_id = find_block(l.sessionId, l.blockId) end
+    if not window_id then return rex.log("warn", "alto_review_agent: " .. issue .. " has no open agent") end
+    rex.call("session.focus_block", { session_id = l.sessionId, block_id = l.blockId })
+    rex.client.queue("session.select", { session_id = l.sessionId, window_id = window_id })
+  end,
+}
+
 local KEYS = {
   { "cmd+shift+m", "alto_issue_merge" },
   { "cmd+shift+x", "alto_issue_close" },
@@ -429,6 +462,7 @@ local KEYS = {
   { "cmd+shift+l", "alto_issue_lazygit" },
   { "cmd+shift+alt+l", "alto_issue_lazygit_float" },
   { "cmd+shift+b", "alto_issue_preview" },
+  { "cmd+shift+o", "alto_review_agent" },
   { "cmd+t", "alto_new_tab" },
 }
 for _, k in ipairs(KEYS) do

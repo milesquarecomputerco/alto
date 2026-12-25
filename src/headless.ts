@@ -9,11 +9,13 @@ import { fetchPRs, mergePRs, withPRs } from "./github.ts";
 import { claudeProjectDir, claudeSessionFor, issueLand, type LaunchMode, launch, noPrMessage, projectForIssue, resume } from "./launch.ts";
 import { agentBusy, landIssue, landQuestion, LandConflict, planLand } from "./land.ts";
 import { commentOnIssue, createIssue, editIssue, fetchIssue, fetchIssues, findProject, isFinished, type Issue, issueUuid, viaMcp } from "./linear.ts";
+import { rexKey } from "./keys.ts";
 import { fetchSetupData, findPlaces, type Pick, recommend, suggestRepo } from "./init.ts";
 import { isClaude } from "./names.ts";
 import { answerQuestion, type Pending, pendingQuestions, waitForQuestion } from "./questions.ts";
 import { addNewProject, cleanPath, myRepo, newProjectFolder, planFolder, slugOf, titled, usualTeam } from "./newproject.ts";
 import * as rex from "./rex.ts";
+import { notReady, openReview, readyReviews, waitForReview } from "./reviews.ts";
 import { pausedIssues, readState, setPaused } from "./state.ts";
 
 /**
@@ -22,7 +24,7 @@ import { pausedIssues, readState, setPaused } from "./state.ts";
  * asks y/N about asks here too on a terminal; elsewhere it needs --yes.
  */
 
-export const HEADLESS = ["agents", "ls", "send", "launch", "pause", "resume", "close", "merge", "tail", "file", "comment", "edit", "captain", "questions", "answer", "new"] as const;
+export const HEADLESS = ["agents", "ls", "send", "launch", "pause", "resume", "close", "merge", "tail", "file", "comment", "edit", "captain", "questions", "answer", "reviews", "review", "new"] as const;
 type Verb = (typeof HEADLESS)[number];
 
 const OPTIONS = {
@@ -159,7 +161,7 @@ async function messageText(rest: string[]): Promise<string> {
   return text.trim().replace(/\s*\n\s*/g, " ");
 }
 
-/** `alto send <ID> <text>`: types a message into the issue's open Claude pane and presses Enter (queued if it's mid-task). */
+/** `alto send <ID> <text>`: types a message into the issue's open Claude pane and presses Enter (queued if it's mid-task). Refuses one with a prompt open, where typing would answer it. */
 async function sendVerb(ctx: Ctx): Promise<Out> {
   const id = issueArg(ctx, 'send <ISSUE-ID> "<text>"');
   const text = await messageText(ctx.args.slice(1));
@@ -167,8 +169,11 @@ async function sendVerb(ctx: Ctx): Promise<Out> {
   const agent = (await liveAgents()).agents.get(id);
   if (!agent?.sessionId || !agent.block) throw new Error(`${id} has no open agent; start it with \`alto launch ${id}\` or \`alto resume ${id}\``);
   if (!isClaude(agent.block)) throw new Error(`${id}'s pane isn't running Claude Code`);
-  await rex.runInBlock(agent.sessionId, agent.block.blockId, text);
   const state = agent.block.status?.state ?? null;
+  const question = pendingQuestions().find((q) => q.issue === id);
+  if (question) throw new Error(`Not sent: ${id} has a question open. Answer it with \`alto answer ${question.id} "<answer>"\`, or in its tab`);
+  if (state === "blocked") throw new Error(`Not sent: ${id} has a prompt open in its tab, and typing would answer it. Answer it there first`);
+  await rex.runInBlock(agent.sessionId, agent.block.blockId, text);
   return { text: `Sent to ${id}${state ? ` (was ${state})` : ""}`, data: { issue: id, state } };
 }
 
@@ -432,6 +437,28 @@ async function answerVerb(ctx: Ctx): Promise<Out> {
   return { text: `Answered ${q.id}`, data: { id: q.id, issue: q.issue } };
 }
 
+/** `alto reviews [--wait]`: PRs ready to review. --wait blocks until there's one no earlier --wait reported at its current commit. */
+async function reviewsVerb(ctx: Ctx): Promise<Out> {
+  const list = ctx.opts.wait ? await waitForReview(ctx.config) : await readyReviews(ctx.config);
+  const reviews = list.map((p) => ({ issue: p.issue, title: p.title, number: p.number, url: p.url, checks: p.checks ? "pass" : "none" }));
+  const text = reviews.map((r) => `${r.issue!.padEnd(10)} #${r.number} ${r.title}${r.checks === "none" ? " (no checks)" : ""}\n  ${r.url}`).join("\n");
+  return { text: text || "No PRs ready to review", data: { reviews } };
+}
+
+/** `alto review <ID> [PR URL]`: opens the issue's PR in a split beside the captain's chat. */
+async function reviewVerb(ctx: Ctx): Promise<Out> {
+  const id = issueArg(ctx, "review <ISSUE-ID> [PR URL]");
+  const { pr, blockId, onGitHub, others } = await openReview(ctx.config, id, ctx.args[1]);
+  const problems = notReady(pr);
+  const notes = [
+    problems.length && `Not ready: ${problems.join(", ")}.`,
+    onGitHub && "Linear hasn't synced it, so it's open on GitHub.",
+    others && !ctx.args[1] && `${id} has ${others} more open PR${others === 1 ? "" : "s"}; pass a URL to pick one.`,
+    `${rexKey("cmd+shift+o")} goes to its agent.`,
+  ].filter(Boolean);
+  return { text: `Opened ${id}'s PR #${pr.number} beside the captain. ${notes.join(" ")}`, data: { issue: id, url: pr.url, blockId, problems } };
+}
+
 /** `alto new "<name>"`: adds a Linear project to alto, creating its folder, GitHub repo and the project itself where they're missing. */
 async function newVerb(ctx: Ctx): Promise<Out> {
   const typed = ctx.args.join(" ").trim();
@@ -481,6 +508,8 @@ const VERBS: Record<Verb, (ctx: Ctx) => Promise<Out>> = {
   captain: captainVerb,
   questions: questionsVerb,
   answer: answerVerb,
+  reviews: reviewsVerb,
+  review: reviewVerb,
   new: newVerb,
 };
 

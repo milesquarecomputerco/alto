@@ -38,6 +38,8 @@ export type State = {
   paused?: Record<string, string>;
   /** PR URL → when alto sent its agent to fix merge conflicts (autoFixConflicts). Cleared once the PR is mergeable again. */
   conflictFixes?: Record<string, string>;
+  /** PR URL → the head commit at which `alto reviews --wait` last reported it ready */
+  reviewsOffered?: Record<string, string>;
   instance?: { blockId: string; sessionId: string; pid: number };
 };
 
@@ -124,6 +126,12 @@ export function markReviewOpened(issue: string, prs: string[]) {
     const next = [...new Set([...(l.reviewsOpened ?? []), ...prs])];
     if (next.length === l.reviewsOpened?.length) return false;
     l.reviewsOpened = next;
+  });
+}
+
+export function markReviewsOffered(prs: { url: string; head: string }[]) {
+  updateState((s) => {
+    s.reviewsOffered = { ...s.reviewsOffered, ...Object.fromEntries(prs.map((p) => [p.url, p.head])) };
   });
 }
 
