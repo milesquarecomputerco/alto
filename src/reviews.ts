@@ -5,13 +5,18 @@ import { fetchPRs, isOpen, mergePR, type PR } from "./github.ts";
 import { linearReviewUrl } from "./linear.ts";
 import { isClaude } from "./names.ts";
 import * as rex from "./rex.ts";
-import { markReviewOpened, markReviewsOffered, readState, setCaptainReview } from "./state.ts";
+import { markReviewOpened, markReviewsOffered, readState, setCaptainMerged, setCaptainReview } from "./state.ts";
 import type { AgentInfo } from "./ui/theme.tsx";
 
 /** PRs the captain offers to open, and the split it opens them in: one at a time, beside its chat. */
 
 /** Label of that split. Rex's cmd+shift+o (alto.lua) reads the issue ID from it. */
 const REVIEW_PANE = "PR · ";
+
+export const CONFLICTS = "it has merge conflicts";
+
+/** The checks finished and failed. */
+export const checksFailed = (pr: PR) => pr.checks === "FAILURE" || pr.checks === "ERROR";
 
 /** GitHub takes a moment to register a new commit's checks; until then the PR looks like it has none. */
 const CHECKS_GRACE_MS = 2 * 60_000;
@@ -26,11 +31,10 @@ const openPRs = async (config: Config) => (await fetchPRs(config, new Date())).o
 export function notReady(pr: PR, now = Date.now()): string[] {
   const committed = Math.max(Date.parse(pr.createdAt), Date.parse(pr.headAt) || 0);
   const checksPass = pr.checks === "SUCCESS" || (pr.checks === null && now - committed > CHECKS_GRACE_MS);
-  const failed = pr.checks === "FAILURE" || pr.checks === "ERROR";
   return [
     pr.isDraft && "it's a draft",
-    !checksPass && (failed ? "checks are failing" : "checks haven't finished"),
-    pr.conflicts ? "it has merge conflicts" : pr.mergeable !== "MERGEABLE" && "GitHub is still checking for conflicts",
+    !checksPass && (checksFailed(pr) ? "checks are failing" : "checks haven't finished"),
+    pr.conflicts ? CONFLICTS : pr.mergeable !== "MERGEABLE" && "GitHub is still checking for conflicts",
   ].filter((r) => r !== false);
 }
 
@@ -145,6 +149,7 @@ export async function mergeReview(config: Config, confirm: (question: string) =>
   } else {
     const captain = captainPane(await rex.snapshot());
     if (captain) await closeReviews(captain);
+    setCaptainMerged(review.issue);
     say("No other PRs are ready.");
   }
   return true;

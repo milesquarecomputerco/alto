@@ -1,22 +1,24 @@
 import { existsSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename } from "node:path";
 import { parseArgs } from "node:util";
 import { agentsByIssue } from "./agents.ts";
 import { closeAgentPane } from "./autoclose.ts";
 import { openCaptain } from "./captain.ts";
 import { type Config, configuredProjects, loadConfig } from "./config.ts";
 import { fetchPRs, mergePRs, withPRs } from "./github.ts";
-import { claudeProjectDir, claudeSessionFor, issueLand, type LaunchMode, launch, noPrMessage, projectForIssue, resume } from "./launch.ts";
+import { claudeSessionFor, issueLand, type LaunchMode, launch, noPrMessage, projectForIssue, resume } from "./launch.ts";
 import { agentBusy, landIssue, landQuestion, LandConflict, planLand } from "./land.ts";
 import { commentOnIssue, createIssue, editIssue, fetchIssue, fetchIssues, fetchProjectDetail, findProject, isFinished, type Issue, issueUuid, viaMcp } from "./linear.ts";
 import { rexKey } from "./keys.ts";
 import { fetchSetupData, findPlaces, type Pick, recommend, suggestRepo } from "./init.ts";
 import { isClaude } from "./names.ts";
+import { currentNeeds, type Need, waitForNeed } from "./needs.ts";
 import { answerQuestion, type Pending, pendingQuestions, waitForQuestion } from "./questions.ts";
 import { addNewProject, cleanPath, myRepo, newProjectFolder, planFolder, slugOf, titled, usualTeam } from "./newproject.ts";
 import * as rex from "./rex.ts";
 import { currentReview, mergeReview, notReady, openReview, readyReviews, waitForReview } from "./reviews.ts";
-import { pausedIssues, readState, setPaused } from "./state.ts";
+import { markNeedsReported, pausedIssues, readState, setPaused } from "./state.ts";
+import { transcriptOf, transcriptTurns } from "./transcript.ts";
 
 /**
  * Headless verbs (`alto agents`, `alto send SIDE-12 "…"` …): the TUI's actions for scripts and agents. Each prints a
@@ -24,7 +26,7 @@ import { pausedIssues, readState, setPaused } from "./state.ts";
  * asks y/N about asks here too on a terminal; elsewhere it needs --yes.
  */
 
-export const HEADLESS = ["agents", "ls", "send", "launch", "pause", "resume", "close", "merge", "tail", "file", "comment", "edit", "captain", "questions", "answer", "reviews", "review", "new", "project"] as const;
+export const HEADLESS = ["agents", "ls", "send", "launch", "pause", "resume", "close", "merge", "tail", "file", "comment", "edit", "captain", "questions", "answer", "reviews", "review", "needs", "new", "project"] as const;
 type Verb = (typeof HEADLESS)[number];
 
 const OPTIONS = {
@@ -360,52 +362,15 @@ async function landVerb(ctx: Ctx, issue: Issue): Promise<Out> {
   }
 }
 
-type Turn = { role: "user" | "assistant" | "tool"; at: string; text: string };
-type Block = { type: string; text?: string; name?: string; input?: Record<string, unknown> };
-type Rec = { type?: string; isSidechain?: boolean; isMeta?: boolean; timestamp?: string; message?: { content?: string | Block[] } };
-
-/** A tool call in one line: its name and the input that says what it did. */
-function toolLine(b: Block): string {
-  const i = b.input ?? {};
-  const what = [i.description, i.command, i.file_path, i.pattern, i.url, i.prompt].find((v) => typeof v === "string") as string | undefined;
-  const one = what?.replace(/\s+/g, " ").trim();
-  return one ? `${b.name}: ${one.length > 120 ? `${one.slice(0, 119)}…` : one}` : (b.name ?? "tool");
-}
-
-/** Prompts, replies and tool calls from a Claude transcript, oldest first. Skips tool results, thinking, subagents and meta records. */
-export function transcriptTurns(jsonl: string): Turn[] {
-  const out: Turn[] = [];
-  for (const line of jsonl.split("\n")) {
-    let r: Rec;
-    try {
-      r = JSON.parse(line) as Rec;
-    } catch {
-      continue;
-    }
-    if ((r.type !== "user" && r.type !== "assistant") || r.isSidechain || r.isMeta) continue;
-    const at = r.timestamp ?? "";
-    const content = r.message?.content;
-    if (typeof content === "string") {
-      if (r.type === "user" && content.trim()) out.push({ role: "user", at, text: content.trim() });
-      continue;
-    }
-    for (const b of content ?? []) {
-      if (b.type === "text" && b.text?.trim()) out.push({ role: r.type, at, text: b.text.trim() });
-      else if (b.type === "tool_use") out.push({ role: "tool", at, text: toolLine(b) });
-    }
-  }
-  return out;
-}
-
 /** `alto tail <ID> [-n N]`: the last N turns (default 10) of the issue's Claude conversation. */
 async function tailVerb(ctx: Ctx): Promise<Out> {
   const id = issueArg(ctx, "tail <ISSUE-ID> [-n N]");
   const n = Number(ctx.opts.lines ?? 10);
   if (!Number.isInteger(n) || n < 1) throw new Error("-n takes a positive whole number");
   const l = readState().launches[id];
-  const session = l && claudeSessionFor(l);
-  if (!l || !session) throw new Error(`No Claude session recorded for ${id}`);
-  const file = join(claudeProjectDir(l.worktree), `${session}.jsonl`);
+  const transcript = l && transcriptOf(l);
+  if (!transcript) throw new Error(`No Claude session recorded for ${id}`);
+  const { session, file } = transcript;
   if (!existsSync(file)) throw new Error(`No transcript yet for ${id} (${file})`);
   const turns = transcriptTurns(readFileSync(file, "utf8")).slice(-n);
   const label = { user: "you", assistant: "claude", tool: "→" } as const;
@@ -464,6 +429,30 @@ async function reviewVerb(ctx: Ctx): Promise<Out> {
     `${rexKey("cmd+shift+o")} goes to its agent, ${rexKey("cmd+shift+m")} merges it.`,
   ].filter(Boolean);
   return { text: `Opened ${id}'s PR #${pr.number} beside the captain. ${notes.join(" ")}`, data: { issue: id, url: pr.url, blockId, problems } };
+}
+
+const NEED_TEXT: Record<Need["kind"], string> = { prompt: "has a prompt open in its tab", error: "hit an error", pr: "has a PR that isn't ready", stopped: "stopped" };
+
+/**
+ * `alto needs [--wait]`: agents that need you for something `alto questions` and `alto reviews` don't cover. --wait blocks
+ * until there's one that hasn't been reported since its last turn, or the last review was merged.
+ */
+async function needsVerb(ctx: Ctx): Promise<Out> {
+  const { needs, working, prsFailed, merged } = ctx.opts.wait ? await waitForNeed(ctx.config) : { ...(await currentNeeds(ctx.config)), merged: undefined };
+  // The captain has these now, so its --wait shouldn't end on them.
+  if (fromCaptain() && !ctx.opts.wait) markNeedsReported(needs);
+  const lines = needs.map((n) => {
+    const head = `${n.issue}${n.title ? ` ${n.title}` : ""}: ${NEED_TEXT[n.kind]}${n.problems ? ` (${n.problems.join(", ")})` : ""}`;
+    return [head, n.url, n.last].filter(Boolean).join("\n  ");
+  });
+  const text = [
+    merged && `Merged ${merged}'s PR; no other is ready`,
+    ...lines,
+    prsFailed && "Couldn't read PRs from GitHub, so agents that have stopped aren't listed",
+    !lines.length && !merged && !prsFailed && "Nothing else needs you",
+    `${working.length} working`,
+  ].filter(Boolean).join("\n\n");
+  return { text, data: { needs: needs.map(({ key: _, ...n }) => n), working, merged: merged ?? null, prsFailed } };
 }
 
 /** `alto merge-review`: what cmd+shift+m runs in the captain's tab. Not a verb, and always asks: only the shortcut merges a review. */
@@ -550,6 +539,7 @@ const VERBS: Record<Verb, (ctx: Ctx) => Promise<Out>> = {
   answer: answerVerb,
   reviews: reviewsVerb,
   review: reviewVerb,
+  needs: needsVerb,
   new: newVerb,
   project: projectVerb,
 };

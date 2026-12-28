@@ -12,7 +12,7 @@ import * as rex from "./rex.ts";
 const CAPTAIN = "Captain";
 
 /** The alto verbs the captain may run. Not `alto:*`: that would include `merge --yes` and `close --yes`. */
-const VERBS = ["agents", "ls", "tail", "send", "questions", "answer", "reviews", "review", "project", "file", "launch"];
+const VERBS = ["agents", "ls", "tail", "send", "questions", "answer", "reviews", "review", "needs", "project", "file", "launch"];
 
 /** A folder of its own: no project's settings or CLAUDE.md apply, and Claude asks to trust it only once. */
 const CAPTAIN_DIR = join(STATE_DIR, "captain");
