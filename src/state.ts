@@ -40,6 +40,10 @@ export type State = {
   conflictFixes?: Record<string, string>;
   /** PR URL → the head commit at which `alto reviews --wait` last reported it ready */
   reviewsOffered?: Record<string, string>;
+  /** Issue → the need (needs.ts) the captain was last told about, so each is reported once */
+  needsReported?: Record<string, string>;
+  /** Issue whose PR was merged beside the captain with none ready after it; cleared once `alto needs --wait` reports it */
+  captainMerged?: string;
   /** The PR open beside the captain, and its split. Stale once that pane is gone. */
   captainReview?: { url: string; issue: string; blockId: string };
   instance?: { blockId: string; sessionId: string; pid: number };
@@ -141,6 +145,30 @@ export function setCaptainReview(review: NonNullable<State["captainReview"]>) {
   updateState((s) => {
     s.captainReview = review;
   });
+}
+
+export function markNeedsReported(needs: { issue: string; key: string }[]) {
+  if (!needs.length) return;
+  updateState((s) => {
+    s.needsReported = { ...s.needsReported, ...Object.fromEntries(needs.map((n) => [n.issue, n.key])) };
+  });
+}
+
+export function setCaptainMerged(issue: string) {
+  updateState((s) => {
+    s.captainMerged = issue;
+  });
+}
+
+/** The merge the captain hasn't heard about, if any; clears it. */
+export function takeCaptainMerged(): string | undefined {
+  if (!readState().captainMerged) return undefined;
+  let issue: string | undefined;
+  updateState((s) => {
+    issue = s.captainMerged;
+    delete s.captainMerged;
+  });
+  return issue;
 }
 
 export function clearKeepOpen(issues: string[]) {

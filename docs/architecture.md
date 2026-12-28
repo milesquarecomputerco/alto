@@ -61,6 +61,8 @@ Agents' `AskUserQuestion` prompts reach it through [`src/questions.ts`](../src/q
 
 PRs reach it the same way, through [`src/reviews.ts`](../src/reviews.ts): `alto reviews --wait` polls GitHub every minute and exits when a settled agent's PR passes checks with no conflicts, once per head commit (`reviewsOffered` in `state.json`). `alto review` opens it in a split labeled `PR · <issue>`, which is how `cmd+shift+o` in [`rex/alto.lua`](../rex/alto.lua) knows the agent to jump to. `cmd+shift+m` there runs `alto merge-review`, which merges the PR recorded as `captainReview` in `state.json` and opens the next ready one. The captain's allow list leaves it out, and `alto reviews --json` reports the PR now `open`, since it changes without the captain. `autoOpenReview` does nothing while a captain is open.
 
+Everything else an agent can stop on comes through [`src/needs.ts`](../src/needs.ts): `alto needs --wait` reads agent states from Rex every 15 seconds, and their PRs from GitHub when one has stopped. It exits on an open prompt, an error, a PR with failing checks or conflicts, or a turn that ended with no PR out. Each is reported once, keyed on the time of the agent's last transcript turn (`needsReported` in `state.json`), and only after it has lasted a while, since you may be answering in the tab. It also exits when `alto merge-review` merges the last ready PR, so the captain can suggest what to start next.
+
 ### Background loops
 
 All run inside the TUI process, set up in [`src/ui/App.tsx`](../src/ui/App.tsx). Nothing runs when alto is closed.
@@ -84,7 +86,7 @@ All run inside the TUI process, set up in [`src/ui/App.tsx`](../src/ui/App.tsx).
 | Logs, brief, usage cache | | `~/.local/state/alto/` |
 | Rex keys (`ctrl+0`, `cmd+t`, `cmd+shift+…`) | [`rex/alto.lua`](../rex/alto.lua) | Symlinked into `~/.config/rex/`; reads `config.json` and `state.json` directly |
 | CLI entry and subcommands (`init`, `doctor`, `log`, `worktree`, `preview`, `login`…) | [`src/cli.tsx`](../src/cli.tsx) | |
-| Headless verbs for scripts and agents (`agents`, `ls`, `send`, `launch`, `pause`, `resume`, `close`, `merge`, `tail`, `project`, `captain`, `questions`, `answer`, `reviews`, `review`) | [`src/headless.ts`](../src/headless.ts) | |
+| Headless verbs for scripts and agents (`agents`, `ls`, `send`, `launch`, `pause`, `resume`, `close`, `merge`, `tail`, `project`, `captain`, `questions`, `answer`, `reviews`, `review`, `needs`) | [`src/headless.ts`](../src/headless.ts) | |
 | Claude Code status line hint | [`bin/alto-statusline`](../bin/alto-statusline) | Call it from your own status line script |
 
 ## Customizing
