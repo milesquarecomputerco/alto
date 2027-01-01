@@ -15,7 +15,7 @@ import { login } from "../linear-mcp.ts";
 import { draftAgentsFile } from "../launch.ts";
 import { promptTemplate } from "../prompts.ts";
 import { type Draft, editDraft, emptyDraft } from "./CaptureModal.tsx";
-import { accent, scrollOffset, selectedBg, truncate, muted } from "./theme.tsx";
+import { accent, scrollOffset, selectedBg, truncate, muted, wrappedLines } from "./theme.tsx";
 import { rexKey } from "../keys.ts";
 
 type Step = "welcome" | "checks" | "connect" | "load" | "seed" | "pick" | "repos" | "agentsmd" | "agent" | "style" | "keys" | "first" | "done";
@@ -68,8 +68,13 @@ const FIRST_ISSUES = 5;
 const draft = (text = ""): Draft => ({ text, caret: text.length });
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-export function Field({ d, on, placeholder }: { d: Draft; on: boolean; placeholder?: string }) {
-  if (!on) return d.text ? <Text>{d.text}</Text> : <Text dimColor>{placeholder}</Text>;
+/** `width`: keep it on one line, showing the end of a long value (a path's folder), or the part around the caret while typing. */
+export function Field({ d: full, on, placeholder, width }: { d: Draft; on: boolean; placeholder?: string; width?: number }) {
+  const over = width !== undefined && full.text.length >= width;
+  if (!on) return full.text ? <Text>{over ? `…${full.text.slice(full.text.length - width + 2)}` : full.text}</Text> : <Text dimColor>{placeholder}</Text>;
+  // One cell stays free for the caret at the end.
+  const from = over ? Math.max(0, full.caret - width + 1) : 0;
+  const d = over ? { text: (from ? "…" : "") + full.text.slice(from ? from + 1 : 0, from + width), caret: full.caret - from } : full;
   return (
     <Text>
       {d.text.slice(0, d.caret)}
@@ -1056,10 +1061,18 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
   }
 
   if (step === "repos") {
-    const labelW = Math.min(36, Math.max(16, ...entries.map((e) => pickLabel(e.pick, entryTeams).length + 2)));
-    const repoW = Math.min(46, Math.max(24, ...entries.map((e) => e.repo.text.length + 4)));
+    let labelW = Math.min(36, Math.max(16, ...entries.map((e) => pickLabel(e.pick, entryTeams).length + 2)));
+    let repoW = Math.min(46, Math.max(24, ...entries.map((e) => e.repo.text.length + 4)));
     // Fits the longest note ("PRs from 4 repos", common on team rows), so it never runs into the session.
-    const srcW = Math.max(14, ...entries.map((e) => (e.suggested?.source.length ?? 0) + 1));
+    let srcW = Math.max(14, ...entries.map((e) => (e.suggested?.source.length ?? 0) + 1)) + 2;
+    const sessionW = Math.min(24, Math.max(12, ...entries.map((e) => e.session.text.length + 1)));
+    // Too narrow for all four: drop where the folder was found, then share what's left between name and folder.
+    const room = width - 4 - sessionW;
+    if (labelW + repoW + srcW > room) {
+      srcW = 0;
+      labelW = Math.min(labelW, Math.max(16, Math.floor(room * 0.42)));
+      repoW = Math.min(repoW, room - labelW);
+    }
     const height = Math.max(4, Math.floor((rows - 12) / 2));
     const start = scrollOffset(Math.min(cursor, entries.length - 1), entries.length, height);
     const e = entries[cursor];
@@ -1072,7 +1085,7 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
           <Text dimColor>  A git repo (a worktree per issue), a folder of repos, or any folder (agents work in it directly). Agents run in tabs of the Rex session.</Text>
         </Text>
         <Box marginTop={1}>
-          <Text dimColor>{"  " + "".padEnd(labelW) + "Folder".padEnd(repoW + srcW + 2) + "Rex session"}</Text>
+          <Text dimColor>{"  " + "".padEnd(labelW) + "Folder".padEnd(repoW + srcW) + "Rex session"}</Text>
         </Box>
         {entries.slice(start, start + height).map((x, i) => {
           const on = start + i === cursor;
@@ -1093,12 +1106,14 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
                 </Box>
                 <Box width={repoW}>
                   <Text color={found ? "green" : "red"}>{found ? "✓ " : "✗ "}</Text>
-                  <Field d={x.repo} on={on && field === "repo"} placeholder="not found" />
+                  <Field d={x.repo} on={on && field === "repo"} placeholder="not found" width={repoW - 3} />
                 </Box>
-                <Box width={srcW + 2}>
-                  <Text dimColor>{source}</Text>
-                </Box>
-                <Field d={x.session} on={on && field === "session"} />
+                {srcW > 0 && (
+                  <Box width={srcW}>
+                    <Text dimColor>{source}</Text>
+                  </Box>
+                )}
+                <Field d={x.session} on={on && field === "session"} width={sessionW} />
               </Box>
               {help && (
                 <Box paddingLeft={labelW + 4}>
@@ -1196,19 +1211,30 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
     const id = STYLES[style]!.id;
     const text = id === "alto" ? promptTemplate("workflow-style") : id === "file" ? readText(styleFile.text) : "";
     const lines = text.split("\n");
-    const height = Math.max(4, rows - 18);
+    const intro = "Always on: agents work on the issue's branch and put its ID in commits and the PR title, which links the PR.";
+    const noteW = width - 32;
+    // Lines left for the preview, less what the intro and notes wrap to, and the save note when it shows.
+    const room = Math.max(4, rows - (offerRex ? 14 : 16) - wrappedLines(intro, width - 2) - STYLES.reduce((n, r) => n + wrappedLines(r.note, noteW) - 1, 0));
+    let height = 0;
+    for (let used = 0; height < lines.length; height++) {
+      const l = lines[height]!;
+      used += wrappedLines(l.replace(/^- /, ""), width - 6 - (l.startsWith("- ") ? 2 : 0));
+      if (used > room) break;
+    }
     return (
       <Box flexDirection="column" paddingX={1} width={width}>
         {title}
         <Text bold>How should agents work and file Linear issues?</Text>
-        <Text dimColor>Always on: agents work on the issue's branch and put its ID in commits and the PR title, which links the PR.</Text>
+        <Text dimColor>{intro}</Text>
         <Box flexDirection="column" marginTop={1}>
           {STYLES.map((r, i) => {
             const on = i === style;
             return (
               <Box key={r.id} width={width - 2}>
-                <Text color={on ? accent : undefined}>{on ? "(•) " : "( ) "}</Text>
-                <Box width={26}>
+                <Box width={4} flexShrink={0}>
+                  <Text color={on ? accent : undefined}>{on ? "(•) " : "( ) "}</Text>
+                </Box>
+                <Box width={26} flexShrink={0}>
                   <Text bold={on} color={on ? accent : undefined}>
                     {r.label}
                   </Text>
@@ -1219,7 +1245,10 @@ export function InitView({ existing, onDone, onFix }: { existing: ProjectConfig[
                     <Field d={styleFile} on placeholder="~/path/to/linear.md" />
                   </>
                 ) : (
-                  <Text dimColor>{truncate(r.note, width - 32)}</Text>
+                  // Wraps under itself, not under the label.
+                  <Box width={noteW}>
+                    <Text dimColor>{r.note}</Text>
+                  </Box>
                 )}
               </Box>
             );
