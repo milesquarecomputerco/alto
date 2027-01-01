@@ -5,10 +5,10 @@ import { agentsByIssue } from "./agents.ts";
 import { closeAgentPane } from "./autoclose.ts";
 import { openCaptain } from "./captain.ts";
 import { type Config, configuredProjects, loadConfig } from "./config.ts";
-import { fetchPRs, mergePRs, withPRs } from "./github.ts";
+import { fetchIssuePRs, mergePRs, withPRs } from "./github.ts";
 import { claudeSessionFor, issueLand, type LaunchMode, launch, noPrMessage, projectForIssue, resume } from "./launch.ts";
 import { agentBusy, landIssue, landQuestion, LandConflict, planLand } from "./land.ts";
-import { commentOnIssue, createIssue, editIssue, fetchIssue, fetchIssues, fetchProjectDetail, findProject, isFinished, type Issue, issueUuid, viaMcp } from "./linear.ts";
+import { commentOnIssue, createIssue, editIssue, fetchIssue, fetchIssues, fetchProjectDetail, findProject, isFinished, type Issue, issueUuid } from "./linear.ts";
 import { rexKey } from "./keys.ts";
 import { fetchSetupData, findPlaces, type Pick, recommend, suggestRepo } from "./init.ts";
 import { isClaude } from "./names.ts";
@@ -74,8 +74,6 @@ type Ctx = { opts: Opts; args: string[]; config: Config };
 type Out = { text: string; data?: Record<string, unknown>; failed?: boolean };
 
 const ISSUE_ID = /^[A-Za-z]+-\d+$/;
-/** How far back merged PRs still count toward an issue's PRs on the MCP path (as in the TUI). */
-const PR_LOOKBACK_MS = 90 * 86_400_000;
 
 function issueArg(ctx: Ctx, usage: string): string {
   const id = ctx.args[0];
@@ -125,12 +123,13 @@ async function agentsVerb(): Promise<Out> {
 async function lsVerb(ctx: Ctx): Promise<Out> {
   const [issues, prs, live] = await Promise.all([
     fetchIssues(),
-    viaMcp() ? fetchPRs(ctx.config, new Date(Date.now() - PR_LOOKBACK_MS)).then((r) => [...r.open, ...r.merged], () => undefined) : undefined,
+    // Only the JSON lists PRs, and gh is the slow part.
+    ctx.opts.json ? fetchIssuePRs(ctx.config).catch(() => []) : [],
     // Rex down shouldn't hide the issues.
     liveAgents().catch(() => undefined),
   ]);
   const paused = pausedIssues();
-  const full = prs ? withPRs(issues, prs) : issues;
+  const full = withPRs(issues, prs);
   const row = (i: Issue, parent: string | null) => ({
     id: i.identifier,
     title: i.title,
@@ -331,11 +330,14 @@ async function closeVerb(ctx: Ctx): Promise<Out> {
 async function mergeVerb(ctx: Ctx): Promise<Out> {
   const id = issueArg(ctx, "merge <ISSUE-ID> [--yes]");
   let issue = await fetchIssue(id);
-  // The MCP has no PR attachments: match my PRs from gh instead, as the TUI does.
-  if (viaMcp()) issue = withPRs([issue], (await fetchPRs(ctx.config, new Date(Date.now() - PR_LOOKBACK_MS)).then((r) => [...r.open, ...r.merged])))[0]!;
+  // No PR linked in Linear: match my PRs from gh instead, as the TUI does.
+  let ghError: string | undefined;
+  if (!issue.prUrls.length) issue = withPRs([issue], await fetchIssuePRs(ctx.config).catch((e: { stderr?: string }) => ((ghError = e.stderr?.trim().split("\n")[0] || "gh failed, see alto doctor"), [])))[0]!;
   const land = issueLand(issue, ctx.config);
   if (land.mode === "local") return landVerb(ctx, issue);
   const prs = issue.prUrls;
+  // Landing locally doesn't need gh; here it may be why there's no PR.
+  if (!prs.length && ghError) throw new Error(`${id} has no PR linked in Linear, and GitHub couldn't be checked: ${ghError}`);
   if (!prs.length) throw new Error(noPrMessage(id, land));
   const what = prs.length > 1 ? `${id}'s ${prs.length} PRs` : `${id}'s PR #${prs[0]!.split("/").pop()}`;
   if (!(await confirm(ctx, `Merge ${what}?`))) return { text: "Not merged.", data: { issue: id, prs }, failed: true };

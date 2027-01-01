@@ -143,16 +143,27 @@ export async function fetchPRActivity(config: Config, start: Date, end: Date): P
   };
 }
 
+/** How far back merged PRs still count toward an issue's PRs. */
+const PR_LOOKBACK_MS = 90 * 86_400_000;
+
+/** My open and recently merged PRs, for `withPRs`. */
+export const fetchIssuePRs = (config: Config): Promise<PR[]> =>
+  fetchPRs(config, new Date(Date.now() - PR_LOOKBACK_MS)).then((r) => [...r.open, ...r.merged]);
+
 /**
- * Fills PR counts and links (newest first) from GitHub, for issues fetched without Linear's PR attachments (the MCP path).
+ * Fills PR counts and links (newest first) from GitHub, for issues without a PR linked in Linear: all of them on the
+ * MCP path, and any on the API path when Linear's GitHub integration is off or doesn't cover the repo.
  * Matches by the issue ID in the PR's branch or title.
  */
 export function withPRs(issues: Issue[], prs: PR[]): Issue[] {
   const byIssue = new Map<string, PR[]>();
   for (const p of prs) if (p.issue) byIssue.set(p.issue, [...(byIssue.get(p.issue) ?? []), p]);
   const fill = (i: Issue): Issue => {
-    const mine = (byIssue.get(i.identifier) ?? []).toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
-    return { ...i, prs: mine.length, prUrls: mine.map((p) => p.url), children: i.children.map(fill) };
+    const children = i.children.map(fill);
+    const mine = byIssue.get(i.identifier);
+    if (i.prUrls.length || !mine) return { ...i, children };
+    const newest = mine.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return { ...i, prs: newest.length, prUrls: newest.map((p) => p.url), children };
   };
   return issues.map(fill);
 }
