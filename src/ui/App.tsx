@@ -33,7 +33,7 @@ import { claudeSessionFor, issueLand, launch, noPrMessage, projectForIssue, resu
 import { agentBusy, landIssue, landQuestion, LandConflict, planLand } from "../land.ts";
 import * as rex from "../rex.ts";
 import { pausedIssues, readState, setPaused, syncStatuses } from "../state.ts";
-import { backlogRows, cycleLabel, cycleRows, IssueFooter, IssuesList, issueRows, pausedRows, subIssuesOnly } from "./IssuesList.tsx";
+import { backlogRows, cycleLabel, cycleRows, IssueFooter, issueColumns, IssuesList, issueRows, pausedRows, subIssuesOnly } from "./IssuesList.tsx";
 import { filterItems, Palette, type PaletteItem } from "./Palette.tsx";
 import { blockName, isClaude, primaryBlock, windowName } from "../names.ts";
 import { type IssueOf, linearRows, pausedTreeRows, SESSIONS_BY, SessionsTree, type SessionsBy, staleRows, statusRows, treeRows } from "./SessionsTree.tsx";
@@ -1899,6 +1899,14 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
         ? cycleScope ? [cycleName, "Mine"] : ["Mine", cycleName]
         : undefined;
 
+  // With a project chip picked, the column shows each issue's Linear project instead, when a team scope has any.
+  const columnOf = project ? (i: Issue) => teamProjectOf(i) ?? "" : scopeOf;
+  const issueCols = issueColumns(iRows, listWidth, {
+    projectOf: columnOf,
+    showProject: !project || visibleIssues.some((i) => teamProjectOf(i)),
+    showAssignee: cycleScope || (tab === "backlog" && backlogScope !== "mine"),
+  });
+
   return (
     <Box flexDirection="column" paddingX={1} height={termRows}>
       <Header
@@ -1907,14 +1915,11 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
         width={width}
         compact={compact}
         issuesScope={cycleScope ? cycleName : undefined}
-        right={
-          <>
-            {working > 0 && <Text color="yellow">● {working}{compact ? " " : " working  "}</Text>}
-            {blocked > 0 && <Text color="magenta">◆ {blocked}{compact ? " " : " need input  "}</Text>}
-            {capturing > 0 && <Text color="cyan">+ {capturing}{compact ? " " : " creating  "}</Text>}
-            {!compact && <Text bold>alto</Text>}
-          </>
-        }
+        counts={[
+          { glyph: "●", n: working, label: "working", color: "yellow" },
+          { glyph: "◆", n: blocked, label: "need input", color: "magenta" },
+          { glyph: "+", n: capturing, label: "creating", color: "cyan" },
+        ]}
         chips={tab === "settings" ? undefined : tab === "stats" ? RANGES.map((r) => r.label) : tab === "log" ? ["Day", "Week", "Month"] : tab === "today" ? (config.demoMode ? ["List"] : ["Brief", "List"]) : tab === "sessions" ? ["All", ...sessionLabels] : ["All", ...projects]}
         chip={tab === "stats" ? RANGES.find((r) => r.id === statsRange)!.label : tab === "log" ? logPeriod.kind[0]!.toUpperCase() + logPeriod.kind.slice(1) : tab === "today" ? (todayView === "brief" ? "Brief" : "List") : tab === "sessions" ? (sessionFilter ?? "All") : (project ?? "All")}
         chipsRight={
@@ -2024,7 +2029,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
         ) : tab === "today" ? (
           <TodayView rows={dRows} cursor={todayCursor} height={listHeight} width={width} agents={agents} projectOf={projectOf} />
         ) : tab !== "sessions" ? (
-          <IssuesList rows={iRows} cursor={issueCursor} height={listHeight} width={listWidth} agents={agents} projectOf={project ? (i) => teamProjectOf(i) ?? "" : scopeOf} showProject={!project || visibleIssues.some((i) => teamProjectOf(i))} showAssignee={cycleScope || (tab === "backlog" && backlogScope !== "mine")} expanded={expanded} icons={config.groupIcons} marked={marked} compact={compact} />
+          <IssuesList rows={iRows} cursor={issueCursor} height={listHeight} width={listWidth} agents={agents} projectOf={columnOf} cols={issueCols} expanded={expanded} icons={config.groupIcons} marked={marked} compact={compact} />
         ) : (
           <SessionsTree rows={tRows} cursor={treeCursor} height={listHeight} width={listWidth} showSession={!sessionFilter} issueOf={issueOf} devOf={devServers.length ? devOf : undefined} icons={config.groupIcons} compact={compact} />
         )}
@@ -2056,7 +2061,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
             return <Text dimColor>Nothing selected</Text>;
           })()
         ) : tab !== "sessions" ? (
-          <IssueFooter issue={selectedIssue} agent={selectedIssue && agents.get(selectedIssue.identifier)} project={selectedIssue && scopeOf(selectedIssue)} compact={compact} />
+          <IssueFooter issue={selectedIssue} agent={selectedIssue && agents.get(selectedIssue.identifier)} project={selectedIssue && scopeOf(selectedIssue)} compact={compact || !issueCols.meta} />
         ) : treeRow?.kind === "paused" ? (
           <IssueFooter issue={treeRow.issue} project={treeRow.project} compact={compact} />
         ) : treeRow?.kind === "worktree" ? (

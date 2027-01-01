@@ -102,7 +102,7 @@ const whereOf = (row: Extract<TodayRow, { kind: "issue" | "pr" }>, projectOf: (i
 
 export function TodayView({ rows, cursor, height, width, agents, projectOf }: Props) {
   const { start: offset, end } = visibleRange(rows, cursor, height, (r) => r.kind === "group");
-  const WHERE_W = fitWidth(rows.flatMap((r) => (r.kind === "group" ? [] : [whereOf(r, projectOf)])), 8, 22);
+  const WHERE_W = fitWidth(rows.flatMap((r) => (r.kind === "group" ? [] : [whereOf(r, projectOf)])), 8, Math.min(22, width - 2 - ID_W - NOTE_W - 1 - 20));
   const titleW = Math.min(70, Math.max(20, width - 2 - ID_W - WHERE_W - NOTE_W - 1));
   if (!rows.length) return <Text dimColor>  Nothing on deck</Text>;
   return (

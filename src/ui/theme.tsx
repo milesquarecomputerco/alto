@@ -93,6 +93,21 @@ export function GroupHeader({ name, count, glyph, color = muted, hint, gap }: { 
 
 export const truncate = (s: string, n: number) => (s.length > n ? s.slice(0, Math.max(0, n - 1)) + "…" : s);
 
+/** Lines `s` takes when word-wrapped to `width`. */
+export function wrappedLines(s: string, width: number): number {
+  let lines = 1;
+  let used = 0;
+  for (const { length } of s.split(" ")) {
+    if (used && used + 1 + length > width) {
+      lines++;
+      used = length;
+    } else used += (used ? 1 : 0) + length;
+    // A word longer than the line is split.
+    for (; used > width; used -= width) lines++;
+  }
+  return lines;
+}
+
 /** Column width that fits the longest value plus a 1-char gap, within [min, max]. */
 export const fitWidth = (values: string[], min: number, max: number) =>
   Math.min(max, Math.max(min, ...values.map((v) => v.length + 1)));

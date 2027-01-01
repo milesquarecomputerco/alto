@@ -97,9 +97,7 @@ type Props = {
   width: number;
   agents: Map<string, AgentInfo>;
   projectOf: (i: Issue) => string;
-  showProject: boolean;
-  /** Cycle scope, and Backlog's Unassigned and All scopes: a column with each issue's assignee. */
-  showAssignee?: boolean;
+  cols: IssueColumns;
   expanded: Set<string>;
   /** Status icon before each group title; off for a more minimal view. */
   icons: boolean;
@@ -118,9 +116,43 @@ function StateGlyph({ state }: { state: Issue["state"] }) {
 const META_W = 22;
 const DATE_W = 6;
 const EXPANDER_W = 2;
+/** Columns give way until the title gets this much. */
+const TITLE_MIN = 28;
 
 /** First name, "me" for mine, "—" when unassigned. */
 const assigneeLabel = (i: Issue) => (i.mine ? "me" : i.assignee ? i.assignee.split(" ")[0]! : "—");
+
+type ColumnOpts = {
+  projectOf: (i: Issue) => string;
+  showProject: boolean;
+  /** Cycle scope, and Backlog's Unassigned and All scopes: a column with each issue's assignee. */
+  showAssignee?: boolean;
+};
+
+/** Column widths; 0 hides the column. */
+export type IssueColumns = { id: number; title: number; assignee: number; project: number; meta: number; date: number };
+
+/**
+ * Sized from all rows, not just the visible window, so columns don't shift while scrolling. They always add up to at
+ * most `width`: Ink wraps an overflowing row, which pushes the others out of the list. When the title gets tight the
+ * date goes first, then the metadata (the footer shows it instead), then long project names are cut.
+ */
+export function issueColumns(rows: IssueRow[], width: number, { projectOf, showProject, showAssignee }: ColumnOpts): IssueColumns {
+  // Includes sub-issues so expanding one doesn't shift the columns; IDs like LIN-92868 overflow a fixed 8.
+  const id = fitWidth(rows.flatMap((r) => (r.kind === "issue" ? [r.issue.identifier, ...r.issue.children.map((c) => c.identifier)] : [])), 8, 12);
+  // Wider when a team scope adds the Linear project ("Platform · Billing").
+  const projects = showProject ? rows.flatMap((r) => (r.kind === "issue" && !r.parent ? [projectOf(r.issue)] : [])) : [];
+  let project = showProject ? fitWidth(projects, 8, projects.some((p) => p.includes(" · ")) ? 32 : 22) : 0;
+  const assignee = showAssignee ? fitWidth(rows.flatMap((r) => (r.kind === "issue" ? [r.issue, ...r.issue.children].map(assigneeLabel) : [])), 4, 12) : 0;
+  let meta = META_W;
+  let date = DATE_W;
+  const left = () => width - 2 - EXPANDER_W - id - assignee - project - meta - BADGE_W - (date && date + 1);
+  if (left() < TITLE_MIN) date = 0;
+  if (left() < TITLE_MIN) meta = 0;
+  if (left() < TITLE_MIN) project = Math.min(project, Math.max(8, project - (TITLE_MIN - left())));
+  // Capped so metadata sits next to the title; only the date hugs the right edge.
+  return { id, title: Math.min(64, Math.max(8, left())), assignee, project, meta, date };
+}
 
 /** Cursor and mark share the 2-char gutter: "›" for the cursor, "●" for a marked issue. */
 function Gutter({ selected, marked }: { selected: boolean; marked: boolean }) {
@@ -132,17 +164,9 @@ function Gutter({ selected, marked }: { selected: boolean; marked: boolean }) {
   );
 }
 
-export function IssuesList({ rows, cursor, height, width, agents, projectOf, showProject, showAssignee, expanded, icons, marked, compact }: Props) {
+export function IssuesList({ rows, cursor, height, width, agents, projectOf, cols, expanded, icons, marked, compact }: Props) {
   const { start: offset, end } = visibleRange(rows, cursor, height, (r) => r.kind === "group");
-  // Sized from all rows, not just the visible window, so the column doesn't shift while scrolling.
-  // Includes sub-issues so expanding one doesn't shift the columns; IDs like LIN-92868 overflow a fixed 8.
-  const idW = fitWidth(rows.flatMap((r) => (r.kind === "issue" ? [r.issue.identifier, ...r.issue.children.map((c) => c.identifier)] : [])), 8, 12);
-  // Wider when a team scope adds the Linear project ("Platform · Billing"); the title still gets at least 20.
-  const projects = showProject ? rows.flatMap((r) => (r.kind === "issue" && !r.parent ? [projectOf(r.issue)] : [])) : [];
-  const projectW = showProject ? fitWidth(projects, 8, projects.some((p) => p.includes(" · ")) ? 32 : 22) : 0;
-  const assigneeW = showAssignee ? fitWidth(rows.flatMap((r) => (r.kind === "issue" ? [r.issue, ...r.issue.children].map(assigneeLabel) : [])), 4, 12) : 0;
-  // Capped so metadata sits next to the title; only the date hugs the right edge.
-  const titleW = Math.min(64, Math.max(20, width - 2 - EXPANDER_W - idW - assigneeW - projectW - META_W - BADGE_W - DATE_W - 1));
+  const { id: idW, title: titleW, assignee: assigneeW, project: projectW, meta: metaW, date: dateW } = cols;
   // Gutter, ID, title, then the agent icon pinned to the right edge.
   const compactTitleW = Math.max(8, width - 2 - idW - 2);
   if (!rows.length) return <Text dimColor>  Nothing here</Text>;
@@ -178,9 +202,9 @@ export function IssuesList({ rows, cursor, height, width, agents, projectOf, sho
               <Text bold={selected} dimColor={done && !selected}>
                 {truncate(issue.title, titleW - 3).padEnd(titleW - 2)}
               </Text>
-              {showAssignee && <Text color={muted}>{truncate(assigneeLabel(issue), assigneeW - 1).padEnd(assigneeW)}</Text>}
-              {showProject && <Text>{" ".repeat(projectW)}</Text>}
-              <Text dimColor>{truncate(issue.state.name, META_W - 1).padEnd(META_W)}</Text>
+              {assigneeW > 0 && <Text color={muted}>{truncate(assigneeLabel(issue), assigneeW - 1).padEnd(assigneeW)}</Text>}
+              {projectW > 0 && <Text>{" ".repeat(projectW)}</Text>}
+              {metaW > 0 && <Text dimColor>{truncate(issue.state.name, metaW - 1).padEnd(metaW)}</Text>}
               <Box width={BADGE_W}>
                 <AgentBadge agent={agents.get(issue.identifier)} />
               </Box>
@@ -197,14 +221,14 @@ export function IssuesList({ rows, cursor, height, width, agents, projectOf, sho
             <Text dimColor>{issue.children.length ? (expanded.has(issue.id) ? "▾ " : "▸ ") : "  "}</Text>
             <Text color={muted}>{issue.identifier.padEnd(idW)}</Text>
             <Text bold={selected}>{truncate(issue.title, titleW - 1).padEnd(titleW)}</Text>
-            {showAssignee && <Text color={muted}>{truncate(assigneeLabel(issue), assigneeW - 1).padEnd(assigneeW)}</Text>}
-            {showProject && <Text color={muted}>{truncate(projectOf(issue), projectW - 1).padEnd(projectW)}</Text>}
-            <Text dimColor>{truncate(meta, META_W - 1).padEnd(META_W)}</Text>
+            {assigneeW > 0 && <Text color={muted}>{truncate(assigneeLabel(issue), assigneeW - 1).padEnd(assigneeW)}</Text>}
+            {projectW > 0 && <Text color={muted}>{truncate(projectOf(issue), projectW - 1).padEnd(projectW)}</Text>}
+            {metaW > 0 && <Text dimColor>{truncate(meta, metaW - 1).padEnd(metaW)}</Text>}
             <Box width={BADGE_W}>
               <AgentBadge agent={agents.get(issue.identifier)} />
             </Box>
             <Box flexGrow={1} />
-            <Text dimColor>{fmtDate(issue.updatedAt).padStart(DATE_W)}</Text>
+            {dateW > 0 && <Text dimColor>{fmtDate(issue.updatedAt).padStart(dateW)}</Text>}
           </Box>
         );
       })}
@@ -215,7 +239,7 @@ export function IssuesList({ rows, cursor, height, width, agents, projectOf, sho
 export function IssueFooter({ issue, agent, project, compact }: { issue?: Issue; agent?: AgentInfo; project?: string; compact?: boolean }) {
   if (!issue) return <Text dimColor>No issue selected</Text>;
   const status = agent?.block?.status;
-  // Compact rows drop sub-issue progress, PRs and label, so the footer shows them (ahead of the project, which
+  // Compact and narrow rows drop sub-issue progress, PRs and label, so the footer shows them (ahead of the project, which
   // gets truncated first) in place of the branch.
   const meta = [issue.subIssues.total ? `${issue.subIssues.done}/${issue.subIssues.total}` : "", issue.prs ? `${issue.prs} PR${issue.prs > 1 ? "s" : ""}` : "", issue.labels[0] ?? ""];
   // Someone else's or unassigned (Backlog's other scopes): say whose.
