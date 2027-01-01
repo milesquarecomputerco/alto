@@ -154,10 +154,11 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
   const [loading, setLoading] = useState(true);
   const [today, setToday] = useState<TodayData | null>(null);
   const [todayCursor, setTodayCursor] = useState(1);
-  const [todayChoice, setTodayView] = useState<"brief" | "list">("brief");
-  // The brief is written from every project, so demo mode shows only the list.
-  const todayView = config.demoMode ? "list" : todayChoice;
+  /** Null until you switch views or use the list: then Today shows the list until the brief is written. */
+  const [todayChoice, setTodayView] = useState<"brief" | "list" | null>(null);
   const [brief, setBrief] = useState<Brief | null>(() => loadBrief());
+  // The brief is written from every project, so demo mode shows only the list.
+  const todayView = config.demoMode ? "list" : (todayChoice ?? (brief ? "brief" : "list"));
   const [briefScroll, setBriefScroll] = useState(0);
   const writing = useRef(false);
   const [briefWriting, setBriefWriting] = useState(false);
@@ -1707,13 +1708,15 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
           while (n >= 0 && n < dRows.length && dRows[n]!.kind === "group");
           return n < 0 || n >= dRows.length ? c : n;
         });
-      if (key.leftArrow || key.rightArrow || input === "h" || input === "l") return setTodayView((v) => (v === "brief" ? "list" : "brief"));
+      if (key.leftArrow || key.rightArrow || input === "h" || input === "l") return setTodayView(todayView === "brief" ? "list" : "brief");
       if (input === "R") return void rewriteBrief();
       if (todayView === "brief") {
         if (down) return setBriefScroll((s) => s + 1);
         if (up) return setBriefScroll((s) => Math.max(0, s - 1));
         return;
       }
+      // Using the list keeps it open, so the brief landing doesn't swap it out mid-read.
+      if (!todayChoice) setTodayView("list");
       if (down) return moveToday(1);
       if (up) return moveToday(-1);
       const row = dRows[todayCursor];
@@ -1974,7 +1977,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
                   ? `written ${brief.writtenAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })} · j/k scroll · R rewrite · ←→ list`
                   : "Gathering Linear + GitHub…"
               : today
-                ? `${todaySummary(dRows)} · enter launch · i details · o open · ←→ brief`
+                ? `${briefWriting ? "Writing today's brief… · " : ""}${todaySummary(dRows)} · enter launch · i details · o open · ←→ brief`
                 : "Loading…"
             : tab === "sessions"
             ? `${sessionFilter ?? `${shownTree.length} sessions`} · enter jump · ←→ session · s group · c Claude only · i details · x close · z pause · ? keys`
@@ -2029,7 +2032,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
             status={briefWriting ? "Writing today's brief… (about a minute; cached for the day)" : "Gathering Linear + GitHub…"}
           />
         ) : tab === "today" ? (
-          <TodayView rows={dRows} cursor={todayCursor} height={listHeight} width={width} agents={agents} projectOf={projectOf} />
+          <TodayView rows={dRows} cursor={todayCursor} height={listHeight} width={width} agents={agents} projectOf={projectOf} status={today ? "Nothing on deck" : "Gathering Linear + GitHub…"} />
         ) : tab !== "sessions" ? (
           <IssuesList rows={iRows} cursor={issueCursor} height={listHeight} width={listWidth} agents={agents} projectOf={columnOf} cols={issueCols} expanded={expanded} icons={config.groupIcons} marked={marked} compact={compact} />
         ) : (

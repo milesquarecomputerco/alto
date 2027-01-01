@@ -92,6 +92,8 @@ type Props = {
   width: number;
   agents: Map<string, AgentInfo>;
   projectOf: (i: Issue) => string;
+  /** Shown when there are no rows */
+  status: string;
 };
 
 const ID_W = 10;
@@ -100,11 +102,11 @@ const NOTE_W = 18;
 const whereOf = (row: Extract<TodayRow, { kind: "issue" | "pr" }>, projectOf: (i: Issue) => string) =>
   row.kind === "issue" ? projectOf(row.issue) : row.pr.repo.split("/")[1]!;
 
-export function TodayView({ rows, cursor, height, width, agents, projectOf }: Props) {
+export function TodayView({ rows, cursor, height, width, agents, projectOf, status }: Props) {
   const { start: offset, end } = visibleRange(rows, cursor, height, (r) => r.kind === "group");
   const WHERE_W = fitWidth(rows.flatMap((r) => (r.kind === "group" ? [] : [whereOf(r, projectOf)])), 8, Math.min(22, width - 2 - ID_W - NOTE_W - 1 - 20));
   const titleW = Math.min(70, Math.max(20, width - 2 - ID_W - WHERE_W - NOTE_W - 1));
-  if (!rows.length) return <Text dimColor>  Nothing on deck</Text>;
+  if (!rows.length) return <Text dimColor>  {status}</Text>;
   return (
     <Box flexDirection="column" height={height}>
       {rows.slice(offset, end).map((row, i) => {
