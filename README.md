@@ -469,8 +469,10 @@ The MCP path is about 2x slower, and loses a few things the MCP doesn't expose:
 
 - Linear's manual order within a priority (issues sort by last update instead)
 - Status colors (alto's defaults are used)
-- PR links on issues come from `gh` instead: your open PRs, and ones merged in the last 90 days, matched by the issue ID in the branch or title
+- PR links on issues come only from `gh` (see below)
 - Sub-issue progress counts only sub-issues assigned to you that are open or closed in the last 30 days
+
+Either way, an issue with no PR linked in Linear (e.g. without its GitHub integration) gets its PRs from `gh`: your open ones, and ones merged in the last 90 days (at most 100), matched by the issue ID in the branch or title.
 
 </details>
 

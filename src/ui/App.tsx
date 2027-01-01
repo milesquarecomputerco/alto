@@ -15,7 +15,7 @@ import { pendingConflicts, runConflictFixes, sendConflictFix } from "../autofix.
 import { openNewReviews, seedOpenedReviews } from "../autoreview.ts";
 import { type DevServer, devServerFor, fetchDevServers } from "../devservers.ts";
 import { cleanupWorktrees, closeIssue, closePrompt, issueWorktrees, removeStaleWorktree, removeWorktrees, type StaleWorktree } from "../cleanup.ts";
-import { fetchPRs, mergePRs, type PR, prLabel, repoProjects, withPRs } from "../github.ts";
+import { fetchIssuePRs, fetchPRs, mergePRs, type PR, prLabel, repoProjects, withPRs } from "../github.ts";
 import { scanUsage } from "../usage.ts";
 import { takeNotice } from "../telemetry.ts";
 import { fromSource, refreshLatest, updateNotice } from "../update.ts";
@@ -63,8 +63,6 @@ const AGENT_CHECK_MS = 10_000;
 const AGENT_CHECK_MCP_MS = 30_000;
 /** Worktree cleanup runs git and gh per finished issue, so it rides every 5th Linear poll. */
 const CLEANUP_MS = 5 * 60_000;
-/** MCP path: how far back merged PRs still count toward an issue's PRs. */
-const PR_LOOKBACK_MS = 90 * 86_400_000;
 /** linctl probes every stack's health per call, so poll less often than Rex. */
 const DEV_POLL_MS = 15_000;
 
@@ -94,7 +92,10 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
   /** The issue shown by `i`; `text` is null while its description and comments load. */
   const [detail, setDetail] = useState<{ issue: Issue; text: string | null; error?: string } | null>(null);
   const [detailScroll, setDetailScroll] = useState(0);
-  const [issues, setIssues] = useState<Issue[]>([]);
+  /** As Linear returned them; `issues` adds PRs from gh to the ones with none linked. */
+  const [linearIssues, setLinearIssues] = useState<Issue[]>([]);
+  const [myPRs, setMyPRs] = useState<PR[]>([]);
+  const issues = useMemo(() => withPRs(linearIssues, myPRs), [linearIssues, myPRs]);
   /** Whose backlog the Backlog tab lists; starts at the Settings default, `v` changes it for the session. */
   const [backlogScope, setBacklogScope] = useState<BacklogScope>(config.backlogScope);
   /** Backlog's own fetch, tagged with its scope so a switch doesn't briefly show the old scope's issues. */
@@ -266,17 +267,15 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
 
   const fixingConflicts = useRef(false);
   /**
-   * Sends agents to fix my open PRs' merge conflicts (autoFixConflicts), in the background. Uses `open` when the poll
-   * already fetched PRs (MCP path), else asks gh. Waits for the Rex tree, which says which agents are open, and for any
-   * launch in progress: parallel launches can race to create the same Rex session.
+   * Sends agents to fix my open PRs' merge conflicts (autoFixConflicts), in the background. Waits for the Rex tree,
+   * which says which agents are open, and for any launch in progress: parallel launches can race to create the same Rex session.
    */
   const autoFixConflicts = useCallback(
-    async (issues: Issue[], open?: PR[]) => {
+    async (issues: Issue[], open: PR[]) => {
       if (fixingConflicts.current || !treeRef.current.length) return;
       fixingConflicts.current = true;
       try {
-        const prs = open ?? (await fetchPRs(config, new Date()).then((r) => r.open, () => []));
-        const fixes = pendingConflicts(prs, issues, agentsRef.current, pausedIssues());
+        const fixes = pendingConflicts(open, issues, agentsRef.current, pausedIssues());
         if (!fixes.length) return;
         while (busy.current) await new Promise((r) => setTimeout(r, 500));
         busy.current = true;
@@ -330,14 +329,15 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
     runCatchUp();
     let fresh: Issue[] | undefined;
     try {
-      // The MCP has no PR attachments: match my PRs from gh instead. A gh failure keeps the last good list.
-      const [issues, prs] = await Promise.all([
-        fetchIssues(),
-        viaMcp() ? fetchPRs(config, new Date(Date.now() - PR_LOOKBACK_MS)).then((r) => [...r.open, ...r.merged], () => lastPRs.current) : undefined,
-      ]);
-      if (prs) lastPRs.current = prs;
-      fresh = prs ? withPRs(issues, prs) : issues;
-      setIssues(fresh);
+      // gh takes seconds where Linear takes a fraction of one: show the issues with the last PRs and fill in the new ones
+      // when they come. A gh failure keeps the last good list.
+      const gh = fetchIssuePRs(config).then(
+        (prs) => (setMyPRs((lastPRs.current = prs)), prs),
+        () => undefined,
+      );
+      const linear = await fetchIssues();
+      setLinearIssues(linear);
+      fresh = withPRs(linear, lastPRs.current);
       // A launch or move refetches through here: Backlog and the cycle follow so a taken issue shows as mine now.
       if (tabRef.current === "backlog") void refreshBacklogRef.current();
       if (tabRef.current === "issues" && issuesScopeRef.current === "cycle") void refreshCycleRef.current();
@@ -349,7 +349,10 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
       if (gone.length) (setPaused(gone, false), setPausedIds(pausedIssues()));
       const list = fresh;
       if (config.autoCloseDone) await autoClose(() => closeFinishedAgents(config, agentsRef.current, treeRef.current, list));
-      if (config.autoOpenReview) {
+      void gh.then(async (prs) => {
+        const list = withPRs(linear, lastPRs.current);
+        if (prs && config.autoFixConflicts) void autoFixConflicts(list, prs.filter((p) => !p.mergedAt));
+        if (!config.autoOpenReview) return;
         const { opened, skipped } = await openNewReviews(agentsRef.current, list, treeRef.current, config.zoomBrowser).catch(() => ({ opened: [], skipped: [] }));
         if (opened.length || skipped.length) {
           say(
@@ -357,8 +360,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
             skipped.length ? "yellow" : "green",
           );
         }
-      }
-      if (config.autoFixConflicts) void autoFixConflicts(list, prs?.filter((p) => !p.mergedAt));
+      });
       // Wait for the Rex tree to load: an empty tree would hide panes still open in a worktree.
       if (config.cleanWorktrees && treeRef.current.length && Date.now() - lastCleanup.current > CLEANUP_MS) {
         lastCleanup.current = Date.now();
