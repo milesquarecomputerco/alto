@@ -340,6 +340,7 @@ Tab 4 is a morning brief:
 **Brief view** (`←` `→`)
 
 - Claude's written take on the same data, cached for the day; `R` rewrites it
+- The day's first takes about a minute: Today shows the list until it's ready, and stays there if you've started using it
 - Stays high-level: launch-blocking work, projects stalled 7+ days, and one line per project
 - **`"briefCommands"`** on a project add numbers of your own:
   - each shell command runs in the project's repo when the brief is written, and its output goes into that project's facts as written
