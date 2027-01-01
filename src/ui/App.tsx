@@ -1886,12 +1886,18 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
   const blocked = shownAgents.filter((a) => a.block?.status?.state === "blocked").length;
   const treeRow = tRows[treeCursor];
   const detailLines = detail?.text ? briefLines(detail.text, width - 4) : [];
-  // "Mine · v Cycle 12, 4d left": the scope shown, then what v switches to. Only for teams with a cycle running.
+  // "scope Mine · v Cycle 12, 4d left": the scope shown, then what v switches to. On Issues, only for teams with a cycle running.
   // With a project chip picked, only its teams' cycles: "Cycle 40, 2d left", not every team's.
   const chipTeams = project ? new Set(tabIssues.filter((i) => projectOf(i) === project).map((i) => i.team)) : undefined;
   const chipCycles = cycle?.cycles.filter((c) => !chipTeams || chipTeams.has(c.team)) ?? [];
   const cycleName = chipCycles.length ? cycleLabel(chipCycles) : cycle?.cycles.length ? cycleLabel(cycle.cycles) : "Cycle";
-  const scopeChip = tab === "issues" && (hasCycle || (issuesScope === "cycle" && !cycle)) ? (cycleScope ? [cycleName, "Mine"] : ["Mine", cycleName]) : undefined;
+  const backlogAt = BACKLOG_SCOPES.findIndex((s) => s.id === backlogScope);
+  const scopeChip =
+    tab === "backlog"
+      ? [BACKLOG_SCOPES[backlogAt]!.label, BACKLOG_SCOPES[(backlogAt + 1) % BACKLOG_SCOPES.length]!.label]
+      : tab === "issues" && (hasCycle || (issuesScope === "cycle" && !cycle))
+        ? cycleScope ? [cycleName, "Mine"] : ["Mine", cycleName]
+        : undefined;
 
   return (
     <Box flexDirection="column" paddingX={1} height={termRows}>
@@ -1918,19 +1924,13 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
             </Text>
           ) : tab === "issues" || tab === "backlog" ? (
             <Text>
-              {subsOnly && <Text color={muted}>Sub-issues only · F{tab === "backlog" ? "  " : ""}</Text>}
-              {/* "scope" tells it from the project chips, which also start at All. */}
-              {tab === "backlog" && (
-                <Text dimColor>
-                  scope <Text color={muted}>{BACKLOG_SCOPES.find((s) => s.id === backlogScope)!.label}</Text> · v
-                </Text>
-              )}
               {subsOnly && !cycleScope && <Text color={muted}>Sub-issues only · F{scopeChip ? "   " : ""}</Text>}
+              {/* "scope" tells it from the project chips, which also start at All. */}
               {scopeChip && (
                 <Text>
-                  <Text color={accent} bold>{scopeChip[0]}</Text>
-                  <Text dimColor> · v </Text>
-                  <Text color={muted}>{scopeChip[1]}</Text>
+                  <Text dimColor>scope </Text>
+                  <Text color={muted}>{scopeChip[0]}</Text>
+                  <Text dimColor> · v {scopeChip[1]}</Text>
                 </Text>
               )}
             </Text>
@@ -1979,7 +1979,7 @@ export function App({ config: initialConfig, launch: firstLaunch, onUpgrade }: {
               ? `${marked.size} marked · enter launch all · S split all · b background all · x unmark · esc clear`
               : cycleScope
               ? `${visibleIssues.length} in the cycle${filter ? ` matching "${filter}"` : ""} · enter take and launch · b take, background · x mark · v mine · / filter · ←→ project · space expand · S split · i details · o open · ? keys`
-              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · enter launch · / filter · ←→ project${scopeChip ? " · v cycle" : tab === "backlog" ? " · v scope" : ""} · space expand · F subs only · S split · b background · x mark · z pause · i details · o open · O PR · P move · ? keys`
+              : `${visibleIssues.length} issues${filter ? ` matching "${filter}"` : ""} · enter launch · / filter · ←→ project${scopeChip ? " · v scope" : ""} · space expand · F subs only · S split · b background · x mark · z pause · i details · o open · O PR · P move · ? keys`
         }
       />
       <Box flexDirection="column" height={listHeight} marginTop={1}>
