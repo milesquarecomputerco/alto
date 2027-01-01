@@ -2,7 +2,7 @@
 
 A command center for [Rex](https://www.superlogical.com/rex), with Linear as the source of truth. It lists your Linear issues, launches Claude Code on one in its own git worktree and Rex tab, and shows what every agent is doing.
 
-![https://github.com/user-attachments/assets/257264a9-bab6-4990-85a7-c847a5ed58d2]
+https://github.com/user-attachments/assets/257264a9-bab6-4990-85a7-c847a5ed58d2
 
 ![alto's Issues view in Rex, with three agents working](assets/screenshot.png)
 
